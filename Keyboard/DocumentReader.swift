@@ -72,6 +72,8 @@ struct DocumentReader {
             // which a host can show the same context on, or hasn't shown yet.
             if moved { unseenMoves = 0 } else if before.isEmpty { return } else { unseenMoves += 1 }
         }
+        // Never reached the start: reading from here would polish only part of the field.
+        throw DocumentReaderError.lostCursor
     }
 
     private func readToEnd() async throws -> String {

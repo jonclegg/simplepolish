@@ -5,12 +5,16 @@ import llama
 ///
 /// Set up to fit inside a keyboard, which iOS kills past about 177 MB: the weights
 /// are memory-mapped and never copied, so their clean pages don't count against
-/// the limit, and llama.cpp is told only one position per batch needs scores, so
-/// it doesn't reserve a buffer of scores for every position in the batch.
+/// the limit; the context is sized to each prompt, so a short note doesn't reserve
+/// a cache for 2,048 tokens (about 120 MB for S1-mini); and llama.cpp is told only
+/// one position per batch needs scores, so it doesn't reserve a buffer of scores
+/// for every position in the batch.
 final class LlamaRunner {
     /// Room for a long note (about 1,000 tokens) plus its prompt and a cleaned answer of similar length.
-    static let contextTokens = 2048
-    private static let batchTokens = 256
+    static let maximumContextTokens = 2048
+    /// Small batches keep llama.cpp's working buffers small; whisper-polish measured
+    /// 64 against 256 at about 25 MB less at the peak.
+    private static let batchTokens = 64
 
     enum Failure: LocalizedError {
         case load, context, tooLong, decode(Int32)
@@ -34,9 +38,8 @@ final class LlamaRunner {
     }
 
     private let model: OpaquePointer
-    private let context: OpaquePointer
     private let vocab: OpaquePointer
-    private let sampler: UnsafeMutablePointer<llama_sampler>
+    private let onGPU: Bool
 
     private static let backend: Void = {
         llama_backend_init()
@@ -59,8 +62,31 @@ final class LlamaRunner {
             modelParams.no_host = true
         }
         guard let model = llama_model_load_from_file(modelPath, modelParams) else { throw Failure.load }
+        guard let vocab = llama_model_get_vocab(model) else {
+            llama_model_free(model)
+            throw Failure.load
+        }
+        self.model = model
+        self.vocab = vocab
+        self.onGPU = onGPU
+    }
+
+    deinit {
+        llama_model_free(model)
+    }
+
+    /// Continues the prompt until the model ends its answer. `answerTokens` is
+    /// how long the answer may run; the context holds the prompt plus that.
+    func complete(_ segments: [Segment], answerTokens: Int) throws -> String {
+        var tokens: [llama_token] = []
+        for (index, segment) in segments.enumerated() {
+            tokens += try tokenize(segment.text, addBOS: index == 0, special: segment.special)
+        }
+        let contextTokens = tokens.count + answerTokens + 16
+        guard contextTokens <= Self.maximumContextTokens else { throw Failure.tooLong }
+
         var params = llama_context_default_params()
-        params.n_ctx = UInt32(Self.contextTokens)
+        params.n_ctx = UInt32(contextTokens)
         params.n_batch = UInt32(Self.batchTokens)
         params.n_ubatch = UInt32(Self.batchTokens)
         params.n_outputs_max = 1
@@ -72,30 +98,11 @@ final class LlamaRunner {
         params.type_k = GGML_TYPE_Q8_0
         params.type_v = GGML_TYPE_Q8_0
         params.no_perf = true
-        guard let context = llama_init_from_model(model, params), let vocab = llama_model_get_vocab(model) else {
-            llama_model_free(model)
-            throw Failure.context
-        }
-        self.model = model
-        self.context = context
-        self.vocab = vocab
-        sampler = llama_sampler_chain_init(llama_sampler_chain_default_params())
+        guard let context = llama_init_from_model(model, params) else { throw Failure.context }
+        defer { llama_free(context) }
+        let sampler = llama_sampler_chain_init(llama_sampler_chain_default_params())!
+        defer { llama_sampler_free(sampler) }
         llama_sampler_chain_add(sampler, llama_sampler_init_greedy())
-    }
-
-    deinit {
-        llama_sampler_free(sampler)
-        llama_free(context)
-        llama_model_free(model)
-    }
-
-    /// Continues the prompt until the model ends its answer.
-    func complete(_ segments: [Segment]) throws -> String {
-        var tokens: [llama_token] = []
-        for (index, segment) in segments.enumerated() {
-            tokens += try tokenize(segment.text, addBOS: index == 0, special: segment.special)
-        }
-        guard tokens.count + 16 < Self.contextTokens else { throw Failure.tooLong }
 
         var start = 0
         while start < tokens.count {
@@ -115,7 +122,7 @@ final class LlamaRunner {
             var next = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, next) { break }
             // Running out of room mid-answer would hand back a cleanup cut off partway.
-            guard position < Self.contextTokens - 1 else { throw Failure.tooLong }
+            guard position < contextTokens - 1 else { throw Failure.tooLong }
             output.append(piece(next))
             position += 1
             let status = llama_decode(context, llama_batch_get_one(&next, 1))
@@ -123,6 +130,11 @@ final class LlamaRunner {
         }
         // Pieces can split a multi-byte character, so decode once at the end.
         return String(decoding: output, as: UTF8.self)
+    }
+
+    /// How many tokens `text` is, for sizing an answer.
+    func tokenCount(_ text: String) throws -> Int {
+        try tokenize(text, addBOS: false, special: false).count
     }
 
     private func tokenize(_ text: String, addBOS: Bool, special: Bool) throws -> [llama_token] {

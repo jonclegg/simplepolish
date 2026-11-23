@@ -61,25 +61,37 @@ enum S1Mini {
     /// so the keyboard only carries llama.cpp's memory while it runs. The keyboard
     /// runs on the GPU; the app runs on the CPU, because iOS refuses GPU work from
     /// an app in the background and people leave the app right after recording.
+    ///
+    /// Only the text between its leading and trailing whitespace goes to the
+    /// model; that whitespace comes back unchanged around the answer, so a
+    /// polish never drops the line breaks that end a paragraph.
     static func clean(_ text: String, onGPU: Bool) async throws -> String {
         guard isInstalled else { throw Failure.notInstalled }
-        return try await Task.detached(priority: .userInitiated) {
+        let core = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let coreRange = text.range(of: core), !core.isEmpty else { throw Failure.empty }
+        let leading = String(text[..<coreRange.lowerBound])
+        let trailing = String(text[coreRange.upperBound...])
+        // Detached so the work leaves the main actor; cancelling the caller cancels it too.
+        let work = Task<String, Error>.detached(priority: .userInitiated) {
             let started = Date()
-            CleanupLog.write("start chars=\(text.count) gpu=\(onGPU)")
+            CleanupLog.write("start chars=\(core.count) gpu=\(onGPU)")
             do {
                 try warmUp(fileURL)
                 let runner = try LlamaRunner(modelPath: fileURL.path, onGPU: onGPU)
-                let cleaned = try runner.complete(prompt(for: text))
+                // A cleanup is about as long as what it cleans; a quarter more covers added punctuation.
+                let coreTokens = try runner.tokenCount(core)
+                let cleaned = try runner.complete(prompt(for: core), answerTokens: coreTokens + coreTokens / 4 + 64)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 CleanupLog.write(String(format: "done out=%d total=%.2fs", cleaned.count, Date().timeIntervalSince(started)))
                 // S1-mini answers nothing when the input was only filler.
                 guard !cleaned.isEmpty else { throw Failure.empty }
-                return cleaned
+                return leading + cleaned + trailing
             } catch {
                 CleanupLog.write("failed \(error.localizedDescription)")
                 throw error
             }
-        }.value
+        }
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
     /// Reads the model straight through so it's in the system's file cache before

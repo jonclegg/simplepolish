@@ -29,6 +29,7 @@ final class KeyboardModel {
     private(set) var notice: Notice?
     private(set) var showsNextKeyboard = false
     private var lastChange: Change?
+    @ObservationIgnored private var polishTask: Task<Void, Never>?
     var canUndo: Bool { lastChange != nil && notice != .polishing }
 
     @ObservationIgnored private unowned let controller: KeyboardViewController
@@ -53,8 +54,9 @@ final class KeyboardModel {
     func record() {
         guard controller.hasFullAccess else { return notice = .message(Self.fullAccessMessage) }
         guard notice != .polishing else { return }
-        notice = nil
-        controller.openContainingApp(AppGroup.recordURL)
+        notice = controller.openContainingApp(AppGroup.recordURL)
+            ? nil
+            : .message("Couldn't open SimplePolish. Open it from the Home Screen to record.")
     }
 
     /// Types what the app made from a recording, if it's waiting.
@@ -74,7 +76,8 @@ final class KeyboardModel {
         guard controller.hasFullAccess else { return notice = .message(Self.fullAccessMessage) }
         guard notice != .polishing else { return }
         notice = .polishing
-        Task {
+        let document = proxy.documentIdentifier
+        polishTask = Task {
             do {
                 let reader = DocumentReader(proxy: proxy)
                 let text = try await reader.readWholeDocument()
@@ -83,9 +86,14 @@ final class KeyboardModel {
                     return
                 }
                 let polished = try await S1Mini.clean(text, onGPU: true)
+                // Replacing deletes backward from the cursor, so it must still be the field that was read.
+                try Task.checkCancellation()
+                guard proxy.documentIdentifier == document else { throw DocumentReaderError.textChanged }
                 // The reader left the cursor at the end of the field.
                 try reader.replace(text, with: polished)
                 lastChange = .polish(original: text, polished: polished)
+                notice = nil
+            } catch is CancellationError {
                 notice = nil
             } catch {
                 notice = .message(error.localizedDescription)
@@ -112,8 +120,12 @@ final class KeyboardModel {
         notice = nil
     }
 
-    /// Another keyboard may edit the text while this one is away, so a change is only undoable until then.
-    func forgetUndo() {
+    /// The keyboard is going away: another keyboard may edit the text meanwhile,
+    /// so a change is only undoable until then, and a Polish still running must
+    /// not replace text in whatever field the keyboard shows up in next.
+    func keyboardWillDisappear() {
+        polishTask?.cancel()
+        polishTask = nil
         lastChange = nil
     }
 }

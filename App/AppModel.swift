@@ -52,6 +52,7 @@ final class AppModel {
                     await startRecording()
                 }
             } catch {
+                startsRecordingWhenReady = false
                 setup = .failed(error.localizedDescription)
             }
         }
@@ -62,21 +63,24 @@ final class AppModel {
             cleanupProgress = 1
             return
         }
-        try await FileDownload.fetch(S1Mini.remoteURL, expectedBytes: S1Mini.byteCount, to: S1Mini.fileURL) { bytes in
+        // Checked under a temporary name, so the keyboard never sees a file that isn't verified.
+        let download = S1Mini.fileURL.appendingPathExtension("download")
+        try await FileDownload.fetch(S1Mini.remoteURL, expectedBytes: S1Mini.byteCount, to: download) { bytes in
             Task { @MainActor in self.cleanupProgress = Double(bytes) / Double(S1Mini.byteCount) }
         }
-        let digest = try await Task.detached { try S1Mini.fileSHA256(at: S1Mini.fileURL) }.value
+        let digest = try await Task.detached { try S1Mini.fileSHA256(at: download) }.value
         guard digest == S1Mini.sha256 else {
-            try? FileManager.default.removeItem(at: S1Mini.fileURL)
+            try? FileManager.default.removeItem(at: download)
             throw SetupError.checksum
         }
+        try FileManager.default.moveItem(at: download, to: S1Mini.fileURL)
         cleanupProgress = 1
     }
 
     /// The keyboard's Record button opened the app.
     func recordForKeyboard() async {
-        isForKeyboard = true
         guard phase != .recording, phase != .working else { return }
+        isForKeyboard = true
         guard setup == .ready else {
             startsRecordingWhenReady = true
             prepare()
@@ -110,16 +114,30 @@ final class AppModel {
     private func finishRecording() async {
         guard let audio = recorder.stop() else { return }
         phase = .working
-        // People leave for the keyboard right after Stop; finish anyway.
-        let backgroundTask = UIApplication.shared.beginBackgroundTask()
-        defer { UIApplication.shared.endBackgroundTask(backgroundTask) }
+        // People leave for the keyboard right after Stop; finish anyway. If iOS
+        // ends the background time first, the keyboard gets the transcript as
+        // heard, which beats losing the recording.
+        var transcript: String?
+        var backgroundTask = UIBackgroundTaskIdentifier.invalid
+        backgroundTask = UIApplication.shared.beginBackgroundTask {
+            MainActor.assumeIsolated {
+                CleanupLog.write("background time ran out; sent the transcript uncleaned=\(transcript != nil)")
+                if self.isForKeyboard, let transcript { AppGroup.PendingText.set(transcript) }
+                UIApplication.shared.endBackgroundTask(backgroundTask)
+                backgroundTask = .invalid
+            }
+        }
+        defer {
+            if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask) }
+        }
         defer { try? FileManager.default.removeItem(at: audio) }
         do {
-            let transcript = try await transcriber.transcribe(audio)
-            guard !transcript.isEmpty else { throw RecordError.heardNothing }
+            let heard = try await transcriber.transcribe(audio)
+            guard !heard.isEmpty else { throw RecordError.heardNothing }
+            transcript = heard
             let cleaned: String
             do {
-                cleaned = try await S1Mini.clean(transcript, onGPU: false)
+                cleaned = try await S1Mini.clean(heard, onGPU: false)
             } catch S1Mini.Failure.empty {
                 throw RecordError.onlyFiller
             }

@@ -37,12 +37,13 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillDisappear(animated)
         pendingTextTimer?.invalidate()
         pendingTextTimer = nil
-        model.forgetUndo()
+        model.keyboardWillDisappear()
     }
 
     /// Keyboards can't call `UIApplication.open` directly, so walk the
     /// responder chain to the host application and invoke it dynamically.
-    func openContainingApp(_ url: URL) {
+    /// Returns whether it found the application to ask.
+    func openContainingApp(_ url: URL) -> Bool {
         typealias OpenURL = @convention(c) (NSObject, Selector, NSURL, NSDictionary, NSObject?) -> Void
         let selector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = self
@@ -50,9 +51,10 @@ final class KeyboardViewController: UIInputViewController {
             if current.isKind(of: NSClassFromString("UIApplication")!) {
                 let open = unsafeBitCast(current.method(for: selector), to: OpenURL.self)
                 open(current, selector, url as NSURL, NSDictionary(), nil)
-                return
+                return true
             }
             responder = current.next
         }
+        return false
     }
 }
