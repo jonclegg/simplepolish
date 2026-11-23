@@ -39,28 +39,23 @@ final class LlamaRunner {
 
     private let model: OpaquePointer
     private let vocab: OpaquePointer
-    private let onGPU: Bool
 
     private static let backend: Void = {
         llama_backend_init()
         llama_log_set({ _, _, _ in }, nil)
     }()
 
-    init(modelPath: String, onGPU: Bool) throws {
+    /// Runs on the GPU: on an iPhone Air the CPU took 15 s just to load S1-mini
+    /// and 21 s for a whole note, against 0.5 s and 3 s on the GPU. iOS refuses
+    /// GPU work from an app in the background, so cleanup only runs in front:
+    /// in the keyboard, or in the app while it's open.
+    init(modelPath: String) throws {
         _ = Self.backend
         var modelParams = llama_model_default_params()
         modelParams.load_mode = LLAMA_LOAD_MODE_MMAP
-        modelParams.n_gpu_layers = onGPU ? 99 : 0
+        modelParams.n_gpu_layers = 99
         // Repacking copies the weights into anonymous memory, which counts against the limit.
         modelParams.use_extra_bufts = false
-        // An empty device list keeps Metal from wrapping the weights in GPU buffers.
-        let noDevices = UnsafeMutablePointer<ggml_backend_dev_t?>.allocate(capacity: 1)
-        noDevices.initialize(to: nil)
-        defer { noDevices.deallocate() }
-        if !onGPU {
-            modelParams.devices = noDevices
-            modelParams.no_host = true
-        }
         guard let model = llama_model_load_from_file(modelPath, modelParams) else { throw Failure.load }
         guard let vocab = llama_model_get_vocab(model) else {
             llama_model_free(model)
@@ -68,7 +63,6 @@ final class LlamaRunner {
         }
         self.model = model
         self.vocab = vocab
-        self.onGPU = onGPU
     }
 
     deinit {
@@ -90,8 +84,8 @@ final class LlamaRunner {
         params.n_batch = UInt32(Self.batchTokens)
         params.n_ubatch = UInt32(Self.batchTokens)
         params.n_outputs_max = 1
-        params.op_offload = onGPU
-        params.offload_kqv = onGPU
+        params.op_offload = true
+        params.offload_kqv = true
         params.n_threads = 4
         params.n_threads_batch = 4
         params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED
@@ -104,6 +98,7 @@ final class LlamaRunner {
         defer { llama_sampler_free(sampler) }
         llama_sampler_chain_add(sampler, llama_sampler_init_greedy())
 
+        let prefillStarted = Date()
         var start = 0
         while start < tokens.count {
             try Task.checkCancellation()
@@ -115,6 +110,8 @@ final class LlamaRunner {
             start += slice.count
         }
 
+        EventLog.write(String(format: "prefilled %d tokens in %.2fs", tokens.count, Date().timeIntervalSince(prefillStarted)))
+        let decodeStarted = Date()
         var output = Data()
         var position = tokens.count
         while true {
@@ -128,6 +125,7 @@ final class LlamaRunner {
             let status = llama_decode(context, llama_batch_get_one(&next, 1))
             guard status == 0 else { throw Failure.decode(status) }
         }
+        EventLog.write(String(format: "wrote %d tokens in %.2fs", position - tokens.count, Date().timeIntervalSince(decodeStarted)))
         // Pieces can split a multi-byte character, so decode once at the end.
         return String(decoding: output, as: UTF8.self)
     }

@@ -9,25 +9,61 @@ enum AppGroup {
     /// Opened by the keyboard's Record button: the app records, since keyboards can't use the microphone.
     static let recordURL = URL(string: "simplepolish://record")!
 
-    /// Text the app made from a recording, waiting for the keyboard to type it.
+    /// What the app heard in a recording, waiting for the keyboard to clean up and type.
     /// Text and time are one value under one key, so the keyboard can never read
     /// one recording's text with another's time.
-    enum PendingText {
-        private static let key = "pendingText"
+    enum PendingTranscript {
+        private static let key = "pendingTranscript"
         /// A recording left this long is from an earlier visit, not the field the keyboard is in now.
         private static let lifetime: TimeInterval = 5 * 60
 
-        static func set(_ text: String) {
-            defaults.set(["text": text, "date": Date()], forKey: key)
+        private static let documentKey = "recordDocument"
+
+        /// The keyboard notes which text box Record was tapped in, so the
+        /// recording types itself only there.
+        static func noteDocument(_ id: UUID) {
+            defaults.set(id.uuidString, forKey: documentKey)
         }
 
-        /// The waiting text, if any, removed so it's typed once.
-        static func take() -> String? {
-            guard let value = defaults.dictionary(forKey: key) else { return nil }
+        static func set(_ text: String, recordedAt date: Date = Date()) {
+            defaults.set(["text": text, "date": date], forKey: key)
+        }
+
+        /// How long after a recording the keyboard types it on its own into
+        /// whatever text box it shows in: coming back from the app usually
+        /// starts a new text box as far as iOS is concerned, even the same one.
+        private static let typesItselfFor: TimeInterval = 2 * 60
+
+        /// The waiting transcript, if any, and whether to type it here without
+        /// asking: in the text box Record was tapped in, or shortly after recording. Left in place.
+        static func peek(for document: UUID) -> (text: String, typesItself: Bool)? {
+            guard let value = defaults.dictionary(forKey: key),
+                  let text = value["text"] as? String, let date = value["date"] as? Date else { return nil }
+            let age = Date().timeIntervalSince(date)
+            guard age < lifetime else {
+                defaults.removeObject(forKey: key)
+                return nil
+            }
+            return (text, defaults.string(forKey: documentKey) == document.uuidString || age < typesItselfFor)
+        }
+
+        /// Removes the waiting transcript, so it's typed once.
+        static func clear() {
             defaults.removeObject(forKey: key)
-            guard let text = value["text"] as? String, let date = value["date"] as? Date,
-                  Date().timeIntervalSince(date) < lifetime else { return nil }
-            return text
+        }
+    }
+
+    /// The keyboard notes each time it shows with Full Access, so the app can
+    /// tell the keyboard is set up. Without Full Access it can't write here at all.
+    enum KeyboardCheckIn {
+        private static let key = "keyboardLastSeen"
+
+        static func record() {
+            defaults.set(Date(), forKey: key)
+        }
+
+        static var lastSeen: Date? {
+            defaults.object(forKey: key) as? Date
         }
     }
 }

@@ -19,7 +19,8 @@ final class Recorder {
     }
 
     func start() async throws {
-        guard await AVAudioApplication.requestRecordPermission() else { throw Failure.noPermission }
+        // Asked for during setup, so a recording never waits on the permission prompt.
+        guard AVAudioApplication.shared.recordPermission == .granted else { throw Failure.noPermission }
         // Activating the session takes ~200 ms; off the main thread so the button responds at once.
         try await Task.detached(priority: .userInitiated) {
             let session = AVAudioSession.sharedInstance()
@@ -55,6 +56,15 @@ final class Recorder {
         recorder.stop()
         self.recorder = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #if DEBUG
+        // UI tests name a bundled clip here, so Record hears known speech
+        // without anything being played out loud. Debug builds only.
+        if let clip = ProcessInfo.processInfo.environment["SIMPLEPOLISH_TEST_AUDIO"],
+           let source = Bundle.main.url(forResource: clip, withExtension: "wav") {
+            try? FileManager.default.removeItem(at: recorder.url)
+            try? FileManager.default.copyItem(at: source, to: recorder.url)
+        }
+        #endif
         return recorder.url
     }
 }

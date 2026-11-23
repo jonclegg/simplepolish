@@ -98,15 +98,27 @@ targets:
       - Tests
     dependencies:
       - target: SimplePolish
+  SimplePolishUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: SimplePolish
+    settings:
+      base:
+        TEST_TARGET_NAME: SimplePolish
 schemes:
   SimplePolish:
     build:
       targets:
         SimplePolish: all
         SimplePolishTests: [test]
+        SimplePolishUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
         - SimplePolishTests
+        - SimplePolishUITests

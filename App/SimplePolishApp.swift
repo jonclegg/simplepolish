@@ -13,9 +13,18 @@ struct SimplePolishApp: App {
                     Task { await model.recordForKeyboard() }
                 }
                 .onChange(of: scenePhase, initial: true) { _, phase in
-                    guard phase == .active else { return }
-                    CleanupLog.mirrorToDocuments()
-                    model.prepare()
+                    switch phase {
+                    case .active:
+                        EventLog.mirrorToDocuments()
+                        model.refresh()
+                        model.prepare()
+                    case .background:
+                        model.appWillLeaveFront()
+                    case .inactive:
+                        break
+                    @unknown default:
+                        break
+                    }
                 }
         }
     }

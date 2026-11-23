@@ -10,9 +10,11 @@ struct KeyboardView: View {
             noticeLine
             HStack(spacing: 10) {
                 BigButton(title: "Record", systemImage: "mic.fill", tint: .red, action: model.record)
+                    .accessibilityIdentifier("keyboardRecord")
                 BigButton(title: "Polish", systemImage: "wand.and.stars", tint: .accentColor, action: model.polish)
+                    .accessibilityIdentifier("keyboardPolish")
                     .overlay {
-                        if model.notice == .polishing { ProgressView().tint(.white) }
+                        if model.isWorking { ProgressView().tint(.white).controlSize(.large) }
                     }
             }
             HStack {
@@ -30,7 +32,9 @@ struct KeyboardView: View {
                         .frame(height: 36)
                         .background(Capsule().fill(Color(.secondarySystemFill)))
                 }
+                .accessibilityIdentifier("keyboardUndo")
                 .disabled(!model.canUndo)
+                .opacity(model.canUndo ? 1 : 0.35)
             }
             .font(.body.weight(.medium))
             .foregroundStyle(.primary)
@@ -40,10 +44,28 @@ struct KeyboardView: View {
         .frame(height: Self.height)
     }
 
+    @ViewBuilder
     private var noticeLine: some View {
+        if model.hasWaitingRecording && !model.isWorking {
+            Button(action: model.typeRecording) {
+                Label("Type what you said", systemImage: "text.insert")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .frame(height: 32)
+                    .background(Capsule().fill(Color.red.opacity(0.15)))
+            }
+            .foregroundStyle(.red)
+            .accessibilityIdentifier("typeRecording")
+            .frame(maxWidth: .infinity, minHeight: 32)
+        } else {
+            noticeText
+        }
+    }
+
+    private var noticeText: some View {
         Group {
             switch model.notice {
-            case .polishing: Text("Polishing…")
+            case .working(let text): Text(text)
             case .message(let text): Text(text)
             case nil: Text(" ")
             }
@@ -53,6 +75,7 @@ struct KeyboardView: View {
         .lineLimit(2)
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity, minHeight: 32)
+        .accessibilityIdentifier("keyboardNotice")
     }
 }
 

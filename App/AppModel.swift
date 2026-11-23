@@ -1,14 +1,19 @@
+import AVFoundation
 import Observation
 import UIKit
 
-/// Gets the two models onto the phone, then runs Record: microphone, Parakeet,
-/// S1-mini, and the result handed to the keyboard through the App Group.
+/// Gets the two models onto the phone, then runs Record: microphone, then
+/// Parakeet. A recording from the keyboard goes back to the keyboard as heard,
+/// and the keyboard cleans it up on the GPU, where iOS lets it run; one made in
+/// the app is cleaned here while the app is open.
 @MainActor
 @Observable
 final class AppModel {
-    enum Setup: Equatable {
-        case notStarted
-        case downloading
+    enum ModelState: Equatable {
+        case waiting
+        case downloading(Double)
+        case checking
+        case preparing
         case ready
         case failed(String)
     }
@@ -16,76 +21,118 @@ final class AppModel {
     enum Phase: Equatable {
         case idle
         case recording
-        case working
-        case done(String)
+        case transcribing
+        case cleaning
+        /// The keyboard has the transcript and will type it once the person goes back.
+        case sentToKeyboard(String)
+        case done(History.Entry)
         case failed(String)
     }
 
-    private(set) var setup: Setup = .notStarted
-    private(set) var speechProgress = 0.0
-    private(set) var cleanupProgress = 0.0
+    private(set) var speech: ModelState = .waiting
+    private(set) var cleanup: ModelState = .waiting
     private(set) var phase: Phase = .idle
-    /// Whether this recording came from the keyboard, so its text goes back there.
-    private(set) var isForKeyboard = false
+    private(set) var history: [History.Entry] = []
+    private(set) var keyboardLastSeen: Date?
+    private(set) var microphone = AVAudioApplication.shared.recordPermission
     let recorder = Recorder()
 
-    private let transcriber = Transcriber()
-    private var startsRecordingWhenReady = false
+    var isReady: Bool { speech == .ready && cleanup == .ready }
+    var isSetUp: Bool { isReady && microphone == .granted && keyboardLastSeen != nil }
 
-    /// Downloads and loads both models, once. Safe to call each time the app comes to the front.
+    private let transcriber = Transcriber()
+    private var isForKeyboard = false
+    private var cleaningTask: Task<Void, Never>?
+
+    // MARK: - Setup
+
+    /// Downloads and loads whichever model isn't ready. Safe to call each time the app comes to the front.
     func prepare() {
-        switch setup {
-        case .downloading, .ready: return
-        case .notStarted, .failed: break
+        if speech == .waiting || isFailed(speech) {
+            speech = .downloading(0)
+            Task {
+                do {
+                    try await transcriber.prepare { stage in
+                        Task { @MainActor in
+                            switch stage {
+                            case .downloading(let fraction): self.speech = .downloading(fraction)
+                            case .preparing: self.speech = .preparing
+                            }
+                        }
+                    }
+                    speech = .ready
+                } catch {
+                    EventLog.write("speech setup failed \(error.localizedDescription)")
+                    speech = .failed(error.localizedDescription)
+                }
+            }
         }
-        setup = .downloading
-        Task {
-            do {
-                async let speech: Void = transcriber.prepare { fraction in
-                    Task { @MainActor in self.speechProgress = fraction }
+        if cleanup == .waiting || isFailed(cleanup) {
+            cleanup = .downloading(0)
+            Task {
+                do {
+                    try await installCleanupModel()
+                    cleanup = .ready
+                } catch {
+                    EventLog.write("cleanup setup failed \(error.localizedDescription)")
+                    cleanup = .failed(error.localizedDescription)
                 }
-                async let cleanup: Void = installCleanupModel()
-                _ = try await (speech, cleanup)
-                setup = .ready
-                if startsRecordingWhenReady {
-                    startsRecordingWhenReady = false
-                    await startRecording()
-                }
-            } catch {
-                startsRecordingWhenReady = false
-                setup = .failed(error.localizedDescription)
             }
         }
     }
 
+    private func isFailed(_ state: ModelState) -> Bool {
+        if case .failed = state { return true }
+        return false
+    }
+
     private func installCleanupModel() async throws {
-        if S1Mini.isInstalled {
-            cleanupProgress = 1
-            return
-        }
+        if S1Mini.isInstalled { return }
+        let started = Date()
+        EventLog.write("cleanup download start")
         // Checked under a temporary name, so the keyboard never sees a file that isn't verified.
-        let download = S1Mini.fileURL.appendingPathExtension("download")
+        let download = S1Mini.fileURL.deletingLastPathComponent()
+            .appendingPathComponent("\(UUID().uuidString).download")
         try await FileDownload.fetch(S1Mini.remoteURL, expectedBytes: S1Mini.byteCount, to: download) { bytes in
-            Task { @MainActor in self.cleanupProgress = Double(bytes) / Double(S1Mini.byteCount) }
+            Task { @MainActor in
+                if case .downloading = self.cleanup { self.cleanup = .downloading(Double(bytes) / Double(S1Mini.byteCount)) }
+            }
         }
+        cleanup = .checking
         let digest = try await Task.detached { try S1Mini.fileSHA256(at: download) }.value
         guard digest == S1Mini.sha256 else {
             try? FileManager.default.removeItem(at: download)
             throw SetupError.checksum
         }
-        try FileManager.default.moveItem(at: download, to: S1Mini.fileURL)
-        cleanupProgress = 1
+        if S1Mini.isInstalled {
+            // Another download finished first; keep that one.
+            try FileManager.default.removeItem(at: download)
+        } else {
+            try FileManager.default.moveItem(at: download, to: S1Mini.fileURL)
+        }
+        EventLog.write(String(format: "cleanup download done %.1fs", Date().timeIntervalSince(started)))
     }
 
-    /// The keyboard's Record button opened the app.
+    func requestMicrophone() async {
+        _ = await AVAudioApplication.requestRecordPermission()
+        microphone = AVAudioApplication.shared.recordPermission
+        EventLog.write("microphone \(microphone == .granted ? "allowed" : "refused")")
+    }
+
+    /// Picks up what the keyboard did while the app was away, and permission changed in Settings.
+    func refresh() {
+        microphone = AVAudioApplication.shared.recordPermission
+        history = History.load()
+        keyboardLastSeen = AppGroup.KeyboardCheckIn.lastSeen
+    }
+
+    // MARK: - Record
+
+    /// The keyboard's Record button opened the app. Recording starts at once,
+    /// even while the speech model is still loading; it's needed only at Stop.
     func recordForKeyboard() async {
-        guard phase != .recording, phase != .working else { return }
+        guard phase != .recording, phase != .transcribing, phase != .cleaning else { return }
         isForKeyboard = true
-        guard setup == .ready else {
-            startsRecordingWhenReady = true
-            prepare()
-            return
-        }
         await startRecording()
     }
 
@@ -94,18 +141,23 @@ final class AppModel {
         switch phase {
         case .recording:
             await finishRecording()
-        case .working:
+        case .transcribing, .cleaning:
             return
-        case .idle, .done, .failed:
+        case .idle, .sentToKeyboard, .done, .failed:
             isForKeyboard = false
             await startRecording()
         }
     }
 
     private func startRecording() async {
+        guard Transcriber.isDownloaded else {
+            phase = .failed("The speech model is still downloading. Record once setup finishes.")
+            return
+        }
         do {
-            phase = .recording
             try await recorder.start()
+            phase = .recording
+            EventLog.write("record start forKeyboard=\(isForKeyboard)")
         } catch {
             phase = .failed(error.localizedDescription)
         }
@@ -113,39 +165,60 @@ final class AppModel {
 
     private func finishRecording() async {
         guard let audio = recorder.stop() else { return }
-        phase = .working
-        // People leave for the keyboard right after Stop; finish anyway. If iOS
-        // ends the background time first, the keyboard gets the transcript as
-        // heard, which beats losing the recording.
-        var transcript: String?
-        var backgroundTask = UIBackgroundTaskIdentifier.invalid
-        backgroundTask = UIApplication.shared.beginBackgroundTask {
-            MainActor.assumeIsolated {
-                CleanupLog.write("background time ran out; sent the transcript uncleaned=\(transcript != nil)")
-                if self.isForKeyboard, let transcript { AppGroup.PendingText.set(transcript) }
-                UIApplication.shared.endBackgroundTask(backgroundTask)
-                backgroundTask = .invalid
-            }
-        }
-        defer {
-            if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask) }
-        }
+        EventLog.write(String(format: "record stop %.1fs", recorder.elapsed))
+        phase = .transcribing
+        // People leave for the keyboard right after Stop; transcription runs on
+        // the Neural Engine, which iOS allows in the background.
+        let backgroundTask = UIApplication.shared.beginBackgroundTask()
+        defer { UIApplication.shared.endBackgroundTask(backgroundTask) }
         defer { try? FileManager.default.removeItem(at: audio) }
+        let transcript: String
         do {
-            let heard = try await transcriber.transcribe(audio)
-            guard !heard.isEmpty else { throw RecordError.heardNothing }
-            transcript = heard
-            let cleaned: String
-            do {
-                cleaned = try await S1Mini.clean(heard, onGPU: false)
-            } catch S1Mini.Failure.empty {
-                throw RecordError.onlyFiller
-            }
-            if isForKeyboard { AppGroup.PendingText.set(cleaned) }
-            phase = .done(cleaned)
+            transcript = try await transcriber.transcribe(audio)
+            guard !transcript.isEmpty else { throw RecordError.heardNothing }
         } catch {
             phase = .failed(error.localizedDescription)
+            return
         }
+        if isForKeyboard {
+            AppGroup.PendingTranscript.set(transcript)
+            phase = .sentToKeyboard(transcript)
+            return
+        }
+        phase = .cleaning
+        cleaningTask = Task {
+            do {
+                let cleaned = try await S1Mini.clean(transcript)
+                let entry = History.Entry(id: UUID(), date: Date(), kind: .record, before: transcript, after: cleaned)
+                History.add(entry)
+                history = History.load()
+                phase = .done(entry)
+            } catch is CancellationError {
+                phase = .failed("Cleanup stopped because the app went to the background. You heard: \(transcript)")
+            } catch S1Mini.Failure.empty {
+                phase = .failed(RecordError.onlyFiller.localizedDescription)
+            } catch {
+                phase = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    /// iOS refuses GPU work from an app in the background, so in-app cleanup stops when the app leaves the front.
+    func appWillLeaveFront() {
+        cleaningTask?.cancel()
+        cleaningTask = nil
+    }
+
+    // MARK: - History
+
+    func delete(_ entry: History.Entry) {
+        History.delete(entry.id)
+        history = History.load()
+    }
+
+    func deleteAllHistory() {
+        History.deleteAll()
+        history = []
     }
 
     enum SetupError: LocalizedError {

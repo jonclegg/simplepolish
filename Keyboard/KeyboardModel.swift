@@ -1,131 +1,222 @@
 import Observation
 import UIKit
 
-/// What the keyboard's buttons do: Record hands off to the app, Polish cleans
-/// the whole text field with S1-mini, and Undo takes back whichever of those
-/// last changed the text.
+/// What the keyboard's buttons do. Record hands off to the app, which records
+/// and sends back what it heard; the keyboard cleans that up and types it.
+/// Polish cleans up the whole text box. Undo takes back whichever last changed
+/// the text. Cleanup runs here, on the GPU, because iOS refuses GPU work from
+/// an app in the background and the app is in the background by then.
 @MainActor
 @Observable
 final class KeyboardModel {
     enum Notice: Equatable {
-        case polishing
+        case working(String)
         case message(String)
     }
 
     /// The last change this keyboard made, so Undo can take it back.
-    private enum Change {
-        case polish(original: String, polished: String)
-        case insertion(String)
-
+    private struct Change {
+        let historyID: UUID
+        /// What the change removed: the text box's old text (Polish), or nothing (Record).
+        let removed: String
         /// The text this change left just before the cursor.
-        var written: String {
-            switch self {
-            case .polish(_, let polished): polished
-            case .insertion(let text): text
-            }
-        }
+        let written: String
     }
 
     private(set) var notice: Notice?
     private(set) var showsNextKeyboard = false
+    /// A recording made from another text box is waiting for the person to choose to type it here.
+    private(set) var hasWaitingRecording = false
     private var lastChange: Change?
-    @ObservationIgnored private var polishTask: Task<Void, Never>?
-    var canUndo: Bool { lastChange != nil && notice != .polishing }
+    var isWorking: Bool {
+        if case .working = notice { return true }
+        return false
+    }
+    var canUndo: Bool { lastChange != nil && !isWorking }
 
-    @ObservationIgnored private unowned let controller: KeyboardViewController
-    private var proxy: UITextDocumentProxy { controller.textDocumentProxy }
+    /// Weak: iOS can free the keyboard's screen while a cleanup is still
+    /// running, and the cleanup must then stop, not reach for a freed screen.
+    @ObservationIgnored private weak var controller: KeyboardViewController?
+    @ObservationIgnored private var work: Task<Void, Never>?
 
+    /// A cleanup takes about 3 seconds on an iPhone Air; past this, something is wrong.
+    private static let timeLimit: Duration = .seconds(30)
     private static let fullAccessMessage = "Turn on Allow Full Access for SimplePolish in Settings > General > Keyboard > Keyboards."
 
     init(controller: KeyboardViewController) {
         self.controller = controller
     }
 
-    func refresh() {
+    func keyboardWillAppear() {
+        guard let controller else { return }
         showsNextKeyboard = controller.needsInputModeSwitchKey
+        if controller.hasFullAccess { AppGroup.KeyboardCheckIn.record() }
+    }
+
+    /// The keyboard is going away: another keyboard may edit the text meanwhile,
+    /// so a change is only undoable until then, and work still running must not
+    /// change text in whatever field the keyboard shows up in next.
+    func keyboardWillDisappear() {
+        work?.cancel()
+        work = nil
+        lastChange = nil
+        if isWorking { notice = nil }
     }
 
     func nextKeyboard() {
-        controller.advanceToNextInputMode()
+        controller?.advanceToNextInputMode()
     }
 
     // MARK: - Record
 
     func record() {
+        guard let controller else { return }
         guard controller.hasFullAccess else { return notice = .message(Self.fullAccessMessage) }
-        guard notice != .polishing else { return }
+        guard !isWorking else { return }
+        AppGroup.PendingTranscript.noteDocument(controller.textDocumentProxy.documentIdentifier)
+        EventLog.write("keyboard record tapped")
         notice = controller.openContainingApp(AppGroup.recordURL)
             ? nil
             : .message("Couldn't open SimplePolish. Open it from the Home Screen to record.")
     }
 
-    /// Types what the app made from a recording, if it's waiting.
-    func insertPendingText() {
-        guard controller.hasFullAccess, notice != .polishing, let text = AppGroup.PendingText.take() else { return }
-        let before = proxy.documentContextBeforeInput ?? ""
-        let needsSpace = before.last.map { !$0.isWhitespace } ?? false
-        let inserted = needsSpace ? " " + text : text
-        proxy.insertText(inserted)
-        lastChange = .insertion(inserted)
-        notice = nil
+    /// Types what the app heard, if a recording is waiting: right away when
+    /// it's fresh or this is the text box Record was tapped in; otherwise only
+    /// when asked, through Type what you said, so an old recording never lands
+    /// somewhere unexpected.
+    func checkForRecording() {
+        guard let controller, controller.hasFullAccess, !isWorking else { return }
+        let document = controller.textDocumentProxy.documentIdentifier
+        guard let pending = AppGroup.PendingTranscript.peek(for: document) else {
+            hasWaitingRecording = false
+            return
+        }
+        if pending.typesItself {
+            typeRecording()
+        } else if !hasWaitingRecording {
+            EventLog.write("keyboard holding an older recording for Type what you said")
+            hasWaitingRecording = true
+        }
+    }
+
+    /// Cleans up and types the waiting recording here.
+    func typeRecording() {
+        guard let controller, controller.hasFullAccess, !isWorking,
+              let transcript = AppGroup.PendingTranscript.peek(for: controller.textDocumentProxy.documentIdentifier)?.text
+        else { return }
+        AppGroup.PendingTranscript.clear()
+        hasWaitingRecording = false
+        EventLog.write("keyboard got transcript chars=\(transcript.count)")
+        let proxy = controller.textDocumentProxy
+        let document = proxy.documentIdentifier
+        run("Cleaning up what you said…") { [self] in
+            let cleaned: String
+            do {
+                cleaned = try await S1Mini.clean(transcript)
+            } catch S1Mini.Failure.empty {
+                throw RecordError.onlyFiller
+            }
+            try checkStillShowing()
+            guard proxy.documentIdentifier == document else { throw DocumentReaderError.textChanged }
+            // Spaces so what was said never runs into the words around the cursor.
+            let before = proxy.documentContextBeforeInput ?? ""
+            let after = proxy.documentContextAfterInput ?? ""
+            let spaceBefore = before.last.map { !$0.isWhitespace } ?? false
+            let spaceAfter = after.first.map { !$0.isWhitespace && !$0.isPunctuation } ?? false
+            let inserted = (spaceBefore ? " " : "") + cleaned + (spaceAfter ? " " : "")
+            proxy.insertText(inserted)
+            let entry = History.Entry(id: UUID(), date: Date(), kind: .record, before: transcript, after: cleaned)
+            History.add(entry)
+            lastChange = Change(historyID: entry.id, removed: "", written: inserted)
+        }
     }
 
     // MARK: - Polish
 
     func polish() {
+        guard let controller else { return }
         guard controller.hasFullAccess else { return notice = .message(Self.fullAccessMessage) }
-        guard notice != .polishing else { return }
-        notice = .polishing
+        guard !isWorking else { return }
+        let proxy = controller.textDocumentProxy
         let document = proxy.documentIdentifier
-        polishTask = Task {
+        run("Reading your text…") { [self] in
+            let reader = DocumentReader(proxy: proxy)
+            let started = Date()
+            let text = try await reader.readWholeDocument()
+            EventLog.write(String(format: "keyboard read chars=%d in %.2fs", text.count, Date().timeIntervalSince(started)))
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw PolishError.nothingToPolish
+            }
+            notice = .working("Polishing…")
+            let polished = try await S1Mini.clean(text)
+            // Replacing deletes backward from the cursor, so it must still be the field that was read.
+            try checkStillShowing()
+            guard proxy.documentIdentifier == document else { throw DocumentReaderError.textChanged }
+            // The reader left the cursor at the end of the field.
+            try reader.replace(text, with: polished)
+            let entry = History.Entry(id: UUID(), date: Date(), kind: .polish, before: text, after: polished)
+            History.add(entry)
+            lastChange = Change(historyID: entry.id, removed: text, written: polished)
+        }
+    }
+
+    /// Runs one Record or Polish, showing `status` until it finishes, fails, or runs past the time limit.
+    private func run(_ status: String, _ body: @escaping @MainActor () async throws -> Void) {
+        notice = .working(status)
+        let task = Task {
             do {
-                let reader = DocumentReader(proxy: proxy)
-                let text = try await reader.readWholeDocument()
-                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    notice = .message("Type some text first, then Polish cleans it up.")
-                    return
-                }
-                let polished = try await S1Mini.clean(text, onGPU: true)
-                // Replacing deletes backward from the cursor, so it must still be the field that was read.
-                try Task.checkCancellation()
-                guard proxy.documentIdentifier == document else { throw DocumentReaderError.textChanged }
-                // The reader left the cursor at the end of the field.
-                try reader.replace(text, with: polished)
-                lastChange = .polish(original: text, polished: polished)
+                try await body()
                 notice = nil
             } catch is CancellationError {
-                notice = nil
+                if isWorking { notice = nil }
             } catch {
+                EventLog.write("keyboard failed \(error.localizedDescription)")
                 notice = .message(error.localizedDescription)
             }
         }
+        work = task
+        Task {
+            try? await Task.sleep(for: Self.timeLimit)
+            guard !task.isCancelled, work == task, isWorking else { return }
+            task.cancel()
+            EventLog.write("keyboard gave up after \(Self.timeLimit)")
+            notice = .message("That took too long, so it stopped. Nothing was changed.")
+        }
+    }
+
+    /// Stops work whose keyboard was cancelled or freed while the model ran.
+    private func checkStillShowing() throws {
+        try Task.checkCancellation()
+        guard controller != nil else { throw CancellationError() }
     }
 
     // MARK: - Undo
 
     func undo() {
-        guard let change = lastChange, notice != .polishing else { return }
+        guard let controller, let change = lastChange, !isWorking else { return }
         lastChange = nil
+        let proxy = controller.textDocumentProxy
         // The host shares only some of the text before the cursor; what it shares
         // must end the way the change left it, or the cursor has moved or the
         // text was edited since, and deleting would take the wrong characters.
         let before = proxy.documentContextBeforeInput ?? ""
-        let written = change.written
-        guard !before.isEmpty, before.hasSuffix(String(written.suffix(before.count))) else {
+        guard !before.isEmpty, before.hasSuffix(String(change.written.suffix(before.count))) else {
             notice = .message("The text changed, so there's nothing to undo.")
             return
         }
-        for _ in 0..<written.count { proxy.deleteBackward() }
-        if case .polish(let original, _) = change { proxy.insertText(original) }
+        for _ in 0..<change.written.count { proxy.deleteBackward() }
+        proxy.insertText(change.removed)
+        History.markUndone(change.historyID)
         notice = nil
     }
 
-    /// The keyboard is going away: another keyboard may edit the text meanwhile,
-    /// so a change is only undoable until then, and a Polish still running must
-    /// not replace text in whatever field the keyboard shows up in next.
-    func keyboardWillDisappear() {
-        polishTask?.cancel()
-        polishTask = nil
-        lastChange = nil
+    enum PolishError: LocalizedError {
+        case nothingToPolish
+        var errorDescription: String? { "Type some text first, then Polish cleans it up." }
+    }
+
+    enum RecordError: LocalizedError {
+        case onlyFiller
+        var errorDescription: String? { "Only heard filler words, so there's nothing to type." }
     }
 }

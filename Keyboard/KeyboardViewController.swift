@@ -24,12 +24,12 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        model.refresh()
+        model.keyboardWillAppear()
         // The app hands a recording back through the App Group, possibly
         // after the keyboard is already showing again.
-        model.insertPendingText()
+        model.checkForRecording()
         pendingTextTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.model.insertPendingText() }
+            MainActor.assumeIsolated { self?.model.checkForRecording() }
         }
     }
 
