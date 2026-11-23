@@ -18,13 +18,16 @@ struct KeyboardView: View {
                     }
             }
             HStack {
-                if model.showsNextKeyboard {
-                    Button(action: model.nextKeyboard) {
-                        Image(systemName: "globe")
-                            .frame(width: 44, height: 36)
-                    }
-                    .accessibilityLabel("Next keyboard")
+                // Shown on every iPhone: on ones without a Home button iOS hides
+                // its own switch key here and puts a small globe below the keyboard.
+                Button(action: model.nextKeyboard) {
+                    Label("ABC", systemImage: "globe")
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        .background(Capsule().fill(Color(.secondarySystemFill)))
                 }
+                .accessibilityLabel("Switch to your other keyboard")
+                .accessibilityIdentifier("keyboardNext")
                 Spacer()
                 Button(action: model.undo) {
                     Label("Undo", systemImage: "arrow.uturn.backward")

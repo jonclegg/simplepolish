@@ -24,7 +24,6 @@ final class KeyboardModel {
     }
 
     private(set) var notice: Notice?
-    private(set) var showsNextKeyboard = false
     /// A recording made from another text box is waiting for the person to choose to type it here.
     private(set) var hasWaitingRecording = false
     private var lastChange: Change?
@@ -49,7 +48,6 @@ final class KeyboardModel {
 
     func keyboardWillAppear() {
         guard let controller else { return }
-        showsNextKeyboard = controller.needsInputModeSwitchKey
         if controller.hasFullAccess { AppGroup.KeyboardCheckIn.record() }
     }
 

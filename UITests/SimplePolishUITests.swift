@@ -135,6 +135,21 @@ final class SimplePolishUITests: XCTestCase {
         attach("polished again")
     }
 
+    // MARK: - 3b. Switch back to the iOS keyboard
+
+    func test3b_ABCButtonSwitchesToTheOtherKeyboard() {
+        app.launch()
+        _ = focusTryField(text: "")
+        switchToSimplePolish(in: app)
+        let abc = app.buttons["keyboardNext"]
+        XCTAssertTrue(abc.isHittable, "No ABC button on the keyboard")
+        abc.tap()
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: app.buttons["keyboardPolish"])
+        waitForExpectations(timeout: 5)
+        attach("after ABC")
+    }
+
     // MARK: - 4. Record from the keyboard in another app
 
     func test4_RecordFromKeyboardTypesIntoAnotherApp() throws {
