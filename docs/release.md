@@ -1,0 +1,9 @@
+# Release log
+
+## 2026-11-22 — First version
+
+- **For users:** a keyboard with Record (speech to clean text, through the
+  app) and Polish (cleans up the whole text box), plus Undo. All on the phone.
+- **Operator:** none. Install from Xcode. First launch downloads about 1 GB of
+  models (Parakeet from our CloudFront mirror, a few cents of transfer per
+  install; S1-mini from HuggingFace, free).

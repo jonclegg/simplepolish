@@ -1,0 +1,79 @@
+import SwiftUI
+
+struct KeyboardView: View {
+    static let height: CGFloat = 216
+
+    let model: KeyboardModel
+
+    var body: some View {
+        VStack(spacing: 8) {
+            noticeLine
+            HStack(spacing: 10) {
+                BigButton(title: "Record", systemImage: "mic.fill", tint: .red, action: model.record)
+                BigButton(title: "Polish", systemImage: "wand.and.stars", tint: .accentColor, action: model.polish)
+                    .overlay {
+                        if model.notice == .polishing { ProgressView().tint(.white) }
+                    }
+            }
+            HStack {
+                if model.showsNextKeyboard {
+                    Button(action: model.nextKeyboard) {
+                        Image(systemName: "globe")
+                            .frame(width: 44, height: 36)
+                    }
+                    .accessibilityLabel("Next keyboard")
+                }
+                Spacer()
+                Button(action: model.undo) {
+                    Label("Undo", systemImage: "arrow.uturn.backward")
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        .background(Capsule().fill(Color(.secondarySystemFill)))
+                }
+                .disabled(!model.canUndo)
+            }
+            .font(.body.weight(.medium))
+            .foregroundStyle(.primary)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(height: Self.height)
+    }
+
+    private var noticeLine: some View {
+        Group {
+            switch model.notice {
+            case .polishing: Text("Polishing…")
+            case .message(let text): Text(text)
+            case nil: Text(" ")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .lineLimit(2)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, minHeight: 32)
+    }
+}
+
+private struct BigButton: View {
+    let title: String
+    let systemImage: String
+    let tint: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 30, weight: .semibold))
+                Text(title)
+                    .font(.headline)
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 14).fill(tint))
+        }
+        .accessibilityLabel(title)
+    }
+}
