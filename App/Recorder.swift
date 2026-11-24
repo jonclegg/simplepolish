@@ -68,8 +68,10 @@ final class Recorder {
         #if DEBUG
         // UI tests name a bundled clip here, so Record hears known speech
         // without anything being played out loud. Debug builds only.
-        if let clip = ProcessInfo.processInfo.environment["SIMPLEPOLISH_TEST_AUDIO"],
-           let source = Bundle.main.url(forResource: clip, withExtension: "wav") {
+        if let clip = ProcessInfo.processInfo.environment["SIMPLEPOLISH_TEST_AUDIO"] {
+            guard let source = Bundle.main.url(forResource: clip, withExtension: "wav") else {
+                fatalError("SIMPLEPOLISH_TEST_AUDIO names \(clip).wav, which isn't in the app")
+            }
             try? FileManager.default.removeItem(at: recorder.url)
             try? FileManager.default.copyItem(at: source, to: recorder.url)
         }

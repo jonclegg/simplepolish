@@ -70,12 +70,15 @@ enum History {
     private static func append(_ line: Line) {
         var data = try! JSONEncoder().encode(line)
         data.append(UInt8(ascii: "\n"))
-        guard let handle = try? FileHandle(forWritingTo: url) else {
-            try? data.write(to: url)
+        // One append-mode write per line, so the app and the keyboard writing at
+        // the same moment each add their line instead of overwriting the other's.
+        let file = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+        guard file >= 0 else {
+            EventLog.write("history write failed: open errno=\(errno)")
             return
         }
-        handle.seekToEndOfFile()
-        handle.write(data)
-        try? handle.close()
+        defer { close(file) }
+        let written = data.withUnsafeBytes { write(file, $0.baseAddress, $0.count) }
+        if written != data.count { EventLog.write("history write failed: wrote \(written) of \(data.count) bytes") }
     }
 }

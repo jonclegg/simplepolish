@@ -47,6 +47,9 @@ final class KeyboardModel {
     @ObservationIgnored private var work: Task<Void, Never>?
     /// The Record or Polish whose result the keyboard shows; one that was given up on doesn't.
     @ObservationIgnored private var currentRun: UUID?
+    /// Set once a run starts changing the text, after which the time limit no
+    /// longer stops it: stopping then would leave the text half changed.
+    @ObservationIgnored private var isTyping = false
 
     /// A cleanup takes about 3 seconds on an iPhone Air; past this, something is wrong.
     private static let timeLimit: Duration = .seconds(30)
@@ -110,8 +113,9 @@ final class KeyboardModel {
     /// Cleans up and types the waiting recording here.
     func typeRecording() {
         guard let controller, controller.hasFullAccess, !isWorking,
-              let transcript = AppGroup.PendingTranscript.peek(for: controller.textDocumentProxy.documentIdentifier)?.text
+              let pending = AppGroup.PendingTranscript.peek(for: controller.textDocumentProxy.documentIdentifier)
         else { return }
+        let transcript = pending.text
         AppGroup.PendingTranscript.clear()
         hasWaitingRecording = false
         EventLog.write("keyboard got transcript chars=\(transcript.count)")
@@ -121,20 +125,25 @@ final class KeyboardModel {
             let cleaned: String
             do {
                 cleaned = try await S1Mini.clean(transcript)
+                try checkStillShowing()
+                guard proxy.documentIdentifier == document else { throw DocumentReaderError.textChanged }
             } catch S1Mini.Failure.empty {
                 throw RecordError.onlyFiller
+            } catch {
+                // Nothing was typed, so keep what was said for Type what you said.
+                AppGroup.PendingTranscript.putBack(transcript, recordedAt: pending.date)
+                throw error
             }
-            try checkStillShowing()
-            guard proxy.documentIdentifier == document else { throw DocumentReaderError.textChanged }
             // Spaces so what was said never runs into the words around the cursor.
             let before = proxy.documentContextBeforeInput ?? ""
             let after = proxy.documentContextAfterInput ?? ""
             let spaceBefore = before.last.map { !$0.isWhitespace } ?? false
             let spaceAfter = after.first.map { !$0.isWhitespace && !$0.isPunctuation } ?? false
             let inserted = (spaceBefore ? " " : "") + cleaned + (spaceAfter ? " " : "")
-            await Self.typeOut(inserted, into: proxy)
             let entry = History.Entry(id: UUID(), date: Date(), kind: .record, before: transcript, after: cleaned)
             History.add(entry)
+            isTyping = true
+            try await Self.typeOut(inserted, into: proxy, document: document)
             lastChange = Change(historyID: entry.id, removed: "", written: inserted)
         }
     }
@@ -160,11 +169,13 @@ final class KeyboardModel {
             // Replacing deletes backward from the cursor, so it must still be the field that was read.
             try checkStillShowing()
             guard proxy.documentIdentifier == document else { throw DocumentReaderError.textChanged }
-            // The reader left the cursor at the end of the field.
-            try reader.deleteWhatWasRead(text)
-            await Self.typeOut(polished, into: proxy)
+            // Saved before deleting, so the old text is in History whatever happens next.
             let entry = History.Entry(id: UUID(), date: Date(), kind: .polish, before: text, after: polished)
             History.add(entry)
+            isTyping = true
+            // The reader left the cursor at the end of the field.
+            try reader.deleteWhatWasRead(text)
+            try await Self.typeOut(polished, into: proxy, document: document)
             lastChange = Change(historyID: entry.id, removed: text, written: polished)
         }
     }
@@ -174,6 +185,7 @@ final class KeyboardModel {
     private func run(_ status: String, job startedJob: Job, done: String, _ body: @escaping @MainActor () async throws -> Void) {
         notice = .working(status)
         job = startedJob
+        isTyping = false
         let run = UUID()
         currentRun = run
         let task = Task {
@@ -190,11 +202,12 @@ final class KeyboardModel {
                 notice = .message(error.localizedDescription)
             }
             job = nil
+            isTyping = false
         }
         work = task
         Task {
             try? await Task.sleep(for: Self.timeLimit)
-            guard !task.isCancelled, work == task, isWorking else { return }
+            guard !task.isCancelled, work == task, isWorking, !isTyping else { return }
             task.cancel()
             currentRun = nil
             job = nil
@@ -215,8 +228,9 @@ final class KeyboardModel {
 
     /// Types text in quick pieces, so it flows in rather than appearing in one jump.
     /// At most about 24 pieces, so a long text still takes well under a second.
-    /// Not cancellable: stopping halfway would leave half a sentence behind.
-    private static func typeOut(_ text: String, into proxy: UITextDocumentProxy) async {
+    /// Not cancellable: stopping halfway would leave half a sentence behind. It
+    /// does stop if the person moves to another text box, so the rest never lands there.
+    private static func typeOut(_ text: String, into proxy: UITextDocumentProxy, document: UUID) async throws {
         let words = text.split(separator: " ", omittingEmptySubsequences: false)
         let wordsPerPiece = max(1, (words.count + 23) / 24)
         var pieces: [String] = []
@@ -225,6 +239,10 @@ final class KeyboardModel {
             pieces.append(words[start..<end].joined(separator: " ") + (end < words.count ? " " : ""))
         }
         for (index, piece) in pieces.enumerated() {
+            guard proxy.documentIdentifier == document else {
+                EventLog.write("keyboard stopped typing: the text box changed after \(index) of \(pieces.count) pieces")
+                throw TypingError.textBoxChanged
+            }
             proxy.insertText(piece)
             if index < pieces.count - 1 { try? await Task.sleep(for: .milliseconds(30)) }
         }
@@ -259,6 +277,11 @@ final class KeyboardModel {
     enum PolishError: LocalizedError {
         case nothingToPolish
         var errorDescription: String? { "Type some text first, then Polish cleans it up." }
+    }
+
+    enum TypingError: LocalizedError {
+        case textBoxChanged
+        var errorDescription: String? { "You left the text box while it was typing. The full text is in History." }
     }
 
     enum RecordError: LocalizedError {

@@ -30,4 +30,11 @@ final class PendingTranscriptTests: XCTestCase {
         XCTAssertNil(AppGroup.PendingTranscript.peek(for: recordedIn))
         XCTAssertNil(AppGroup.PendingTranscript.peek(for: recordedIn), "An expired recording is removed, not kept")
     }
+
+    func testRecordingPutBackAfterAFailureWaitsToBeAskedEvenWhereItWasRecorded() {
+        AppGroup.PendingTranscript.putBack("hello", recordedAt: Date())
+        let pending = AppGroup.PendingTranscript.peek(for: recordedIn)
+        XCTAssertEqual(pending?.text, "hello")
+        XCTAssertEqual(pending?.typesItself, false)
+    }
 }

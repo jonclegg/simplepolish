@@ -36,7 +36,7 @@ enum AppGroup {
 
         /// The waiting transcript, if any, and whether to type it here without
         /// asking: in the text box Record was tapped in, or shortly after recording. Left in place.
-        static func peek(for document: UUID) -> (text: String, typesItself: Bool)? {
+        static func peek(for document: UUID) -> (text: String, date: Date, typesItself: Bool)? {
             guard let value = defaults.dictionary(forKey: key),
                   let text = value["text"] as? String, let date = value["date"] as? Date else { return nil }
             let age = Date().timeIntervalSince(date)
@@ -44,7 +44,14 @@ enum AppGroup {
                 defaults.removeObject(forKey: key)
                 return nil
             }
-            return (text, defaults.string(forKey: documentKey) == document.uuidString || age < typesItselfFor)
+            if value["waitsToBeAsked"] as? Bool == true { return (text, date, false) }
+            return (text, date, defaults.string(forKey: documentKey) == document.uuidString || age < typesItselfFor)
+        }
+
+        /// Keeps a transcript the keyboard couldn't type, for Type what you
+        /// said; it never types itself again, so a failure can't repeat on its own.
+        static func putBack(_ text: String, recordedAt date: Date) {
+            defaults.set(["text": text, "date": date, "waitsToBeAsked": true], forKey: key)
         }
 
         /// Removes the waiting transcript, so it's typed once.

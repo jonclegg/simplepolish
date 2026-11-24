@@ -42,6 +42,7 @@ final class AppModel {
 
     private let transcriber = Transcriber()
     private var isForKeyboard = false
+    private var isStartingRecording = false
     private var cleaningTask: Task<Void, Never>?
 
     // MARK: - Setup
@@ -150,6 +151,10 @@ final class AppModel {
     }
 
     private func startRecording() async {
+        // Starting takes ~200 ms; a second tap or link in that time is the same request.
+        guard !isStartingRecording else { return }
+        isStartingRecording = true
+        defer { isStartingRecording = false }
         guard Transcriber.isDownloaded else {
             phase = .failed("The speech model is still downloading. Record once setup finishes.")
             return
@@ -169,8 +174,15 @@ final class AppModel {
         phase = .transcribing
         // People leave for the keyboard right after Stop; transcription runs on
         // the Neural Engine, which iOS allows in the background.
-        let backgroundTask = UIApplication.shared.beginBackgroundTask()
-        defer { UIApplication.shared.endBackgroundTask(backgroundTask) }
+        var backgroundTask = UIBackgroundTaskIdentifier.invalid
+        backgroundTask = UIApplication.shared.beginBackgroundTask {
+            // Ending it here lets iOS suspend the app rather than kill it; transcription
+            // carries on when the app is opened again. The log shows why the keyboard waited.
+            EventLog.write("record background time ran out while transcribing")
+            UIApplication.shared.endBackgroundTask(backgroundTask)
+            backgroundTask = .invalid
+        }
+        defer { if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask) } }
         defer { try? FileManager.default.removeItem(at: audio) }
         let transcript: String
         do {

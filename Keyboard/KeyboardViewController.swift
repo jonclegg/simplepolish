@@ -28,6 +28,7 @@ final class KeyboardViewController: UIInputViewController {
         // The app hands a recording back through the App Group, possibly
         // after the keyboard is already showing again.
         model.checkForRecording()
+        pendingTextTimer?.invalidate()
         pendingTextTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.model.checkForRecording() }
         }

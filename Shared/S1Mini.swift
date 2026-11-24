@@ -63,21 +63,29 @@ enum S1Mini {
     /// Only the text between its leading and trailing whitespace goes to the
     /// model; that whitespace comes back unchanged around the answer, so a
     /// polish never drops the line breaks that end a paragraph.
+    @MainActor
     static func clean(_ text: String) async throws -> String {
         guard isInstalled else { throw Failure.notInstalled }
         let core = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let coreRange = text.range(of: core), !core.isEmpty else { throw Failure.empty }
         let leading = String(text[..<coreRange.lowerBound])
         let trailing = String(text[coreRange.upperBound...])
+        // A cleanup that was given up on may still be loading the model; this one
+        // waits for it to end, so the keyboard never holds two copies at once.
+        let earlier = running
         // Detached so the work leaves the main actor; cancelling the caller cancels it too.
         let work = Task<String, Error>.detached(priority: .userInitiated) {
+            _ = await earlier?.result
+            try Task.checkCancellation()
             let started = Date()
             EventLog.write("cleanup start chars=\(core.count)")
             do {
                 try warmUp(fileURL)
                 EventLog.write(String(format: "file-read %.2fs", Date().timeIntervalSince(started)))
+                try Task.checkCancellation()
                 let runner = try LlamaRunner(modelPath: fileURL.path)
                 EventLog.write(String(format: "loaded %.2fs", Date().timeIntervalSince(started)))
+                try Task.checkCancellation()
                 // A cleanup is about as long as what it cleans; a quarter more covers added punctuation.
                 let coreTokens = try runner.tokenCount(core)
                 let cleaned = try runner.complete(prompt(for: core), answerTokens: coreTokens + coreTokens / 4 + 64)
@@ -91,8 +99,12 @@ enum S1Mini {
                 throw error
             }
         }
+        running = work
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
+
+    /// The latest cleanup, which the next one waits for.
+    @MainActor private static var running: Task<String, Error>?
 
     /// Reads the model straight through so it's in the system's file cache before
     /// llama.cpp maps it. Mapping an uncached file faults it in 16 KB at a time,
