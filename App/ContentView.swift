@@ -24,6 +24,9 @@ struct ContentView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(Color(.systemGroupedBackground))
             .navigationTitle("SimplePolish")
+            .fullScreenCover(isPresented: .constant(model.phase == .recording)) {
+                RecordingView(model: model)
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
@@ -146,10 +149,8 @@ struct ContentView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         case .recording:
-            Text("\(Duration.seconds(model.recorder.elapsed).formatted(.time(pattern: .minuteSecond))) · Tap to stop")
+            Text("Recording…")
                 .font(.headline)
-                .monospacedDigit()
-                .accessibilityIdentifier("recordingStatus")
         case .transcribing:
             Label("Listening back…", systemImage: "waveform")
                 .font(.subheadline)

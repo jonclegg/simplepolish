@@ -114,15 +114,17 @@ final class SimplePolishUITests: XCTestCase {
 
         let started = Date()
         app.buttons["keyboardPolish"].tap()
-        let polished = waitForValue(of: field, timeout: 30) { $0 != Self.messyText && !$0.isEmpty }
+        // The polished text flows in over a moment; it's all there once the keyboard says Polished.
+        XCTAssertTrue(waitForNotice("Polished", in: app, timeout: 30), "Keyboard shows: \(noticeText(in: app))")
         let seconds = Date().timeIntervalSince(started)
+        let polished = field.value as? String ?? ""
         print("POLISH \(String(format: "%.1f", seconds))s: \(polished)")
         attach("polished")
         XCTAssertLessThan(seconds, 10, "Polish took \(seconds)s")
         XCTAssertTrue(polished.first?.isUppercase == true, polished)
         XCTAssertFalse(polished.lowercased().contains(" um "), polished)
         XCTAssertTrue(polished.lowercased().contains("budget"), polished)
-        XCTAssertEqual(noticeText(in: app), "", "Keyboard shows: \(noticeText(in: app))")
+        XCTAssertTrue(["", "Polished"].contains(noticeText(in: app)), "Keyboard shows: \(noticeText(in: app))")
 
         app.buttons["keyboardUndo"].tap()
         let restored = waitForValue(of: field, timeout: 5) { $0 == Self.messyText }
@@ -163,7 +165,10 @@ final class SimplePolishUITests: XCTestCase {
         reminders.launch()
         dismissWelcome(in: reminders)
         // A first launch shows welcome and iCloud prompts that can swallow the first tap.
-        let field = reminders.textFields["Title"]
+        // A new, empty reminder: reminders left by earlier runs have Title fields too.
+        let field = reminders.textFields.matching(NSPredicate(format: "label == 'Title' AND (value == nil OR value == '')")).firstMatch
+        let saidBefore = reminders.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] 'budget' OR value CONTAINS[c] 'budget'")).count
         for _ in 0..<3 where !field.exists {
             let add = reminders.buttons["New Reminder"]
             XCTAssertTrue(add.waitForExistence(timeout: 10), "No New Reminder button")
@@ -181,7 +186,7 @@ final class SimplePolishUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["recordingStatus"].waitForExistence(timeout: 10), "Recording didn't start")
         attach("recording")
         sleep(2)
-        app.buttons["recordButton"].tap()
+        app.buttons["stopRecording"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["sentToKeyboard"].waitForExistence(timeout: 30),
                       "Transcript wasn't sent: \(app.staticTexts["recordError"].exists ? app.staticTexts["recordError"].label : "")")
         attach("sent to keyboard")
@@ -197,9 +202,12 @@ final class SimplePolishUITests: XCTestCase {
             switchToSimplePolish(in: reminders)
         }
         receiveRecording(in: reminders)
-        let saidIt = reminders.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS[c] 'budget' OR value CONTAINS[c] 'budget'")).firstMatch
-        XCTAssertTrue(saidIt.waitForExistence(timeout: 30), "The recording never appeared in Reminders")
+        let said = reminders.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] 'budget' OR value CONTAINS[c] 'budget'"))
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline, said.count <= saidBefore { Thread.sleep(forTimeInterval: 0.5) }
+        XCTAssertGreaterThan(said.count, saidBefore, "The recording never appeared in Reminders")
+        let saidIt = said.element(boundBy: said.count - 1)
         let typed = (saidIt.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? saidIt.label
         print("RECORD typed: \(typed)")
         attach("typed into Reminders")
@@ -220,7 +228,7 @@ final class SimplePolishUITests: XCTestCase {
         app.buttons["keyboardRecord"].tap()
         XCTAssertTrue(app.staticTexts["recordingStatus"].waitForExistence(timeout: 10), "Recording didn't start")
         sleep(2)
-        app.buttons["recordButton"].tap()
+        app.buttons["stopRecording"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["sentToKeyboard"].waitForExistence(timeout: 30))
 
         // Below the text, so the cursor lands at its end.
@@ -312,6 +320,15 @@ final class SimplePolishUITests: XCTestCase {
         while Date() < deadline, noticeText(in: host).hasSuffix("…") {
             Thread.sleep(forTimeInterval: 0.5)
         }
+    }
+
+    private func waitForNotice(_ text: String, in host: XCUIApplication, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if noticeText(in: host) == text { return true }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return false
     }
 
     private func noticeText(in host: XCUIApplication) -> String {

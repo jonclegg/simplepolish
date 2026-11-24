@@ -6,6 +6,9 @@ import Observation
 @Observable
 final class Recorder {
     private(set) var elapsed: TimeInterval = 0
+    /// The last few loudness readings, 0 (silent) to 1 (loud), oldest first, for the waveform.
+    private(set) var levels: [Double] = Array(repeating: 0, count: Recorder.levelCount)
+    static let levelCount = 28
 
     private var recorder: AVAudioRecorder?
     private var timer: Timer?
@@ -37,13 +40,19 @@ final class Recorder {
             AVLinearPCMIsFloatKey: false,
             AVLinearPCMIsBigEndianKey: false,
         ])
+        recorder.isMeteringEnabled = true
         recorder.record()
         self.recorder = recorder
         elapsed = 0
-        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        levels = Array(repeating: 0, count: Self.levelCount)
+        timer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let recorder = self.recorder else { return }
                 self.elapsed = recorder.currentTime
+                recorder.updateMeters()
+                // -50 dB and below reads as silence; 0 dB is as loud as it gets.
+                let level = max(0, min(1, (Double(recorder.averagePower(forChannel: 0)) + 50) / 50))
+                self.levels = Array(self.levels.dropFirst()) + [level]
             }
         }
     }

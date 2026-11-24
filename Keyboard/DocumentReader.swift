@@ -46,9 +46,9 @@ struct DocumentReader {
         return try await readToEnd()
     }
 
-    /// Swaps `original`, just read by `readWholeDocument`, for `replacement`,
-    /// unless the cursor has since left the end of it.
-    func replace(_ original: String, with replacement: String) throws {
+    /// Deletes `original`, just read by `readWholeDocument`, so the caller can
+    /// type its replacement, unless the cursor has since left the end of it.
+    func deleteWhatWasRead(_ original: String) throws {
         let before = proxy.documentContextBeforeInput ?? ""
         guard (proxy.documentContextAfterInput ?? "").isEmpty, original.hasSuffix(before) else {
             throw DocumentReaderError.textChanged
@@ -59,7 +59,6 @@ struct DocumentReader {
         // start of the field, where it does nothing.
         let unseenStep = before.last?.isNewline ?? true ? 1 : 0
         for _ in 0..<(original.count + unseenStep) { proxy.deleteBackward() }
-        proxy.insertText(replacement)
     }
 
     private func moveToStart() async throws {

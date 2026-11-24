@@ -11,7 +11,14 @@ import UIKit
 final class KeyboardModel {
     enum Notice: Equatable {
         case working(String)
+        /// A short confirmation that clears itself, such as "Polished".
+        case done(String)
         case message(String)
+    }
+
+    /// Which button's work is running, so that button can show it.
+    enum Job {
+        case record, polish
     }
 
     /// The last change this keyboard made, so Undo can take it back.
@@ -24,6 +31,7 @@ final class KeyboardModel {
     }
 
     private(set) var notice: Notice?
+    private(set) var job: Job?
     /// A recording made from another text box is waiting for the person to choose to type it here.
     private(set) var hasWaitingRecording = false
     private var lastChange: Change?
@@ -37,6 +45,8 @@ final class KeyboardModel {
     /// running, and the cleanup must then stop, not reach for a freed screen.
     @ObservationIgnored private weak var controller: KeyboardViewController?
     @ObservationIgnored private var work: Task<Void, Never>?
+    /// The Record or Polish whose result the keyboard shows; one that was given up on doesn't.
+    @ObservationIgnored private var currentRun: UUID?
 
     /// A cleanup takes about 3 seconds on an iPhone Air; past this, something is wrong.
     private static let timeLimit: Duration = .seconds(30)
@@ -107,7 +117,7 @@ final class KeyboardModel {
         EventLog.write("keyboard got transcript chars=\(transcript.count)")
         let proxy = controller.textDocumentProxy
         let document = proxy.documentIdentifier
-        run("Cleaning up what you said…") { [self] in
+        run("Cleaning up what you said…", job: .record, done: "Added what you said") { [self] in
             let cleaned: String
             do {
                 cleaned = try await S1Mini.clean(transcript)
@@ -122,7 +132,7 @@ final class KeyboardModel {
             let spaceBefore = before.last.map { !$0.isWhitespace } ?? false
             let spaceAfter = after.first.map { !$0.isWhitespace && !$0.isPunctuation } ?? false
             let inserted = (spaceBefore ? " " : "") + cleaned + (spaceAfter ? " " : "")
-            proxy.insertText(inserted)
+            await Self.typeOut(inserted, into: proxy)
             let entry = History.Entry(id: UUID(), date: Date(), kind: .record, before: transcript, after: cleaned)
             History.add(entry)
             lastChange = Change(historyID: entry.id, removed: "", written: inserted)
@@ -137,7 +147,7 @@ final class KeyboardModel {
         guard !isWorking else { return }
         let proxy = controller.textDocumentProxy
         let document = proxy.documentIdentifier
-        run("Reading your text…") { [self] in
+        run("Reading your text…", job: .polish, done: "Polished") { [self] in
             let reader = DocumentReader(proxy: proxy)
             let started = Date()
             let text = try await reader.readWholeDocument()
@@ -151,34 +161,72 @@ final class KeyboardModel {
             try checkStillShowing()
             guard proxy.documentIdentifier == document else { throw DocumentReaderError.textChanged }
             // The reader left the cursor at the end of the field.
-            try reader.replace(text, with: polished)
+            try reader.deleteWhatWasRead(text)
+            await Self.typeOut(polished, into: proxy)
             let entry = History.Entry(id: UUID(), date: Date(), kind: .polish, before: text, after: polished)
             History.add(entry)
             lastChange = Change(historyID: entry.id, removed: text, written: polished)
         }
     }
 
-    /// Runs one Record or Polish, showing `status` until it finishes, fails, or runs past the time limit.
-    private func run(_ status: String, _ body: @escaping @MainActor () async throws -> Void) {
+    /// Runs one Record or Polish, showing `status` until it finishes, fails, or runs past the
+    /// time limit, then `done` for a moment when it worked.
+    private func run(_ status: String, job startedJob: Job, done: String, _ body: @escaping @MainActor () async throws -> Void) {
         notice = .working(status)
+        job = startedJob
+        let run = UUID()
+        currentRun = run
         let task = Task {
             do {
                 try await body()
-                notice = nil
+                guard currentRun == run else { return }
+                confirm(done)
             } catch is CancellationError {
+                guard currentRun == run else { return }
                 if isWorking { notice = nil }
             } catch {
                 EventLog.write("keyboard failed \(error.localizedDescription)")
+                guard currentRun == run else { return }
                 notice = .message(error.localizedDescription)
             }
+            job = nil
         }
         work = task
         Task {
             try? await Task.sleep(for: Self.timeLimit)
             guard !task.isCancelled, work == task, isWorking else { return }
             task.cancel()
+            currentRun = nil
+            job = nil
             EventLog.write("keyboard gave up after \(Self.timeLimit)")
             notice = .message("That took too long, so it stopped. Nothing was changed.")
+        }
+    }
+
+    /// Shows a short confirmation, then clears it unless something else has replaced it.
+    private func confirm(_ text: String) {
+        let shown = Notice.done(text)
+        notice = shown
+        Task {
+            try? await Task.sleep(for: .seconds(2.2))
+            if notice == shown { notice = nil }
+        }
+    }
+
+    /// Types text in quick pieces, so it flows in rather than appearing in one jump.
+    /// At most about 24 pieces, so a long text still takes well under a second.
+    /// Not cancellable: stopping halfway would leave half a sentence behind.
+    private static func typeOut(_ text: String, into proxy: UITextDocumentProxy) async {
+        let words = text.split(separator: " ", omittingEmptySubsequences: false)
+        let wordsPerPiece = max(1, (words.count + 23) / 24)
+        var pieces: [String] = []
+        for start in stride(from: 0, to: words.count, by: wordsPerPiece) {
+            let end = min(start + wordsPerPiece, words.count)
+            pieces.append(words[start..<end].joined(separator: " ") + (end < words.count ? " " : ""))
+        }
+        for (index, piece) in pieces.enumerated() {
+            proxy.insertText(piece)
+            if index < pieces.count - 1 { try? await Task.sleep(for: .milliseconds(30)) }
         }
     }
 
@@ -205,7 +253,7 @@ final class KeyboardModel {
         for _ in 0..<change.written.count { proxy.deleteBackward() }
         proxy.insertText(change.removed)
         History.markUndone(change.historyID)
-        notice = nil
+        confirm("Put back the way it was")
     }
 
     enum PolishError: LocalizedError {
