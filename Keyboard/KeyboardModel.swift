@@ -51,8 +51,14 @@ final class KeyboardModel {
     /// longer stops it: stopping then would leave the text half changed.
     @ObservationIgnored private var isTyping = false
 
-    /// A cleanup takes about 3 seconds on an iPhone Air; past this, something is wrong.
-    private static let timeLimit: Duration = .seconds(30)
+    /// When the running Record or Polish is given up on. Polish moves it once it knows how long the text is.
+    @ObservationIgnored private var deadline = ContinuousClock.now
+
+    /// A short cleanup takes about 3 seconds on an iPhone Air; past this, something is wrong.
+    /// Long text is cleaned in pieces, so it gets more time: 10 seconds per 1,000 characters.
+    private static func timeLimit(forCharacters count: Int) -> Duration {
+        .seconds(30) + .seconds(count / 100)
+    }
     private static let fullAccessMessage = "Turn on Allow Full Access for SimplePolish in Settings > General > Keyboard > Keyboards."
 
     init(controller: KeyboardViewController) {
@@ -121,7 +127,8 @@ final class KeyboardModel {
         EventLog.write("keyboard got transcript chars=\(transcript.count)")
         let proxy = controller.textDocumentProxy
         let document = proxy.documentIdentifier
-        run("Cleaning up what you said…", job: .record, done: "Added what you said") { [self] in
+        run("Cleaning up what you said…", job: .record, done: "Added what you said",
+            timeLimit: Self.timeLimit(forCharacters: transcript.count)) { [self] in
             let cleaned: String
             do {
                 cleaned = try await S1Mini.clean(transcript)
@@ -156,7 +163,7 @@ final class KeyboardModel {
         guard !isWorking else { return }
         let proxy = controller.textDocumentProxy
         let document = proxy.documentIdentifier
-        run("Reading your text…", job: .polish, done: "Polished") { [self] in
+        run("Reading your text…", job: .polish, done: "Polished", timeLimit: Self.timeLimit(forCharacters: 0)) { [self] in
             let reader = DocumentReader(proxy: proxy)
             let started = Date()
             let text = try await reader.readWholeDocument()
@@ -164,6 +171,7 @@ final class KeyboardModel {
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw PolishError.nothingToPolish
             }
+            deadline = .now + Self.timeLimit(forCharacters: text.count)
             notice = .working("Polishing…")
             let polished = try await S1Mini.clean(text)
             // Replacing deletes backward from the cursor, so it must still be the field that was read.
@@ -182,7 +190,9 @@ final class KeyboardModel {
 
     /// Runs one Record or Polish, showing `status` until it finishes, fails, or runs past the
     /// time limit, then `done` for a moment when it worked.
-    private func run(_ status: String, job startedJob: Job, done: String, _ body: @escaping @MainActor () async throws -> Void) {
+    private func run(_ status: String, job startedJob: Job, done: String, timeLimit: Duration,
+                     _ body: @escaping @MainActor () async throws -> Void) {
+        deadline = .now + timeLimit
         notice = .working(status)
         job = startedJob
         isTyping = false
@@ -206,12 +216,14 @@ final class KeyboardModel {
         }
         work = task
         Task {
-            try? await Task.sleep(for: Self.timeLimit)
+            while ContinuousClock.now < deadline, work == task {
+                try? await Task.sleep(until: deadline)
+            }
             guard !task.isCancelled, work == task, isWorking, !isTyping else { return }
             task.cancel()
             currentRun = nil
             job = nil
-            EventLog.write("keyboard gave up after \(Self.timeLimit)")
+            EventLog.write("keyboard gave up at its time limit")
             notice = .message("That took too long, so it stopped. Nothing was changed.")
         }
     }

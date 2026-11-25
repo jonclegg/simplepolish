@@ -17,13 +17,14 @@ final class LlamaRunner {
     private static let batchTokens = 64
 
     enum Failure: LocalizedError {
-        case load, context, tooLong, decode(Int32)
+        case load, context, tooLong, answerRanOn, decode(Int32)
 
         var errorDescription: String? {
             switch self {
             case .load: "The cleanup model didn't load."
             case .context: "The cleanup model didn't start."
             case .tooLong: "That's too long to clean up at once. Try a shorter piece."
+            case .answerRanOn: "Cleanup went wrong on this one and nothing was typed. The log has the details."
             case .decode(let code): "Cleanup failed (llama.cpp error \(code))."
             }
         }
@@ -119,7 +120,12 @@ final class LlamaRunner {
             var next = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, next) { break }
             // Running out of room mid-answer would hand back a cleanup cut off partway.
-            guard position < contextTokens - 1 else { throw Failure.tooLong }
+            // An answer that long is usually the model repeating itself; the log keeps its end to tell.
+            guard position < contextTokens - 1 else {
+                let ending = String(decoding: output, as: UTF8.self).suffix(160)
+                EventLog.write("answer ran past \(answerTokens) tokens for \(tokens.count) in; it ended: \(ending)")
+                throw Failure.answerRanOn
+            }
             output.append(piece(next))
             position += 1
             let status = llama_decode(context, llama_batch_get_one(&next, 1))

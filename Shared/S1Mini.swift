@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import NaturalLanguage
 
 /// S1-mini by Superwhisper: a 0.6B model fine-tuned for one job, turning raw
 /// dictated text into clean written text. The same model the Mac app cleans with.
@@ -85,12 +86,19 @@ enum S1Mini {
                 try Task.checkCancellation()
                 let runner = try LlamaRunner(modelPath: fileURL.path)
                 EventLog.write(String(format: "loaded %.2fs", Date().timeIntervalSince(started)))
-                try Task.checkCancellation()
-                // A cleanup is about as long as what it cleans; a quarter more covers added punctuation.
-                let coreTokens = try runner.tokenCount(core)
-                let cleaned = try runner.complete(prompt(for: core), answerTokens: coreTokens + coreTokens / 4 + 64)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                EventLog.write(String(format: "cleanup done out=%d total=%.2fs", cleaned.count, Date().timeIntervalSince(started)))
+                // Long text goes through in pieces, each with its own small context,
+                // so a long recording neither overflows the model nor the keyboard's memory.
+                let pieces = try pieces(of: core, runner: runner)
+                var cleanedPieces: [String] = []
+                for piece in pieces {
+                    try Task.checkCancellation()
+                    // A cleanup is about as long as what it cleans; a quarter more covers added punctuation.
+                    let cleanedPiece = try runner.complete(prompt(for: piece.text), answerTokens: piece.tokens + piece.tokens / 4 + 64)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !cleanedPiece.isEmpty { cleanedPieces.append(cleanedPiece) }
+                }
+                let cleaned = cleanedPieces.joined(separator: "\n\n")
+                EventLog.write(String(format: "cleanup done pieces=%d out=%d total=%.2fs", pieces.count, cleaned.count, Date().timeIntervalSince(started)))
                 // S1-mini answers nothing when the input was only filler.
                 guard !cleaned.isEmpty else { throw Failure.empty }
                 return leading + Paragraphs.split(cleaned) + trailing
@@ -101,6 +109,39 @@ enum S1Mini {
         }
         running = work
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+
+    /// The most tokens of text the model cleans in one go. With its answer and the
+    /// prompt that's a context of about 1,300 tokens, well inside the model's 2,048.
+    static let maximumPieceTokens = 500
+
+    /// Splits text into pieces of whole sentences, each at most `maximumPieceTokens`.
+    /// A single sentence longer than that is split between words.
+    nonisolated static func pieces(of text: String, runner: LlamaRunner) throws -> [(text: String, tokens: Int)] {
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = text
+        var units: [(text: String, tokens: Int)] = []
+        for range in tokenizer.tokens(for: text.startIndex..<text.endIndex) {
+            let sentence = text[range].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !sentence.isEmpty else { continue }
+            let tokens = try runner.tokenCount(sentence)
+            if tokens <= maximumPieceTokens {
+                units.append((sentence, tokens))
+            } else {
+                for word in sentence.split(separator: " ") {
+                    units.append((String(word), try runner.tokenCount(" " + word)))
+                }
+            }
+        }
+        var pieces: [(text: String, tokens: Int)] = []
+        for unit in units {
+            if let last = pieces.last, last.tokens + unit.tokens + 1 <= maximumPieceTokens {
+                pieces[pieces.count - 1] = (last.text + " " + unit.text, last.tokens + unit.tokens + 1)
+            } else {
+                pieces.append(unit)
+            }
+        }
+        return pieces
     }
 
     /// The latest cleanup, which the next one waits for.
