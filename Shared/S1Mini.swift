@@ -116,7 +116,8 @@ enum S1Mini {
     static let maximumPieceTokens = 500
 
     /// Splits text into pieces of whole sentences, each at most `maximumPieceTokens`.
-    /// A single sentence longer than that is split between words.
+    /// A sentence longer than that (dictation can run on without a full stop) is split
+    /// after its commas, and a part still too long between words.
     nonisolated static func pieces(of text: String, runner: LlamaRunner) throws -> [(text: String, tokens: Int)] {
         let tokenizer = NLTokenizer(unit: .sentence)
         tokenizer.string = text
@@ -125,10 +126,19 @@ enum S1Mini {
             let sentence = text[range].trimmingCharacters(in: .whitespacesAndNewlines)
             guard !sentence.isEmpty else { continue }
             let tokens = try runner.tokenCount(sentence)
-            if tokens <= maximumPieceTokens {
+            guard tokens > maximumPieceTokens else {
                 units.append((sentence, tokens))
-            } else {
-                for word in sentence.split(separator: " ") {
+                continue
+            }
+            for clause in sentence.split(separator: ", ", omittingEmptySubsequences: true).map(String.init) {
+                let last = sentence.hasSuffix(clause)
+                let part = last ? clause : clause + ","
+                let partTokens = try runner.tokenCount(part)
+                guard partTokens > maximumPieceTokens else {
+                    units.append((part, partTokens))
+                    continue
+                }
+                for word in part.split(separator: " ") {
                     units.append((String(word), try runner.tokenCount(" " + word)))
                 }
             }
