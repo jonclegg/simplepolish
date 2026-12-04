@@ -6,7 +6,10 @@ import NaturalLanguage
 /// topic ("Also", "Anyway", "Oh, and"), and at most `maximumSentences` in any
 /// paragraph. Lines that are list items are left as they are.
 enum Paragraphs {
-    static let maximumSentences = 3
+    /// Dictation arrives as one run of words, so it's broken up more readily.
+    static let dictationMaximumSentences = 3
+    /// Typed text already has the writer's own breaks; only a long paragraph gets more.
+    static let typedMaximumSentences = 4
 
     /// Openings that usually start a new topic in dictated or typed notes.
     /// Words like "first" or "next" are left out: they open ordinary sentences too often.
@@ -17,13 +20,13 @@ enum Paragraphs {
         "meanwhile",
     ]
 
-    static func split(_ text: String) -> String {
+    static func split(_ text: String, maximumSentences: Int) -> String {
         text.components(separatedBy: "\n\n")
-            .map(splitParagraph)
+            .map { splitParagraph($0, maximumSentences: maximumSentences) }
             .joined(separator: "\n\n")
     }
 
-    private static func splitParagraph(_ paragraph: String) -> String {
+    private static func splitParagraph(_ paragraph: String, maximumSentences: Int) -> String {
         // Lists and short replies keep their shape.
         guard !paragraph.contains("\n") else { return paragraph }
         let sentences = sentencesOf(paragraph)
@@ -37,14 +40,14 @@ enum Paragraphs {
                 topics[topics.count - 1].append(sentence)
             }
         }
-        return topics.flatMap(evenParts)
+        return topics.flatMap { evenParts($0, maximumSentences: maximumSentences) }
             .map { $0.joined(separator: " ") }
             .joined(separator: "\n\n")
     }
 
     /// Splits a run of sentences into as few paragraphs as keep each within
     /// the limit, as even as possible: 4 sentences become 2 and 2, not 3 and 1.
-    private static func evenParts(_ sentences: [String]) -> [[String]] {
+    private static func evenParts(_ sentences: [String], maximumSentences: Int) -> [[String]] {
         let count = (sentences.count + maximumSentences - 1) / maximumSentences
         guard count > 1 else { return [sentences] }
         var parts: [[String]] = []

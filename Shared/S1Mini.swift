@@ -67,7 +67,8 @@ enum S1Mini {
     ///
     /// `layout` says who decides the paragraphs: `.makeParagraphs` for dictation,
     /// which arrives as one run of words; `.keepTheWriters` for typed text, where
-    /// each paragraph is cleaned on its own and the breaks stay exactly as written.
+    /// each paragraph is cleaned on its own, every break the writer made stays,
+    /// and only a long paragraph or a change of topic gets another.
     @MainActor
     static func clean(_ text: String, layout: Layout) async throws -> String {
         guard isInstalled else { throw Failure.notInstalled }
@@ -93,10 +94,12 @@ enum S1Mini {
                 let cleaned: String
                 switch layout {
                 case .makeParagraphs:
-                    cleaned = Paragraphs.split(try cleanPieces(of: core, runner: runner).joined(separator: "\n\n"))
+                    cleaned = Paragraphs.split(try cleanPieces(of: core, runner: runner).joined(separator: "\n\n"),
+                                                maximumSentences: Paragraphs.dictationMaximumSentences)
                 case .keepTheWriters:
                     // Each line is cleaned alone and its answer kept on one line, so the
-                    // model can neither merge paragraphs nor start new ones.
+                    // model can't merge the writer's paragraphs or break them mid-thought.
+                    // Only a long paragraph or a change of topic gets a new break.
                     var cleanedBlocks: [(text: String, isBreak: Bool)] = []
                     for block in blocks(of: core) {
                         guard !block.isBreak else {
@@ -105,9 +108,11 @@ enum S1Mini {
                         }
                         // The line's own indent and trailing spaces stay, as for the whole text.
                         let line = block.text.trimmingCharacters(in: .whitespaces)
-                        let answer = line.isEmpty ? "" : try cleanPieces(of: line, runner: runner)
-                            .map { $0.split(whereSeparator: \.isNewline).joined(separator: " ") }
-                            .joined(separator: " ")
+                        let answer = line.isEmpty ? "" : Paragraphs.split(
+                            try cleanPieces(of: line, runner: runner)
+                                .map { $0.split(whereSeparator: \.isNewline).joined(separator: " ") }
+                                .joined(separator: " "),
+                            maximumSentences: Paragraphs.typedMaximumSentences)
                         if !answer.isEmpty, let lineRange = block.text.range(of: line) {
                             cleanedBlocks.append((block.text[..<lineRange.lowerBound] + answer + block.text[lineRange.upperBound...], false))
                         } else {
@@ -132,7 +137,7 @@ enum S1Mini {
     enum Layout {
         /// The model and `Paragraphs` decide where paragraphs go.
         case makeParagraphs
-        /// The line breaks in the text stay exactly where they are.
+        /// Every line break in the text stays; a long paragraph may get another.
         case keepTheWriters
     }
 

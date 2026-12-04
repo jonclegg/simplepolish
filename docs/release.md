@@ -4,7 +4,9 @@
 
 - **For users:** Polish in the keyboard leaves your paragraphs where you put
   them. Each paragraph is cleaned on its own, so Polish no longer joins two of
-  your paragraphs or starts a new one mid-thought. Record still adds paragraph
+  your paragraphs or starts a new one mid-thought. It still adds a break where
+  one belongs: in a paragraph of 5 or more sentences, or where a sentence opens
+  a new topic ("Also", "Anyway"). Record still adds paragraph
   breaks to dictation, which arrives as one run of words.
   SimplePolish now has an app icon (the Whisper Polish icon) instead of a blank square.
 - **Operator:** none. Install the new build from Xcode. No change in cost.
