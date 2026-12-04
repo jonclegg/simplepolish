@@ -1,5 +1,13 @@
 # Release log
 
+## 2026-12-04 — Polish keeps your paragraph breaks
+
+- **For users:** Polish in the keyboard leaves your paragraphs where you put
+  them. Each paragraph is cleaned on its own, so Polish no longer joins two of
+  your paragraphs or starts a new one mid-thought. Record still adds paragraph
+  breaks to dictation, which arrives as one run of words.
+- **Operator:** none. Install the new build from Xcode. No change in cost.
+
 ## 2026-11-22 — First version
 
 - **For users:** a keyboard with Record (speech to clean text, through the

@@ -64,8 +64,12 @@ enum S1Mini {
     /// Only the text between its leading and trailing whitespace goes to the
     /// model; that whitespace comes back unchanged around the answer, so a
     /// polish never drops the line breaks that end a paragraph.
+    ///
+    /// `layout` says who decides the paragraphs: `.makeParagraphs` for dictation,
+    /// which arrives as one run of words; `.keepTheWriters` for typed text, where
+    /// each paragraph is cleaned on its own and the breaks stay exactly as written.
     @MainActor
-    static func clean(_ text: String) async throws -> String {
+    static func clean(_ text: String, layout: Layout) async throws -> String {
         guard isInstalled else { throw Failure.notInstalled }
         let core = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let coreRange = text.range(of: core), !core.isEmpty else { throw Failure.empty }
@@ -86,22 +90,29 @@ enum S1Mini {
                 try Task.checkCancellation()
                 let runner = try LlamaRunner(modelPath: fileURL.path)
                 EventLog.write(String(format: "loaded %.2fs", Date().timeIntervalSince(started)))
-                // Long text goes through in pieces, each with its own small context,
-                // so a long recording neither overflows the model nor the keyboard's memory.
-                let pieces = try pieces(of: core, runner: runner)
-                var cleanedPieces: [String] = []
-                for piece in pieces {
-                    try Task.checkCancellation()
-                    // A cleanup is about as long as what it cleans; a quarter more covers added punctuation.
-                    let cleanedPiece = try runner.complete(prompt(for: piece.text), answerTokens: piece.tokens + piece.tokens / 4 + 64)
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !cleanedPiece.isEmpty { cleanedPieces.append(cleanedPiece) }
+                let cleaned: String
+                switch layout {
+                case .makeParagraphs:
+                    cleaned = Paragraphs.split(try cleanPieces(of: core, runner: runner).joined(separator: "\n\n"))
+                case .keepTheWriters:
+                    // Each block between line breaks is cleaned alone and its answer kept
+                    // on one line, so the model can neither merge paragraphs nor start new ones.
+                    var rebuilt = ""
+                    for block in blocks(of: core) {
+                        if block.isBreak {
+                            rebuilt += block.text
+                        } else {
+                            rebuilt += try cleanPieces(of: block.text, runner: runner)
+                                .map { $0.split(whereSeparator: \.isNewline).joined(separator: " ") }
+                                .joined(separator: " ")
+                        }
+                    }
+                    cleaned = rebuilt
                 }
-                let cleaned = cleanedPieces.joined(separator: "\n\n")
-                EventLog.write(String(format: "cleanup done pieces=%d out=%d total=%.2fs", pieces.count, cleaned.count, Date().timeIntervalSince(started)))
+                EventLog.write(String(format: "cleanup done out=%d total=%.2fs", cleaned.count, Date().timeIntervalSince(started)))
                 // S1-mini answers nothing when the input was only filler.
-                guard !cleaned.isEmpty else { throw Failure.empty }
-                return leading + Paragraphs.split(cleaned) + trailing
+                guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.empty }
+                return leading + cleaned + trailing
             } catch {
                 EventLog.write("cleanup failed \(error.localizedDescription)")
                 throw error
@@ -109,6 +120,43 @@ enum S1Mini {
         }
         running = work
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+
+    enum Layout {
+        /// The model and `Paragraphs` decide where paragraphs go.
+        case makeParagraphs
+        /// The line breaks in the text stay exactly where they are.
+        case keepTheWriters
+    }
+
+    /// Splits text into its lines and the runs of line breaks between them, in
+    /// order, so joining every block's text gives back the original.
+    nonisolated static func blocks(of text: String) -> [(text: String, isBreak: Bool)] {
+        var blocks: [(text: String, isBreak: Bool)] = []
+        for character in text {
+            let isBreak = character.isNewline
+            if let last = blocks.last, last.isBreak == isBreak {
+                blocks[blocks.count - 1].text.append(character)
+            } else {
+                blocks.append((String(character), isBreak))
+            }
+        }
+        return blocks
+    }
+
+    /// Cleans text in pieces, each with its own small context, so long text neither
+    /// overflows the model nor the keyboard's memory. Returns each piece's answer;
+    /// a piece that was only filler gives none.
+    nonisolated private static func cleanPieces(of text: String, runner: LlamaRunner) throws -> [String] {
+        var cleanedPieces: [String] = []
+        for piece in try pieces(of: text, runner: runner) {
+            try Task.checkCancellation()
+            // A cleanup is about as long as what it cleans; a quarter more covers added punctuation.
+            let cleanedPiece = try runner.complete(prompt(for: piece.text), answerTokens: piece.tokens + piece.tokens / 4 + 64)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanedPiece.isEmpty { cleanedPieces.append(cleanedPiece) }
+        }
+        return cleanedPieces
     }
 
     /// The most tokens of text the model cleans in one go. With its answer and the

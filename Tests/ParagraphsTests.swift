@@ -31,3 +31,13 @@ final class ParagraphsTests: XCTestCase {
         XCTAssertEqual(Paragraphs.split(text), text)
     }
 }
+
+final class PolishBlocksTests: XCTestCase {
+    func testBlocksGiveBackTheTextExactly() {
+        let text = "First paragraph here.\n\nSecond one.\nA line under it.\n\n\nLast."
+        let blocks = S1Mini.blocks(of: text)
+        XCTAssertEqual(blocks.map(\.text).joined(), text)
+        XCTAssertEqual(blocks.filter { !$0.isBreak }.map(\.text), ["First paragraph here.", "Second one.", "A line under it.", "Last."])
+        XCTAssertEqual(blocks.filter(\.isBreak).map(\.text), ["\n\n", "\n", "\n\n\n"])
+    }
+}

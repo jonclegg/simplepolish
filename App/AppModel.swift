@@ -200,7 +200,7 @@ final class AppModel {
         phase = .cleaning
         cleaningTask = Task {
             do {
-                let cleaned = try await S1Mini.clean(transcript)
+                let cleaned = try await S1Mini.clean(transcript, layout: .makeParagraphs)
                 let entry = History.Entry(id: UUID(), date: Date(), kind: .record, before: transcript, after: cleaned)
                 History.add(entry)
                 history = History.load()
