@@ -95,19 +95,26 @@ enum S1Mini {
                 case .makeParagraphs:
                     cleaned = Paragraphs.split(try cleanPieces(of: core, runner: runner).joined(separator: "\n\n"))
                 case .keepTheWriters:
-                    // Each block between line breaks is cleaned alone and its answer kept
-                    // on one line, so the model can neither merge paragraphs nor start new ones.
-                    var rebuilt = ""
+                    // Each line is cleaned alone and its answer kept on one line, so the
+                    // model can neither merge paragraphs nor start new ones.
+                    var cleanedBlocks: [(text: String, isBreak: Bool)] = []
                     for block in blocks(of: core) {
-                        if block.isBreak {
-                            rebuilt += block.text
+                        guard !block.isBreak else {
+                            cleanedBlocks.append(block)
+                            continue
+                        }
+                        // The line's own indent and trailing spaces stay, as for the whole text.
+                        let line = block.text.trimmingCharacters(in: .whitespaces)
+                        let answer = line.isEmpty ? "" : try cleanPieces(of: line, runner: runner)
+                            .map { $0.split(whereSeparator: \.isNewline).joined(separator: " ") }
+                            .joined(separator: " ")
+                        if !answer.isEmpty, let lineRange = block.text.range(of: line) {
+                            cleanedBlocks.append((block.text[..<lineRange.lowerBound] + answer + block.text[lineRange.upperBound...], false))
                         } else {
-                            rebuilt += try cleanPieces(of: block.text, runner: runner)
-                                .map { $0.split(whereSeparator: \.isNewline).joined(separator: " ") }
-                                .joined(separator: " ")
+                            cleanedBlocks.append(("", false))
                         }
                     }
-                    cleaned = rebuilt
+                    cleaned = joinDroppingEmptyLines(cleanedBlocks)
                 }
                 EventLog.write(String(format: "cleanup done out=%d total=%.2fs", cleaned.count, Date().timeIntervalSince(started)))
                 // S1-mini answers nothing when the input was only filler.
@@ -142,6 +149,23 @@ enum S1Mini {
             }
         }
         return blocks
+    }
+
+    /// Joins cleaned blocks. A line the model emptied (only filler) goes, and the
+    /// breaks on either side of it become one, the longer of the two, so it leaves
+    /// no blank line behind; breaks left at either end go too.
+    nonisolated static func joinDroppingEmptyLines(_ blocks: [(text: String, isBreak: Bool)]) -> String {
+        var kept: [(text: String, isBreak: Bool)] = []
+        for block in blocks where block.isBreak || !block.text.isEmpty {
+            if block.isBreak, let last = kept.last, last.isBreak {
+                if block.text.count > last.text.count { kept[kept.count - 1] = block }
+            } else {
+                kept.append(block)
+            }
+        }
+        while kept.first?.isBreak == true { kept.removeFirst() }
+        while kept.last?.isBreak == true { kept.removeLast() }
+        return kept.map(\.text).joined()
     }
 
     /// Cleans text in pieces, each with its own small context, so long text neither

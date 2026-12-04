@@ -41,3 +41,17 @@ final class PolishBlocksTests: XCTestCase {
         XCTAssertEqual(blocks.filter(\.isBreak).map(\.text), ["\n\n", "\n", "\n\n\n"])
     }
 }
+
+final class DroppedLinesTests: XCTestCase {
+    func testAnEmptiedLineLeavesNoBlankLine() {
+        XCTAssertEqual(S1Mini.joinDroppingEmptyLines([("Thanks.", false), ("\n", true), ("", false), ("\n", true), ("See you Friday.", false)]),
+                       "Thanks.\nSee you Friday.")
+        XCTAssertEqual(S1Mini.joinDroppingEmptyLines([("A.", false), ("\n\n", true), ("", false), ("\n", true), ("B.", false)]),
+                       "A.\n\nB.")
+    }
+
+    func testAnEmptiedFirstOrLastLineLeavesNoStrayBreak() {
+        XCTAssertEqual(S1Mini.joinDroppingEmptyLines([("", false), ("\n", true), ("Hello there.", false)]), "Hello there.")
+        XCTAssertEqual(S1Mini.joinDroppingEmptyLines([("Hi.", false), ("\n", true), ("", false)]), "Hi.")
+    }
+}
