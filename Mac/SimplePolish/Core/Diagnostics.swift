@@ -61,10 +61,10 @@ enum Diagnostics {
     /// type and code are logged.
     static func describe(_ error: Error) -> String {
         switch error {
-        case let s1Mini as S1MiniError:
-            switch s1Mini {
-            case .notInstalled: return "S1-mini not installed"
-            case .checksumMismatch: return "S1-mini checksum mismatch"
+        case let cleanupError as CleanupError:
+            switch cleanupError {
+            case .notInstalled: return "cleanup model not installed"
+            case .checksumMismatch: return "cleanup model checksum mismatch"
             case .emptyResponse: return "empty response"
             }
         case let urlError as URLError:

@@ -1,7 +1,6 @@
 import NaturalLanguage
 
-/// S1-mini decides paragraphs on its own and keeps them long. This breaks a
-/// cleaned text into more of them, changing only where the line breaks go,
+/// The cleanup model keeps paragraphs long. This breaks a cleaned text into more of them, changing only where the line breaks go,
 /// never the words: a new paragraph where a sentence opens on a change of
 /// topic ("Also", "Anyway", "Oh, and"), and at most `maximumSentences` in any
 /// paragraph. Lines that are list items are left as they are.

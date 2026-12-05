@@ -21,8 +21,8 @@ targets:
     platform: macOS
     sources:
       - path: SimplePolish
-      # Shared with the iPhone app, so both ask S1-mini the same way.
-      - path: ../Shared/S1MiniPrompt.swift
+      # Shared with the iPhone app, so both ask the cleanup model the same way.
+      - path: ../Shared/CleanupPrompt.swift
     dependencies:
       - package: FluidAudio
       - package: WhisperKit

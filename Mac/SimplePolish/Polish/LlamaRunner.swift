@@ -5,6 +5,7 @@ enum LlamaError: LocalizedError, Equatable {
     case modelLoadFailed
     case contextFailed
     case promptTooLong(tokens: Int, limit: Int)
+    case answerRanOn
     case decodeFailed(Int32)
 
     var errorDescription: String? {
@@ -13,6 +14,7 @@ enum LlamaError: LocalizedError, Equatable {
         case .contextFailed: return "The on-device cleanup model could not start."
         case let .promptTooLong(tokens, limit):
             return "The dictation is too long for on-device cleanup (\(tokens) of \(limit) tokens)."
+        case .answerRanOn: return "The on-device cleanup model did not finish cleanly."
         case let .decodeFailed(code): return "On-device cleanup failed (llama.cpp error \(code))."
         }
     }
@@ -25,9 +27,12 @@ enum LlamaError: LocalizedError, Equatable {
 /// run on the cooperative pool, never on the main actor, so a load or a
 /// generation never stalls the UI or the hotkey.
 actor LlamaRunner {
-    /// Room for the longest dictation S1-mini is meant for (~1,000 tokens) plus
-    /// its prompt and an answer of similar length.
+    /// Room for a long dictation (~1,500 tokens) plus the shared prompt and a
+    /// cleaned answer of similar length.
     static let contextTokens: UInt32 = 4096
+    /// Keeps llama.cpp's Metal compute scratch buffer compact for large-vocab
+    /// models like Qwen3.5-2B while still prefilling quickly in chunks.
+    private static let batchTokens = 512
 
     private let model: OpaquePointer
     private let context: OpaquePointer
@@ -48,7 +53,10 @@ actor LlamaRunner {
         }
         var params = llama_context_default_params()
         params.n_ctx = Self.contextTokens
-        params.n_batch = Self.contextTokens
+        params.n_batch = UInt32(Self.batchTokens)
+        params.n_ubatch = UInt32(Self.batchTokens)
+        params.n_outputs_max = 1
+        params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED
         params.no_perf = true
         guard let context = llama_init_from_model(model, params) else {
             llama_model_free(model)
@@ -91,30 +99,48 @@ actor LlamaRunner {
         llama_memory_clear(llama_get_memory(context), true)
 
         var tokens: [llama_token] = []
+        var userTokenCount = 0
         for (index, segment) in segments.enumerated() {
-            tokens += try tokenize(segment.text, addBOS: index == 0, special: segment.special)
+            let segmentTokens = try tokenize(segment.text, addBOS: index == 0, special: segment.special)
+            if !segment.special { userTokenCount += segmentTokens.count }
+            tokens += segmentTokens
         }
         let limit = Int(Self.contextTokens)
-        guard tokens.count < limit else {
-            throw LlamaError.promptTooLong(tokens: tokens.count, limit: limit)
+        let minimumAnswerTokens = max(userTokenCount, 16)
+        guard tokens.count + minimumAnswerTokens <= limit else {
+            throw LlamaError.promptTooLong(tokens: tokens.count + minimumAnswerTokens, limit: limit)
         }
-        let status = tokens.withUnsafeMutableBufferPointer { buffer in
-            llama_decode(context, llama_batch_get_one(buffer.baseAddress, Int32(buffer.count)))
+        var start = 0
+        while start < tokens.count {
+            try Task.checkCancellation()
+            var slice = Array(tokens[start..<min(start + Self.batchTokens, tokens.count)])
+            let status = slice.withUnsafeMutableBufferPointer { buffer in
+                llama_decode(context, llama_batch_get_one(buffer.baseAddress, Int32(buffer.count)))
+            }
+            guard status == 0 else { throw LlamaError.decodeFailed(status) }
+            start += slice.count
         }
-        guard status == 0 else { throw LlamaError.decodeFailed(status) }
 
+        let maximumAnswerTokens = userTokenCount + userTokenCount / 4 + 128
+        let stopPosition = min(limit, tokens.count + maximumAnswerTokens)
         var output = Data()
         var position = tokens.count
-        while position < limit {
+        var reachedEnd = false
+        while position < stopPosition {
             try Task.checkCancellation()
             var next = llama_sampler_sample(sampler, context, -1)
-            if llama_vocab_is_eog(vocab, next) { break }
+            if llama_vocab_is_eog(vocab, next) {
+                reachedEnd = true
+                break
+            }
             output.append(piece(next))
             onText?(String(decoding: output, as: UTF8.self))
             position += 1
+            if position >= stopPosition { break }
             let status = llama_decode(context, llama_batch_get_one(&next, 1))
             guard status == 0 else { throw LlamaError.decodeFailed(status) }
         }
+        guard reachedEnd else { throw LlamaError.answerRanOn }
         // Pieces can split a multi-byte character, so decode once at the end.
         return String(decoding: output, as: UTF8.self)
     }

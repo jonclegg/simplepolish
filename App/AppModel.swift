@@ -88,30 +88,47 @@ final class AppModel {
     }
 
     private func installCleanupModel() async throws {
-        if S1Mini.isInstalled { return }
+        if CleanupModel.isInstalled {
+            CleanupModel.removeSupersededFiles()
+            return
+        }
+        sweepStaleDownloads()
         let started = Date()
         EventLog.write("cleanup download start")
         // Checked under a temporary name, so the keyboard never sees a file that isn't verified.
-        let download = S1Mini.fileURL.deletingLastPathComponent()
+        let download = CleanupModel.fileURL.deletingLastPathComponent()
             .appendingPathComponent("\(UUID().uuidString).download")
-        try await FileDownload.fetch(S1Mini.remoteURL, expectedBytes: S1Mini.byteCount, to: download) { bytes in
+        try await FileDownload.fetch(CleanupModel.remoteURL, expectedBytes: CleanupModel.byteCount, to: download) { bytes in
             Task { @MainActor in
-                if case .downloading = self.cleanup { self.cleanup = .downloading(Double(bytes) / Double(S1Mini.byteCount)) }
+                if case .downloading = self.cleanup { self.cleanup = .downloading(Double(bytes) / Double(CleanupModel.byteCount)) }
             }
         }
         cleanup = .checking
-        let digest = try await Task.detached { try S1Mini.fileSHA256(at: download) }.value
-        guard digest == S1Mini.sha256 else {
+        let digest = try await Task.detached { try CleanupModel.fileSHA256(at: download) }.value
+        guard digest == CleanupModel.sha256 else {
             try? FileManager.default.removeItem(at: download)
             throw SetupError.checksum
         }
-        if S1Mini.isInstalled {
+        if CleanupModel.isInstalled {
             // Another download finished first; keep that one.
             try FileManager.default.removeItem(at: download)
         } else {
-            try FileManager.default.moveItem(at: download, to: S1Mini.fileURL)
+            // Clear any truncated or corrupt file at the destination before moving.
+            try? FileManager.default.removeItem(at: CleanupModel.fileURL)
+            try FileManager.default.moveItem(at: download, to: CleanupModel.fileURL)
         }
+        CleanupModel.removeSupersededFiles()
         EventLog.write(String(format: "cleanup download done %.1fs", Date().timeIntervalSince(started)))
+    }
+
+    private func sweepStaleDownloads() {
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: CleanupModel.directoryURL,
+            includingPropertiesForKeys: nil
+        ) else { return }
+        for entry in entries where entry.pathExtension == "download" {
+            try? FileManager.default.removeItem(at: entry)
+        }
     }
 
     func requestMicrophone() async {
@@ -200,14 +217,14 @@ final class AppModel {
         phase = .cleaning
         cleaningTask = Task {
             do {
-                let cleaned = try await S1Mini.clean(transcript, layout: .makeParagraphs)
+                let cleaned = try await CleanupModel.clean(transcript, layout: .makeParagraphs)
                 let entry = History.Entry(id: UUID(), date: Date(), kind: .record, before: transcript, after: cleaned)
                 History.add(entry)
                 history = History.load()
                 phase = .done(entry)
             } catch is CancellationError {
                 phase = .failed("Cleanup stopped because the app went to the background. You heard: \(transcript)")
-            } catch S1Mini.Failure.empty {
+            } catch CleanupModel.Failure.empty {
                 phase = .failed(RecordError.onlyFiller.localizedDescription)
             } catch {
                 phase = .failed(error.localizedDescription)

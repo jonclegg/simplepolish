@@ -13,7 +13,7 @@ enum FixError: LocalizedError, Equatable {
         case .accessibilityRequired:
             return "Accessibility permission required. Open System Settings → Privacy & Security → Accessibility."
         case .emptyResponse:
-            return "\(S1Mini.displayName) returned no corrected text."
+            return "\(CleanupModel.displayName) returned no corrected text."
         case .pasteFailed:
             return "The app you were in lost focus or is in a password field, so the fix was copied to the clipboard instead."
         }
@@ -69,7 +69,7 @@ protocol FixPresenting: AnyObject {
 
 /// ⌘⇧1, as the Fixit app does it: copy the selection, show a dialog while
 /// the model works, then show the edit for review with Replace, Copy and
-/// Dismiss. The model is S1-mini on this Mac rather than a cloud provider.
+/// Dismiss. Cleanup runs on-device on this Mac rather than a cloud provider.
 @MainActor
 final class FixController {
     private let selection: SelectionAccessing
@@ -83,7 +83,7 @@ final class FixController {
         selection: SelectionAccessing,
         fixer: TextFixing,
         presenter: FixPresenting,
-        isModelInstalled: @escaping () -> Bool = { S1Mini.isInstalled }
+        isModelInstalled: @escaping () -> Bool = { CleanupModel.isInstalled }
     ) {
         self.selection = selection
         self.fixer = fixer
@@ -103,7 +103,7 @@ final class FixController {
             guard isModelInstalled() else {
                 presenter.onCancel = nil
                 presenter.onDismiss = nil
-                presenter.showError(S1MiniError.notInstalled.localizedDescription)
+                presenter.showError(CleanupError.notInstalled.localizedDescription)
                 return
             }
             do {
@@ -124,7 +124,7 @@ final class FixController {
         }
         presenter.showLoading(
             title: target.replacesSelection ? "Fixing selected text…" : "Fixing clipboard text…",
-            subtitle: "Running \(S1Mini.displayName) on this Mac")
+            subtitle: "Running \(CleanupModel.displayName) on this Mac")
         let task = Task { @MainActor in
             do {
                 let presenter = self.presenter

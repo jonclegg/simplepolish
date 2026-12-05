@@ -9,18 +9,18 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private let preferences: Preferences
     private let models: ModelManager
-    private let s1Mini: S1MiniModel
+    private let cleanupModel: CleanupModelStore
     private let onHotkeyChange: (HotkeyBinding) -> Void
     private let onFinished: () -> Void
     private let poller = OnboardingPermissionPoller()
 
     init(
-        preferences: Preferences, models: ModelManager, s1Mini: S1MiniModel,
+        preferences: Preferences, models: ModelManager, cleanupModel: CleanupModelStore,
         onHotkeyChange: @escaping (HotkeyBinding) -> Void, onFinished: @escaping () -> Void
     ) {
         self.preferences = preferences
         self.models = models
-        self.s1Mini = s1Mini
+        self.cleanupModel = cleanupModel
         self.onHotkeyChange = onHotkeyChange
         self.onFinished = onFinished
     }
@@ -40,7 +40,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
                 rootView: OnboardingView(
                     preferences: preferences,
                     models: models,
-                    s1Mini: s1Mini,
+                    cleanupModel: cleanupModel,
                     poller: poller,
                     onHotkeyChange: onHotkeyChange,
                     onFinished: { [weak self] in
@@ -102,7 +102,7 @@ final class OnboardingPermissionPoller {
 struct OnboardingView: View {
     let preferences: Preferences
     let models: ModelManager
-    let s1Mini: S1MiniModel
+    let cleanupModel: CleanupModelStore
     let poller: OnboardingPermissionPoller
     let onHotkeyChange: (HotkeyBinding) -> Void
     let onFinished: () -> Void
@@ -184,11 +184,11 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Cleanup (optional)").font(.headline)
                 HStack {
-                    Text("\(S1Mini.displayName) · 484 MB")
+                    Text("\(CleanupModel.displayName) · \(CleanupModel.sizeLabel)")
                     Spacer()
-                    switch s1Mini.state {
+                    switch cleanupModel.state {
                     case .notInstalled:
-                        Button("Download") { Task { await s1Mini.install() } }
+                        Button("Download") { Task { await cleanupModel.install() } }
                     case let .downloading(fraction):
                         ProgressView(value: fraction).frame(width: 120)
                     case .installed:
@@ -196,10 +196,10 @@ struct OnboardingView: View {
                             .foregroundStyle(.green)
                     }
                 }
-                Text("Removes filler words and false starts and fixes punctuation, on this Mac. Nothing you say is sent anywhere. Until it is downloaded, dictation inserts the raw transcript.")
+                Text("Fixes spelling and punctuation and removes filler words and false starts, on this Mac. Nothing you say is sent anywhere. Until it is downloaded, dictation inserts the raw transcript.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                if let error = s1Mini.lastError {
+                if let error = cleanupModel.lastError {
                     Text(error).font(.caption).foregroundStyle(.orange)
                 }
             }

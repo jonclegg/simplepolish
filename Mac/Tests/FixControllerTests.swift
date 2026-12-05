@@ -98,7 +98,7 @@ final class FixControllerTests: XCTestCase {
 
         XCTAssertEqual(fixer.received, ["i has a apple"])
         XCTAssertEqual(presenter.events.first, .loading(
-            title: "Fixing selected text…", subtitle: "Running S1-mini by Superwhisper on this Mac"))
+            title: "Fixing selected text…", subtitle: "Running \(CleanupModel.displayName) on this Mac"))
         XCTAssertTrue(presenter.events.contains(.result(
             original: "i has a apple", fixed: "I have an apple.", acceptTitle: "Replace")))
         XCTAssertFalse(controller.isProcessing)
@@ -129,7 +129,7 @@ final class FixControllerTests: XCTestCase {
         let controller = makeController()
         await controller.trigger()?.value
         XCTAssertEqual(presenter.events.first, .loading(
-            title: "Fixing clipboard text…", subtitle: "Running S1-mini by Superwhisper on this Mac"))
+            title: "Fixing clipboard text…", subtitle: "Running \(CleanupModel.displayName) on this Mac"))
         XCTAssertEqual(presenter.events.last, .result(
             original: "i has a apple", fixed: "I have an apple.", acceptTitle: "Copy to Clipboard"))
 
@@ -177,7 +177,7 @@ final class FixControllerTests: XCTestCase {
         let controller = makeController()
         await controller.trigger()?.value
         XCTAssertEqual(selection.captureCount, 0)
-        XCTAssertEqual(presenter.events, [.error(S1MiniError.notInstalled.localizedDescription)])
+        XCTAssertEqual(presenter.events, [.error(CleanupError.notInstalled.localizedDescription)])
     }
 
     func testNothingToFixIsReported() async {

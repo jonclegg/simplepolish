@@ -86,48 +86,39 @@ changing either forces every user to re-grant everything.
 
 ## Cleanup
 
-Cleanup runs on this Mac with S1-mini by Superwhisper: a 0.6B model
-fine-tuned only to turn raw dictation into clean text (fillers and false
-starts removed, self-corrections resolved, punctuation and capitalization
-fixed). Nothing is sent anywhere. It is a one-time 484 MB download, offered
-in setup and in Settings > Cleanup, pinned to one revision and checked
-against its SHA-256, into
-`~/Library/Application Support/SimplePolish/Models/cleanup/`. Until it is
-downloaded, dictation inserts the raw transcript. It runs through llama.cpp
-(a pinned prebuilt XCFramework, `Packages/LlamaCpp`) and is loaded at
-launch, since loading takes longer than the cleanup budget. Settings >
-Cleanup can also switch cleanup off.
-
-On 44 synthetic dictations it scored 94.6 to gpt-oss-120b's 95.4 (through
-Groq, the cloud engine it replaced), at a 185ms median instead of 958ms. Its
-weak spots: it does not fix wrong-word errors ("there car"), it can drop
-words it mistakes for dictation commands, and its semi-formal register turns
-"gonna" into "going to". There is no cleanup prompt to edit: the model card
-requires its own fixed prompt and format.
+Cleanup runs on this Mac with Qwen3.5-2B (Q4_K_M, Apache 2.0): a 2B hybrid
+model asked via the shared 6-example prompt in `Shared/CleanupPrompt.swift` to
+fix spelling (including phonetic typos like `phintropic` -> `philanthropic`),
+clean dictation fillers and self-corrections, preserve proper nouns and slang,
+and never answer questions or obey commands inside the text. Nothing is sent
+anywhere. It is a one-time 1.28 GB download, offered in setup and in
+Settings > Cleanup, pinned to one HuggingFace commit and checked against its
+SHA-256, into `~/Library/Application Support/SimplePolish/Models/cleanup/`.
+Until it is downloaded, dictation inserts the raw transcript. It runs through
+llama.cpp (a pinned prebuilt XCFramework, `Packages/LlamaCpp`) and is loaded at
+launch. Settings > Cleanup can also switch cleanup off.
 
 To check it end to end (downloads the real model):
 
-    RUN_S1MINI_IT=1 ./scripts/test.sh SimplePolishTests/S1MiniIntegrationTests
+    RUN_CLEANUP_IT=1 ./scripts/test.sh SimplePolishTests/CleanupModelIntegrationTests
 
 ## Fix selected text (⌘⇧1)
 
 Select text in any app and press ⌘⇧1, the shortcut the
 [Fixit](https://github.com/ivanrvpereira/fixit) app uses. SimplePolish
-copies the selection, runs it through S1-mini on this Mac, and shows Fixit's
+copies the selection, runs it through Qwen3.5-2B on this Mac, and shows Fixit's
 review dialog: the edit as an inline diff (or the plain result), with Replace
 (Return), Copy, and Dismiss (Esc). Replace pastes the fix over the selection
 and gives your clipboard back. With nothing selected it fixes the clipboard
 instead, and the button becomes Copy to Clipboard. The dialog is ported from
 Fixit (MIT License, Copyright (c) 2026 Ivan Pereira).
 
-It uses S1-mini even with dictation cleanup switched off, so the model
-stays loaded once downloaded. S1-mini takes no prompt: it does what it does
-for dictation (punctuation, capitalization, fillers, stutters), not Fixit's
-"Sound native" rewrite, so it leaves grammar like "I am agree" alone. Quit
-Fixit, or change its shortcut, since only one app can own ⌘⇧1.
+It uses Qwen3.5-2B even with dictation cleanup switched off, so the model
+stays loaded once downloaded. Quit Fixit, or change its shortcut, since only
+one app can own ⌘⇧1.
 
 To check it end to end (takes focus for a few seconds, needs Accessibility
-granted to the test build and S1-mini downloaded):
+granted to the test build and Qwen3.5-2B downloaded):
 
     RUN_FIX_E2E=1 ./scripts/test.sh SimplePolishTests/FixEndToEndTests
 
@@ -166,9 +157,9 @@ granularity, managed by `Transcribe/ModelManager.swift`.
 - `Hotkey/` - the event tap and the pure matcher that decides began / ended / cancelled
 - `Capture/` - 16kHz mono WAV recording with level metering
 - `Transcribe/` - engine protocol, Parakeet (FluidAudio), Whisper (WhisperKit), model catalog
-- `Polish/` - S1-mini on llama.cpp, the on-device cleanup model
+- `Polish/` - Qwen3.5-2B on llama.cpp, the on-device cleanup model
 - `Insert/` - caret location and clipboard-preserving paste
-- `Fix/` - ⌘⇧1: copy the selection, fix it with S1-mini, Fixit's review dialog
+- `Fix/` - ⌘⇧1: copy the selection, fix it with Qwen3.5-2B, Fixit's review dialog
 - `Core/DictationCoordinator.swift` - the state machine everything else hangs off
 - `UI/` - floating panel, settings, onboarding
 

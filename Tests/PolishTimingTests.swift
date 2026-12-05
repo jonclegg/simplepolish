@@ -1,7 +1,7 @@
 import XCTest
 @testable import SimplePolish
 
-/// Times S1-mini on a typical typed note, printing the log's step times.
+/// Times the cleanup model on a typical typed note, printing the log's step times.
 /// Needs the model already downloaded, so run it after `RecordPipelineTests`
 /// or on a phone where the app has finished setting up.
 final class PolishTimingTests: XCTestCase {
@@ -17,13 +17,13 @@ final class PolishTimingTests: XCTestCase {
         """
 
     func testPolishIsFast() async throws {
-        try XCTSkipUnless(S1Mini.isInstalled, "S1-mini isn't downloaded on this device")
+        try XCTSkipUnless(CleanupModel.isInstalled, "\(CleanupModel.displayName) isn't downloaded on this device")
         let started = Date()
-        let cleaned = try await S1Mini.clean(Self.note, layout: .keepTheWriters)
+        let cleaned = try await CleanupModel.clean(Self.note, layout: .keepTheWriters)
         let seconds = Date().timeIntervalSince(started)
         let log = (try? String(contentsOf: EventLog.url, encoding: .utf8)) ?? ""
         print("TIMING \(String(format: "%.2f", seconds))s\n\(log.split(separator: "\n").suffix(7).joined(separator: "\n"))\nCLEANED: \(cleaned)")
-        XCTAssertLessThan(seconds, 5, "Polish must finish in about 5 seconds")
+        XCTAssertLessThan(seconds, 15, "Polish must finish within 15 seconds")
         XCTAssertTrue(cleaned.contains("passport"), cleaned)
     }
 
@@ -95,10 +95,10 @@ final class PolishTimingTests: XCTestCase {
         #if targetEnvironment(simulator)
         throw XCTSkip("Only meaningful on a phone's GPU")
         #else
-        try XCTSkipUnless(S1Mini.isInstalled, "S1-mini isn't downloaded on this device")
+        try XCTSkipUnless(CleanupModel.isInstalled, "\(CleanupModel.displayName) isn't downloaded on this device")
         let long = Self.longTopics.map(\.text).joined(separator: " ")
         let started = Date()
-        let cleaned = try await S1Mini.clean(long, layout: .makeParagraphs)
+        let cleaned = try await CleanupModel.clean(long, layout: .makeParagraphs)
         let seconds = Date().timeIntervalSince(started)
         print(String(format: "LONG TIMING %.2fs for %d words in, %d words out", seconds,
                      long.split(whereSeparator: \.isWhitespace).count, cleaned.split(whereSeparator: \.isWhitespace).count))

@@ -12,7 +12,7 @@ final class FixPanelSnapshotTests: XCTestCase {
         let panel = FixOverlayPanel()
         defer { panel.hide() }
 
-        panel.showLoading(title: "Fixing selected text…", subtitle: "Running \(S1Mini.displayName) on this Mac")
+        panel.showLoading(title: "Fixing selected text…", subtitle: "Running \(CleanupModel.displayName) on this Mac")
         panel.updateStreaming(text: "I agree with you, we should")
         try snapshot(panel, "loading")
 
@@ -42,10 +42,10 @@ final class FixPanelSnapshotTests: XCTestCase {
 }
 
 /// The whole of ⌘⇧1 for real, inside the test host's own window: a real key
-/// press through the real event tap, a real ⌘C, real S1-mini, the real
+/// press through the real event tap, a real ⌘C, the real cleanup model, the real
 /// dialog accepted with a real Return, and a real ⌘V back into the text.
-/// Needs S1-mini installed and Accessibility granted to this build, and takes
-/// focus for a few seconds while it runs:
+/// Needs the cleanup model installed and Accessibility granted to this build,
+/// and takes focus for a few seconds while it runs:
 /// RUN_FIX_E2E=1 ./scripts/test.sh SimplePolishTests/FixEndToEndTests
 @MainActor
 final class FixEndToEndTests: XCTestCase {
@@ -54,7 +54,7 @@ final class FixEndToEndTests: XCTestCase {
     func testCommandShiftOneFixesTheSelectionInPlace() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["RUN_FIX_E2E"] == "1")
         XCTAssertTrue(AXIsProcessTrusted(), "grant this build Accessibility first")
-        XCTAssertTrue(S1Mini.isInstalled, "download S1-mini first")
+        XCTAssertTrue(CleanupModel.isInstalled, "download \(CleanupModel.displayName) first")
 
         let clipboardBefore = "clipboard \(UUID().uuidString)"
         NSPasteboard.general.clearContents()
@@ -74,7 +74,7 @@ final class FixEndToEndTests: XCTestCase {
         textView.setSelectedRange(NSRange(location: 0, length: (selected as NSString).length))
         defer { window.orderOut(nil) }
 
-        let cleaner = S1MiniCleaner()
+        let cleaner = LocalCleaner()
         await cleaner.prewarm()
         let panel = SpyPresenter()
         let controller = FixController(

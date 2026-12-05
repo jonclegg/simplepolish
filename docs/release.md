@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-05 — The Mac app is SimplePolish too
+## 2026-12-05 — The Mac app is SimplePolish too ([#4](https://github.com/jonclegg/simplepolish/pull/4))
 
 - **For users:** the Mac app, until now Dogball Whisper, is called SimplePolish
   and wears the iPhone app's icon. Because it's a new app to macOS (new bundle
@@ -8,10 +8,33 @@
   microphone and Accessibility and starts with default settings. Models now
   live in `~/Library/Application Support/SimplePolish`: rename the old
   `~/Library/Application Support/DogballWhisper` folder to `SimplePolish` to
-  skip downloading S1-mini (about 480 MB) and any Whisper model again.
+  keep any Whisper model you downloaded. Qwen3.5-2B downloads once either way.
 - **Operator:** delete `/Applications/Dogball Whisper.app` after installing.
   Releases now publish to this repo, and notarizing needs a keychain profile
   named `SimplePolish` (`xcrun notarytool store-credentials SimplePolish`).
+  No new running cost.
+
+## 2026-12-05 — Switch cleanup model to Qwen3.5-2B ([#5](https://github.com/jonclegg/simplepolish/pull/5))
+
+- **For users:** Polish and dictation cleanup on both the iPhone keyboard and
+  the Mac app now run **Qwen3.5-2B** (4-bit GGUF, 1.28 GB) instead of S1-mini.
+  - Fixes both common typos (`definately`, `accomodate`, `wierd`) and far
+    phonetic misspellings (`phintropic` -> `philanthropic`, `burcracy` ->
+    `bureaucracy`) while preserving proper nouns, tech terms, slang, and
+    already-correct wording (70/71 on the 71-case benchmark vs 41/71 for
+    S1-mini).
+  - Real short text (`wait`, `please`, `lol`, `brb`, etc.) never returns empty
+    anymore; only pure filler sounds (`um`, `uh um like`) return empty.
+  - Uses ~35 MiB less peak dirty RAM in the iPhone keyboard extension on long
+    pieces (~96 MiB vs ~132 MiB) thanks to Qwen3.5's hybrid architecture, though
+    cleanup runs ~3× slower (~2.3 s short / ~9–10 s for a 150-word note on
+    iPhone Air; Mac dictation cleanup timeout raised from 3 s to 12 s).
+- **Operator:** On iPhone, existing installs automatically download
+  `Qwen3.5-2B-Q4_K_M.gguf` (1.28 GB, pinned on HuggingFace, free, Apache 2.0)
+  on next launch and remove the superseded `s1-mini-q4_k_m.gguf` once checksum
+  verification passes. On Mac, existing installs open Settings > Cleanup and
+  click Download once (until downloaded, dictation inserts the raw transcript);
+  after verification, the old `s1-mini-q4_k_m.gguf` is deleted automatically.
   No new running cost.
 
 ## 2026-12-05 — The Mac app joins the repo

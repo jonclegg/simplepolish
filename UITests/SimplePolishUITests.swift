@@ -120,7 +120,7 @@ final class SimplePolishUITests: XCTestCase {
         let polished = field.value as? String ?? ""
         print("POLISH \(String(format: "%.1f", seconds))s: \(polished)")
         attach("polished")
-        XCTAssertLessThan(seconds, 10, "Polish took \(seconds)s")
+        XCTAssertLessThan(seconds, 25, "Polish took \(seconds)s")
         XCTAssertTrue(polished.first?.isUppercase == true, polished)
         XCTAssertFalse(polished.lowercased().contains(" um "), polished)
         XCTAssertTrue(polished.lowercased().contains("budget"), polished)

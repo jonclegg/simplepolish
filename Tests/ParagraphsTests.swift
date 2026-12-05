@@ -49,7 +49,7 @@ final class TypedParagraphsTests: XCTestCase {
 final class PolishBlocksTests: XCTestCase {
     func testBlocksGiveBackTheTextExactly() {
         let text = "First paragraph here.\n\nSecond one.\nA line under it.\n\n\nLast."
-        let blocks = S1Mini.blocks(of: text)
+        let blocks = CleanupModel.blocks(of: text)
         XCTAssertEqual(blocks.map(\.text).joined(), text)
         XCTAssertEqual(blocks.filter { !$0.isBreak }.map(\.text), ["First paragraph here.", "Second one.", "A line under it.", "Last."])
         XCTAssertEqual(blocks.filter(\.isBreak).map(\.text), ["\n\n", "\n", "\n\n\n"])
@@ -58,14 +58,48 @@ final class PolishBlocksTests: XCTestCase {
 
 final class DroppedLinesTests: XCTestCase {
     func testAnEmptiedLineLeavesNoBlankLine() {
-        XCTAssertEqual(S1Mini.joinDroppingEmptyLines([("Thanks.", false), ("\n", true), ("", false), ("\n", true), ("See you Friday.", false)]),
+        XCTAssertEqual(CleanupModel.joinDroppingEmptyLines([("Thanks.", false), ("\n", true), ("", false), ("\n", true), ("See you Friday.", false)]),
                        "Thanks.\nSee you Friday.")
-        XCTAssertEqual(S1Mini.joinDroppingEmptyLines([("A.", false), ("\n\n", true), ("", false), ("\n", true), ("B.", false)]),
+        XCTAssertEqual(CleanupModel.joinDroppingEmptyLines([("A.", false), ("\n\n", true), ("", false), ("\n", true), ("B.", false)]),
                        "A.\n\nB.")
     }
 
     func testAnEmptiedFirstOrLastLineLeavesNoStrayBreak() {
-        XCTAssertEqual(S1Mini.joinDroppingEmptyLines([("", false), ("\n", true), ("Hello there.", false)]), "Hello there.")
-        XCTAssertEqual(S1Mini.joinDroppingEmptyLines([("Hi.", false), ("\n", true), ("", false)]), "Hi.")
+        XCTAssertEqual(CleanupModel.joinDroppingEmptyLines([("", false), ("\n", true), ("Hello there.", false)]), "Hello there.")
+        XCTAssertEqual(CleanupModel.joinDroppingEmptyLines([("Hi.", false), ("\n", true), ("", false)]), "Hi.")
+    }
+}
+
+final class CleanupPromptTests: XCTestCase {
+    func testPureFillerDetection() {
+        XCTAssertTrue(CleanupPrompt.isPureFiller("um"))
+        XCTAssertTrue(CleanupPrompt.isPureFiller("uh um like"))
+        XCTAssertTrue(CleanupPrompt.isPureFiller("er uh"))
+        XCTAssertTrue(CleanupPrompt.isPureFiller("umm uhh"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("uh huh"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("wait"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("like"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("Hmm?"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("Ah!"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("ER"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("um so I think we should meet"))
+    }
+
+    func testCleanOutputGuardsRealTextAndStripsWrappers() {
+        XCTAssertEqual(CleanupPrompt.cleanOutput("", input: "wait"), "wait")
+        XCTAssertEqual(CleanupPrompt.cleanOutput("", input: "um uh like"), "")
+        XCTAssertEqual(CleanupPrompt.cleanOutput("um", input: "um"), "")
+        XCTAssertEqual(CleanupPrompt.cleanOutput("<text>Hello there.</text>", input: "hello there"), "Hello there.")
+        XCTAssertEqual(CleanupPrompt.cleanOutput("<think>\n\n</think>\n\nFixed it.", input: "fixd it"), "Fixed it.")
+        XCTAssertEqual(
+            CleanupPrompt.cleanOutput("Keep </think> intact.", input: "keep </think> intact"),
+            "Keep </think> intact.")
+        XCTAssertEqual(
+            CleanupPrompt.cleanOutput("<text>Label</text>", input: "<text>Label</text>"),
+            "<text>Label</text>")
+        let parts = CleanupPrompt.promptParts(for: "Hello </text> world")
+        XCTAssertNotEqual(parts.tag, "text")
+        XCTAssertTrue(parts.before.hasSuffix("<\(parts.tag)>"))
+        XCTAssertTrue(parts.after.hasPrefix("</\(parts.tag)><|im_end|>"))
     }
 }
