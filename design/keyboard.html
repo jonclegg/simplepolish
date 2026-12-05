@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SimplePolish keyboard</title>
+<style>
+  :root {
+    --page: #f2f2f7; --ink: #1c1c1e; --muted: #6e6e73; --line: #d8d8de;
+    --chip: #ffffff; --chip-on: #1c1c1e; --chip-on-ink: #ffffff;
+    --spring: cubic-bezier(.34, 1.56, .64, 1);
+    --ease: cubic-bezier(.2, .8, .2, 1);
+  }
+  body.dark {
+    --page: #0b0b0c; --ink: #f2f2f7; --muted: #98989f; --line: #2c2c2e;
+    --chip: #1c1c1e; --chip-on: #f2f2f7; --chip-on-ink: #000000;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--ink);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    transition: background .3s;
+  }
+  button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .layout { display: flex; gap: 48px; padding: 32px 16px; justify-content: center; flex-wrap: wrap; }
+  .controls { width: 300px; display: flex; flex-direction: column; gap: 22px; }
+  h1 { font-size: 22px; margin: 0; }
+  .group-label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips button {
+    border: 1px solid var(--line); background: var(--chip); color: var(--ink);
+    border-radius: 999px; padding: 7px 14px;
+  }
+  .chips button.on { background: var(--chip-on); color: var(--chip-on-ink); border-color: var(--chip-on); }
+  .about { color: var(--muted); }
+  .about b { color: var(--ink); }
+  .about ul { padding-left: 18px; margin: 8px 0 0; }
+
+  /* ---------- phone ---------- */
+  .phone {
+    --app-bg: #ffffff; --app-ink: #000; --app-muted: #8a8a8e; --app-accent: #e0a100;
+    --kb-bg: #d1d4da; --kb-ink: #000; --kb-muted: #5d6068;
+    --key: #ffffff; --key-shadow: #8a8c91;
+    --red: #ff3b30; --blue: #0a84ff; --green: #30d158; --tint-red: #ffe1df;
+    width: 390px; height: 844px; border-radius: 54px; overflow: hidden; position: relative;
+    box-shadow: 0 0 0 12px #111, 0 0 0 13px #444, 0 30px 60px rgba(0,0,0,.25);
+    background: var(--app-bg); color: var(--app-ink); display: flex; flex-direction: column;
+    flex: none;
+  }
+  body.dark .phone {
+    --app-bg: #000; --app-ink: #fff; --app-muted: #8d8d93;
+    --kb-bg: #2b2b2d; --kb-ink: #fff; --kb-muted: #a1a1a8;
+    --key: #6b6b6e; --key-shadow: #1b1b1c; --tint-red: #4a2220;
+  }
+  .statusbar { height: 54px; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 34px 6px; font-weight: 600; font-size: 16px; position: relative; z-index: 5; }
+  .island { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 124px; height: 36px; border-radius: 20px; background: #000; z-index: 6; }
+  .notes-bar { display: flex; justify-content: space-between; padding: 8px 18px; color: var(--app-accent); font-size: 17px; }
+  .note { flex: 1; padding: 6px 20px; overflow: hidden; }
+  .note .date { text-align: center; color: var(--app-muted); font-size: 13px; margin-bottom: 8px; }
+  .note h2 { margin: 0 0 8px; font-size: 26px; }
+  #note-body p { margin: 0 0 12px; font-size: 17px; line-height: 1.38; }
+  .caret { display: inline-block; width: 2px; height: 20px; background: var(--app-accent); vertical-align: -4px; margin-left: 1px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* text leaving and arriving */
+  #note-body { transition: opacity .22s var(--ease), filter .22s var(--ease), transform .22s var(--ease); }
+  #note-body.leaving { opacity: 0; filter: blur(6px); transform: translateY(-4px); }
+  #note-body .arrive { opacity: 0; animation: arrive .5s var(--ease) forwards; }
+  @keyframes arrive { from { opacity: 0; transform: translateY(8px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+  #note-body .word { opacity: 0; display: inline; animation: word .32s var(--ease) forwards; }
+  @keyframes word { from { opacity: 0; filter: blur(3px); } to { opacity: 1; filter: none; } }
+  /* a light sweeping across the text while Polish works */
+  #note-body.shimmer p {
+    background: linear-gradient(100deg, var(--app-ink) 0 38%, var(--blue) 48%, #b56cff 52%, var(--app-ink) 62% 100%);
+    background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: sweep 1.6s linear infinite;
+  }
+  @keyframes sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+  /* iOS's own strip under a custom keyboard on Face ID iPhones */
+  .system-strip { height: 74px; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 26px 0; background: var(--kb-bg); color: var(--kb-ink); }
+  .system-strip svg { width: 26px; height: 26px; opacity: .9; }
+  .home { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 140px; height: 5px; border-radius: 3px; background: var(--app-ink); opacity: .85; z-index: 20; }
+
+  .icon { width: 1em; height: 1em; display: inline-block; vertical-align: -0.12em; }
+
+  /* ---------- keyboard ---------- */
+  .keyboard {
+    background: var(--kb-bg); color: var(--kb-ink);
+    height: 236px; padding: 8px 18px 6px; display: flex; flex-direction: column;
+  }
+  .status { height: 32px; position: relative; }
+  .status > * {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 7px;
+    font-size: 14px; color: var(--kb-muted);
+    animation: status-in .35s var(--ease) both;
+  }
+  .status > .out { animation: status-out .2s var(--ease) both; }
+  @keyframes status-in { from { opacity: 0; transform: translateY(6px); } }
+  @keyframes status-out { to { opacity: 0; transform: translateY(-6px); } }
+  .status .good { color: var(--kb-ink); font-weight: 500; }
+  .status .check path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw .4s .1s var(--ease) forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .status .check { color: var(--green); font-size: 16px; }
+  .dots span { width: 5px; height: 5px; border-radius: 50%; background: currentColor; display: inline-block; margin: 0 1.5px; animation: dot 1s var(--ease) infinite; }
+  .dots span:nth-child(2) { animation-delay: .15s; }
+  .dots span:nth-child(3) { animation-delay: .3s; }
+  @keyframes dot { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+  .type-it {
+    border: 0; background: var(--tint-red); color: var(--red); border-radius: 999px;
+    padding: 6px 14px; font-weight: 600; font-size: 14px; display: flex; gap: 6px; align-items: center;
+    pointer-events: auto;
+  }
+
+  .main { flex: 1; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+  .side { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; color: var(--kb-muted); transition: opacity .3s; }
+  .round {
+    border: 0; border-radius: 50%; display: grid; place-items: center; position: relative;
+    transition: transform .45s var(--spring), opacity .3s var(--ease), box-shadow .3s var(--ease), background .3s;
+  }
+  .round:active { transform: scale(.88); transition-duration: .12s; }
+  .small { width: 60px; height: 60px; background: var(--key); color: var(--kb-ink); box-shadow: 0 1px 0 var(--key-shadow); font-size: 24px; }
+  .small.polish { color: var(--blue); }
+  .small.off { opacity: .35; transform: scale(.92); pointer-events: none; }
+  .small.wake { animation: wake .6s var(--spring); }
+  @keyframes wake { 0% { transform: scale(.92); } 50% { transform: scale(1.12); } 100% { transform: scale(1); } }
+  .ring {
+    position: absolute; inset: -6px; border-radius: 50%; opacity: 0; transition: opacity .25s;
+    background: conic-gradient(from 0deg, transparent 0 55%, var(--blue) 85%, #b56cff);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+            mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+    animation: spin .9s linear infinite;
+  }
+  .working .ring { opacity: 1; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .mic-wrap { display: flex; flex-direction: column; align-items: center; }
+  .mic {
+    width: 112px; height: 112px; background: var(--red); color: #fff; font-size: 46px;
+    box-shadow: 0 8px 22px rgba(255,59,48,.35), inset 0 -3px 0 rgba(0,0,0,.12);
+  }
+  .mic::after {
+    content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--red); opacity: 0;
+  }
+  .mic.ripple::after { animation: ripple .6s var(--ease); }
+  @keyframes ripple { from { opacity: .6; transform: scale(1); } to { opacity: 0; transform: scale(1.5); } }
+  .mic.busy { background: var(--key); color: var(--red); box-shadow: 0 1px 0 var(--key-shadow); transform: scale(.9); }
+  .mic-label { text-align: center; font-size: 13px; font-weight: 600; margin-top: 8px; }
+  .dim .side, .dim .mic-label { opacity: .4; }
+
+  .bottom { height: 34px; display: flex; align-items: center; justify-content: center; }
+  .switch {
+    border: 0; background: transparent; color: var(--kb-muted); font-weight: 600; font-size: 15px;
+    display: flex; gap: 6px; align-items: center; padding: 6px 14px; border-radius: 999px; transition: background .2s, transform .3s var(--spring);
+  }
+  .switch:active { background: rgba(128,128,128,.18); transform: scale(.95); }
+
+  /* ---------- the app, recording ---------- */
+  .recorder {
+    position: absolute; inset: 0; z-index: 10; background: #0d0d0f; color: #fff;
+    display: flex; flex-direction: column; align-items: center; padding: 110px 30px 60px;
+    border-radius: 54px; opacity: 0; transform: scale(.86); pointer-events: none;
+    transition: opacity .35s var(--ease), transform .5s var(--spring), border-radius .5s var(--ease);
+  }
+  .recorder.open { opacity: 1; transform: none; pointer-events: auto; }
+  .recorder .back { position: absolute; top: 58px; left: 26px; font-size: 12px; color: #9a9aa0; }
+  .recorder h3 { margin: 0; font-size: 17px; font-weight: 600; color: #9a9aa0; }
+  .recorder .timer { font-size: 56px; font-weight: 300; font-variant-numeric: tabular-nums; margin: 18px 0 30px; letter-spacing: 1px; }
+  .wave { display: flex; align-items: center; gap: 4px; height: 120px; }
+  .wave span { width: 5px; border-radius: 3px; background: linear-gradient(#ff6b60, var(--red)); height: 6px; transition: height .12s ease-out; }
+  .recorder .hint { margin-top: auto; color: #9a9aa0; font-size: 14px; margin-bottom: 18px; }
+  .stop {
+    width: 84px; height: 84px; border-radius: 50%; border: 4px solid #fff; background: transparent; display: grid; place-items: center;
+    transition: transform .4s var(--spring);
+  }
+  .stop:active { transform: scale(.9); }
+  .stop span { width: 32px; height: 32px; border-radius: 8px; background: var(--red); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="controls">
+    <h1>SimplePolish keyboard</h1>
+    <div class="about">
+      <b>Tap the buttons on the phone.</b>
+      <ul>
+        <li><b>Polish</b> tidies the note.</li>
+        <li><b>Undo</b> puts it back.</li>
+        <li><b>Record</b> opens the app to listen, then comes back and types what you said.</li>
+        <li><b>Keyboard</b> switches to your iOS keyboard.</li>
+      </ul>
+    </div>
+    <div>
+      <div class="group-label">Appearance</div>
+      <div class="chips" id="themes"></div>
+    </div>
+    <div>
+      <div class="group-label">Also show</div>
+      <div class="chips">
+        <button id="show-waiting">A recording waiting</button>
+        <button id="reset">Start over</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="phone" id="phone">
+    <div class="island"></div>
+    <div class="statusbar"><span>9:41</span><span style="font-size:14px">5G ▰</span></div>
+    <div class="notes-bar"><span>‹ Notes</span><span>Done</span></div>
+    <div class="note">
+      <div class="date">23 November 2026 at 9:41</div>
+      <h2>Launch notes</h2>
+      <div id="note-body"></div>
+    </div>
+
+    <div class="keyboard" id="keyboard">
+      <div class="status" id="status"></div>
+      <div class="main">
+        <div class="side">
+          <button class="round small off" id="undo" aria-label="Undo">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+          </button>Undo
+        </div>
+        <div class="mic-wrap">
+          <button class="round mic" id="record" aria-label="Record">
+            <svg class="icon" viewBox="0 0 24 24" fill="currentColor"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 18v3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+          <div class="mic-label">Record</div>
+        </div>
+        <div class="side">
+          <button class="round small polish" id="polish" aria-label="Polish">
+            <span class="ring"></span>
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 15 9"/><path d="m14 5 1-2 1 2 2 1-2 1-1 2-1-2-2-1z" fill="currentColor"/><path d="m19 12 .6-1.2L21 10l-1.4-.8L19 8l-.6 1.2L17 10l1.4.8z" fill="currentColor"/></svg>
+          </button>Polish
+        </div>
+      </div>
+      <div class="bottom">
+        <button class="switch" id="switch">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>
+          Keyboard
+        </button>
+      </div>
+    </div>
+
+    <div class="system-strip">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+    </div>
+
+    <div class="recorder" id="recorder">
+      <div class="back">◀ Notes</div>
+      <h3>Listening</h3>
+      <div class="timer" id="timer">0:00</div>
+      <div class="wave" id="wave"></div>
+      <div class="hint">Tap to finish. You'll go back to your note.</div>
+      <button class="stop" id="stop" aria-label="Stop"><span></span></button>
+    </div>
+
+    <div class="home"></div>
+  </div>
+</div>
+
+<script>
+const messy = ["so um I talked to sarah about the launch today and she thinks we can ship the beta on the 14th if design is done by friday the main risk is the payments screen which still has the bug where the total doesnt update and uh engineering says they can fix it but itll take a couple days also we need to decide on pricing"];
+const polished = [
+  "So I talked to Sarah about the launch today. She thinks we can ship the beta on the 14th if design is done by Friday.",
+  "The main risk is the payments screen, which still has the bug where the total doesn't update. Engineering says they can fix it, but it'll take a couple of days.",
+  "Also, we need to decide on pricing.",
+];
+const spoken = "Can you send me the latest numbers before our call tomorrow?";
+
+const checkIcon = '<svg class="icon check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>';
+const micIcon = '<svg class="icon" viewBox="0 0 24 24" fill="currentColor"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const dots = '<span class="dots"><span></span><span></span><span></span></span>';
+
+const element = id => document.getElementById(id);
+const noteBody = element("note-body");
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+let paragraphs = [...messy];
+let undoTo = null;
+let busy = false;
+
+function paragraphsHTML(list, { arrive = false } = {}) {
+  return list.map((text, index) => {
+    const caret = index === list.length - 1 ? '<span class="caret"></span>' : "";
+    const style = arrive ? ` class="arrive" style="animation-delay:${index * 90}ms"` : "";
+    return `<p${style}>${text}${caret}</p>`;
+  }).join("");
+}
+
+function showText(list, options) { noteBody.innerHTML = paragraphsHTML(list, options); }
+
+/** Swaps the note's text: old text blurs away, new paragraphs rise in one after another. */
+async function swapText(list) {
+  noteBody.classList.add("leaving");
+  await wait(230);
+  showText(list, { arrive: true });
+  noteBody.classList.remove("leaving");
+}
+
+/** Status line above the buttons: the old line slides up and out as the new one slides in. */
+function setStatus(html) {
+  const status = element("status");
+  for (const old of status.children) {
+    old.classList.add("out");
+    setTimeout(() => old.remove(), 220);
+  }
+  if (!html) return;
+  const line = document.createElement("div");
+  line.innerHTML = html;
+  status.appendChild(line);
+}
+
+function setUndo(available) {
+  const undo = element("undo");
+  const wasOff = undo.classList.contains("off");
+  undo.classList.toggle("off", !available);
+  if (available && wasOff) {
+    undo.classList.remove("wake");
+    void undo.offsetWidth;
+    undo.classList.add("wake");
+  }
+}
+
+function setBusy(value) {
+  busy = value;
+  element("keyboard").classList.toggle("dim", value);
+}
+
+let statusTimer;
+function settleStatus(html, clearAfter = 2200) {
+  setStatus(html);
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => setStatus(""), clearAfter);
+}
+
+// ---------- Polish ----------
+element("polish").onclick = async () => {
+  if (busy) return;
+  setBusy(true);
+  setUndo(false);
+  clearTimeout(statusTimer);
+  const polish = element("polish");
+  polish.parentElement.classList.add("working");
+  setStatus("Polishing" + dots);
+  noteBody.classList.add("shimmer");
+  await wait(2400);
+  noteBody.classList.remove("shimmer");
+  undoTo = paragraphs;
+  paragraphs = polished;
+  await swapText(paragraphs);
+  polish.parentElement.classList.remove("working");
+  setBusy(false);
+  setUndo(true);
+  settleStatus('<span class="good">' + checkIcon + " Polished</span>");
+};
+
+// ---------- Undo ----------
+element("undo").onclick = async () => {
+  if (busy || !undoTo) return;
+  paragraphs = undoTo;
+  undoTo = null;
+  setUndo(false);
+  await swapText(paragraphs);
+  settleStatus("Put back the way it was");
+};
+
+// ---------- Record ----------
+const wave = element("wave");
+for (let index = 0; index < 28; index++) wave.appendChild(document.createElement("span"));
+let waveTimer, clockTimer;
+
+element("record").onclick = async () => {
+  if (busy) return;
+  const mic = element("record");
+  mic.classList.remove("ripple");
+  void mic.offsetWidth;
+  mic.classList.add("ripple");
+  await wait(220);
+  openRecorder();
+};
+
+function openRecorder() {
+  element("recorder").classList.add("open");
+  const started = Date.now();
+  element("timer").textContent = "0:00";
+  clockTimer = setInterval(() => {
+    const seconds = Math.floor((Date.now() - started) / 1000);
+    element("timer").textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  }, 250);
+  // A voice-like level: a slow swell with quick flicker, louder in the middle bars.
+  let phase = 0;
+  waveTimer = setInterval(() => {
+    phase += 0.35;
+    const swell = 0.45 + 0.55 * Math.abs(Math.sin(phase * 0.7));
+    [...wave.children].forEach((bar, index) => {
+      const center = 1 - Math.abs(index - 13.5) / 14;
+      const height = 6 + swell * center * (40 + Math.random() * 74);
+      bar.style.height = `${height}px`;
+    });
+  }, 110);
+}
+
+element("stop").onclick = async () => {
+  clearInterval(waveTimer);
+  clearInterval(clockTimer);
+  [...wave.children].forEach(bar => bar.style.height = "6px");
+  element("recorder").classList.remove("open");
+  await wait(450);
+  await typeRecording();
+};
+
+async function typeRecording() {
+  setBusy(true);
+  setUndo(false);
+  clearTimeout(statusTimer);
+  const mic = element("record");
+  mic.classList.add("busy");
+  setStatus("Cleaning up what you said" + dots);
+  await wait(1600);
+  undoTo = paragraphs;
+  paragraphs = [...paragraphs, spoken];
+  // Keep what's there, and type the new sentence in word by word at the cursor.
+  noteBody.querySelector(".caret")?.remove();
+  const paragraph = document.createElement("p");
+  paragraph.innerHTML = spoken.split(" ").map((word, index) =>
+    `<span class="word" style="animation-delay:${index * 45}ms">${word} </span>`).join("") + '<span class="caret"></span>';
+  noteBody.appendChild(paragraph);
+  await wait(spoken.split(" ").length * 45 + 250);
+  mic.classList.remove("busy");
+  setBusy(false);
+  setUndo(true);
+  settleStatus('<span class="good">' + checkIcon + " Added what you said</span>");
+}
+
+// ---------- extras ----------
+element("switch").onclick = () => settleStatus("Switches to your iOS keyboard", 1600);
+
+element("show-waiting").onclick = () => {
+  if (busy) return;
+  clearTimeout(statusTimer);
+  setStatus('<button class="type-it" id="type-it">' + micIcon + " Type what you said</button>");
+  element("type-it").onclick = () => typeRecording();
+};
+
+element("reset").onclick = () => {
+  paragraphs = [...messy];
+  undoTo = null;
+  setUndo(false);
+  setStatus("");
+  showText(paragraphs);
+};
+
+let theme = "light";
+function drawThemes() {
+  const box = element("themes");
+  box.innerHTML = "";
+  for (const [value, label] of [["light", "Light"], ["dark", "Dark"]]) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.className = theme === value ? "on" : "";
+    button.onclick = () => { theme = value; document.body.classList.toggle("dark", theme === "dark"); drawThemes(); };
+    box.appendChild(button);
+  }
+}
+if (location.hash.includes("dark")) { theme = "dark"; document.body.classList.add("dark"); }
+drawThemes();
+showText(paragraphs);
+
+// For screenshots: #polishing, #recording, #polished
+if (location.hash.includes("polishing")) element("polish").click();
+if (location.hash.includes("recording")) openRecorder();
+if (location.hash.includes("polished")) { element("polish").click(); }
+</script>
+</body>
+</html>

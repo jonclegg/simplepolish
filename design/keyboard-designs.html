@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SimplePolish keyboard designs</title>
+<style>
+  :root {
+    --page: #f2f2f7; --ink: #1c1c1e; --muted: #6e6e73; --line: #d8d8de;
+    --chip: #ffffff; --chip-on: #1c1c1e; --chip-on-ink: #ffffff;
+  }
+  body.dark {
+    --page: #0b0b0c; --ink: #f2f2f7; --muted: #98989f; --line: #2c2c2e;
+    --chip: #1c1c1e; --chip-on: #f2f2f7; --chip-on-ink: #000000;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--ink);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  }
+  .layout { display: flex; gap: 40px; padding: 32px; justify-content: center; flex-wrap: wrap; }
+  .controls { width: 320px; display: flex; flex-direction: column; gap: 22px; }
+  h1 { font-size: 22px; margin: 0; }
+  .group-label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips button {
+    border: 1px solid var(--line); background: var(--chip); color: var(--ink);
+    border-radius: 999px; padding: 7px 14px; font: inherit; cursor: pointer;
+  }
+  .chips button.on { background: var(--chip-on); color: var(--chip-on-ink); border-color: var(--chip-on); }
+  .about { color: var(--muted); }
+  .about b { color: var(--ink); }
+
+  /* ---------- phone ---------- */
+  .phone {
+    width: 390px; height: 844px; border-radius: 54px; overflow: hidden; position: relative;
+    box-shadow: 0 0 0 12px #111, 0 0 0 13px #444, 0 30px 60px rgba(0,0,0,.25);
+    background: var(--app-bg); color: var(--app-ink); display: flex; flex-direction: column;
+    --app-bg: #ffffff; --app-ink: #000; --app-muted: #8a8a8e; --app-accent: #e0a100;
+  }
+  body.dark .phone { --app-bg: #000; --app-ink: #fff; --app-muted: #8d8d93; }
+  .statusbar { height: 54px; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 34px 6px; font-weight: 600; font-size: 16px; }
+  .island { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 124px; height: 36px; border-radius: 20px; background: #000; }
+  .notes-bar { display: flex; justify-content: space-between; padding: 8px 18px; color: var(--app-accent); font-size: 17px; }
+  .note { flex: 1; padding: 6px 20px; overflow: hidden; }
+  .note .date { text-align: center; color: var(--app-muted); font-size: 13px; margin-bottom: 8px; }
+  .note h2 { margin: 0 0 8px; font-size: 26px; }
+  .note p { margin: 0 0 12px; font-size: 17px; line-height: 1.38; }
+  .caret { display: inline-block; width: 2px; height: 20px; background: var(--app-accent); vertical-align: -4px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* iOS's own strip under a custom keyboard on Face ID iPhones */
+  .system-strip { height: 74px; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 26px 0; background: var(--kb-bg); }
+  .system-strip svg { width: 26px; height: 26px; color: var(--kb-ink); opacity: .9; }
+  .home { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 140px; height: 5px; border-radius: 3px; background: var(--app-ink); opacity: .85; }
+
+  /* keyboard colours, close to Apple's own */
+  .keyboard {
+    --kb-bg: #d1d4da; --kb-ink: #000; --kb-muted: #5d6068;
+    --key: #ffffff; --key-shadow: #8a8c91; --fn-key: #abb0ba;
+    --red: #ff3b30; --blue: #0a84ff; --tint-red: #ffe1df; --tint-blue: #dcebff;
+    background: var(--kb-bg); color: var(--kb-ink); position: relative;
+  }
+  body.dark .keyboard {
+    --kb-bg: #2b2b2d; --kb-ink: #fff; --kb-muted: #a1a1a8;
+    --key: #6b6b6e; --key-shadow: #1b1b1c; --fn-key: #464649;
+    --tint-red: #4a2220; --tint-blue: #1b3350;
+  }
+  body.dark .system-strip { --kb-bg: #2b2b2d; --kb-ink: #fff; }
+  .system-strip { --kb-bg: #d1d4da; --kb-ink: #000; }
+
+  .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; display: inline-block; vertical-align: -3px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .icon { width: 1em; height: 1em; display: inline-block; vertical-align: -0.12em; }
+
+  /* ---------- Design A: Apple keys ---------- */
+  .a { height: 236px; padding: 6px 4px 4px; display: flex; flex-direction: column; gap: 8px; }
+  .a .top { height: 34px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px; color: var(--kb-muted); }
+  .a .main { flex: 1; display: flex; gap: 6px; padding: 0 2px; }
+  .a .key {
+    border: 0; border-radius: 8px; background: var(--key); color: var(--kb-ink);
+    box-shadow: 0 1px 0 var(--key-shadow); font: inherit; display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .a .big { flex: 1; flex-direction: column; font-size: 17px; font-weight: 500; position: relative; }
+  .a .big .icon { font-size: 34px; }
+  .a .big.record .icon { color: var(--red); }
+  .a .big.polish .icon { color: var(--blue); }
+  .a .big.busy { color: var(--kb-muted); }
+  .a .bottom { height: 46px; display: flex; gap: 6px; padding: 0 2px; }
+  .a .fn { background: var(--fn-key); width: 92px; font-size: 16px; }
+  .a .hint { flex: 1; background: transparent; box-shadow: none; color: var(--kb-muted); font-size: 13px; }
+  .a .fn.off { opacity: .45; }
+  .a .type-it { background: var(--key); color: var(--red); border-radius: 999px; padding: 6px 14px; font-weight: 600; box-shadow: 0 1px 0 var(--key-shadow); }
+
+  /* ---------- Design B: one big mic ---------- */
+  .b { height: 236px; padding: 8px 18px 8px; display: flex; flex-direction: column; }
+  .b .top { height: 30px; text-align: center; font-size: 14px; color: var(--kb-muted); display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .b .main { flex: 1; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+  .b .side { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; color: var(--kb-muted); }
+  .b .round { border: 0; border-radius: 50%; display: grid; place-items: center; font: inherit; }
+  .b .small { width: 58px; height: 58px; background: var(--key); color: var(--kb-ink); box-shadow: 0 1px 0 var(--key-shadow); font-size: 24px; }
+  .b .small.polish { color: var(--blue); }
+  .b .small.off { opacity: .4; }
+  .b .mic { width: 112px; height: 112px; background: var(--red); color: #fff; font-size: 46px; box-shadow: 0 6px 18px rgba(255,59,48,.35), inset 0 -3px 0 rgba(0,0,0,.12); }
+  .b .mic-label { text-align: center; font-size: 13px; font-weight: 600; margin-top: 8px; }
+  .b .bottom { height: 32px; display: flex; align-items: center; justify-content: center; }
+  .b .type-it { border: 0; background: var(--tint-red); color: var(--red); border-radius: 999px; padding: 6px 14px; font: inherit; font-weight: 600; font-size: 14px; }
+  .b .ring { position: absolute; inset: -8px; border-radius: 50%; border: 3px solid var(--blue); border-right-color: transparent; animation: spin 1s linear infinite; }
+
+  /* ---------- Design C: tiles with a toolbar ---------- */
+  .c { height: 236px; display: flex; flex-direction: column; }
+  .c .bar { height: 44px; display: flex; align-items: center; padding: 0 10px 0 14px; gap: 10px; border-bottom: 1px solid rgba(0,0,0,.08); font-size: 14px; }
+  body.dark .c .bar { border-bottom-color: rgba(255,255,255,.08); }
+  .c .bar .status { flex: 1; color: var(--kb-muted); display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; }
+  .c .bar .status.good { color: var(--kb-ink); }
+  .c .pill { border: 0; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 14px; font-weight: 600; background: var(--key); color: var(--kb-ink); box-shadow: 0 1px 0 var(--key-shadow); }
+  .c .pill.red { background: var(--red); color: #fff; box-shadow: none; }
+  .c .tiles { flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+  .c .tile { flex: 1; border: 0; border-radius: 14px; display: flex; align-items: center; gap: 14px; padding: 0 16px; text-align: left; font: inherit; color: var(--kb-ink); }
+  .c .tile .badge { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: #fff; font-size: 22px; flex: none; }
+  .c .tile.record { background: var(--tint-red); }
+  .c .tile.record .badge { background: var(--red); }
+  .c .tile.polish { background: var(--tint-blue); }
+  .c .tile.polish .badge { background: var(--blue); }
+  .c .tile b { display: block; font-size: 17px; }
+  .c .tile span { font-size: 13px; color: var(--kb-muted); }
+  .c .tile.busy { opacity: .55; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="controls">
+    <h1>SimplePolish keyboard</h1>
+    <div>
+      <div class="group-label">Design</div>
+      <div class="chips" id="designs"></div>
+    </div>
+    <div>
+      <div class="group-label">Moment</div>
+      <div class="chips" id="states"></div>
+    </div>
+    <div>
+      <div class="group-label">Appearance</div>
+      <div class="chips" id="themes"></div>
+    </div>
+    <div class="about" id="about"></div>
+  </div>
+
+  <div class="phone">
+    <div class="island"></div>
+    <div class="statusbar"><span>9:41</span><span style="font-size:14px">5G ▰</span></div>
+    <div class="notes-bar"><span>‹ Notes</span><span>Done</span></div>
+    <div class="note" id="note"></div>
+    <div class="keyboard" id="keyboard"></div>
+    <div class="system-strip">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+    </div>
+    <div class="home"></div>
+  </div>
+</div>
+
+<script>
+const icons = {
+  mic: '<svg class="icon" viewBox="0 0 24 24" fill="currentColor"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 18v3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  wand: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 15 9"/><path d="m14 5 1-2 1 2 2 1-2 1-1 2-1-2-2-1z" fill="currentColor"/><path d="m19 12 .6-1.2L21 10l-1.4-.8L19 8l-.6 1.2L17 10l1.4.8z" fill="currentColor"/></svg>',
+  undo: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+  check: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>',
+};
+
+const messy = "so um I talked to sarah about the launch today and she thinks we can ship the beta on the 14th if design is done by friday the main risk is the payments screen which still has the bug where the total doesnt update and uh engineering says they can fix it but itll take a couple days also we need to decide on pricing";
+const polished = [
+  "So I talked to Sarah about the launch today. She thinks we can ship the beta on the 14th if design is done by Friday.",
+  "The main risk is the payments screen, which still has the bug where the total doesn't update. Engineering says they can fix it, but it'll take a couple of days.",
+  "Also, we need to decide on pricing.",
+];
+
+const states = {
+  ready:   { label: "Ready" },
+  working: { label: "Polishing" },
+  done:    { label: "Just polished" },
+  waiting: { label: "Recording waiting" },
+};
+
+const designs = {
+  a: {
+    label: "A · Apple keys",
+    about: "<b>Looks like part of iOS.</b> Same grey background, white keys and shadows as Apple's keyboard, so it feels native next to the iOS keyboard you switch from. Record and Polish are two big keys; status sits where the word suggestions normally go. The ABC key is the one Apple's own emoji keyboard uses to go back to letters.",
+    render(s) {
+      const top = {
+        ready: "",
+        working: '<span class="spinner"></span> Polishing…',
+        done: icons.check + " Polished",
+        waiting: '<span class="type-it">' + icons.mic + ' Type what you said</span>',
+      }[s];
+      const busy = s === "working";
+      return `<div class="a">
+        <div class="top">${top}</div>
+        <div class="main">
+          <button class="key big record ${busy ? "busy" : ""}">${icons.mic}Record</button>
+          <button class="key big polish ${busy ? "busy" : ""}">${busy ? '<span class="spinner" style="width:30px;height:30px;border-width:3px"></span>' : icons.wand}Polish</button>
+        </div>
+        <div class="bottom">
+          <button class="key fn">ABC</button>
+          <button class="key hint">${s === "ready" ? "Polish tidies everything in this box" : ""}</button>
+          <button class="key fn ${s === "done" ? "" : "off"}">${icons.undo}</button>
+        </div>
+      </div>`;
+    },
+  },
+  b: {
+    label: "B · One big mic",
+    about: "<b>Talking comes first.</b> A large red mic in the middle, like Voice Memos, with Polish and Undo as smaller round buttons either side. Fewer, bigger targets; easy to hit without looking. Polish gets a spinning ring while it works.",
+    render(s) {
+      const top = {
+        ready: "",
+        working: "Polishing…",
+        done: icons.check + " Polished",
+        waiting: "",
+      }[s];
+      return `<div class="b">
+        <div class="top">${top}</div>
+        <div class="main">
+          <div class="side"><button class="round small ${s === "done" ? "" : "off"}">${icons.undo}</button>Undo</div>
+          <div><button class="round mic">${icons.mic}</button><div class="mic-label">Record</div></div>
+          <div class="side"><button class="round small polish" style="position:relative">${icons.wand}${s === "working" ? '<span class="ring"></span>' : ""}</button>Polish</div>
+        </div>
+        <div class="bottom">${s === "waiting"
+          ? '<button class="type-it">' + icons.mic + ' Type what you said</button>'
+          : '<span style="font-size:15px;font-weight:600;color:var(--kb-muted)">ABC</span>'}</div>
+      </div>`;
+    },
+  },
+  c: {
+    label: "C · Labelled tiles",
+    about: "<b>Says what each button does.</b> Two wide tiles with an icon and one plain line each, so a new user knows what to expect. A toolbar on top shows what just happened, with Undo right next to it, and ABC on the left.",
+    render(s) {
+      const status = {
+        ready: '<span class="status">Tap Record and talk, or Polish what you typed</span>',
+        working: '<span class="status"><span class="spinner"></span> Polishing…</span>',
+        done: '<span class="status good">' + icons.check + ' Polished</span>',
+        waiting: '<span class="status good">Your recording is ready</span>',
+      }[s];
+      const right = s === "done" ? '<button class="pill">' + icons.undo + ' Undo</button>'
+        : s === "waiting" ? '<button class="pill red">Type it</button>' : "";
+      const busy = s === "working" ? "busy" : "";
+      return `<div class="c">
+        <div class="bar"><button class="pill">ABC</button>${status}${right}</div>
+        <div class="tiles">
+          <button class="tile record ${busy}"><span class="badge">${icons.mic}</span><div><b>Record</b><span>Talk, and it types it cleanly</span></div></button>
+          <button class="tile polish ${busy}"><span class="badge">${icons.wand}</span><div><b>Polish</b><span>Tidies up everything in this box</span></div></button>
+        </div>
+      </div>`;
+    },
+  },
+};
+
+let current = { design: "a", state: "ready", theme: "light" };
+// A link like keyboard-designs.html#b-done-dark opens one combination.
+const [hashDesign, hashState, hashTheme] = location.hash.slice(1).split("-");
+if (designs[hashDesign]) current.design = hashDesign;
+if (states[hashState]) current.state = hashState;
+if (hashTheme === "dark") current.theme = "dark";
+
+function chips(container, options, key) {
+  const element = document.getElementById(container);
+  element.innerHTML = "";
+  for (const [value, label] of options) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.className = current[key] === value ? "on" : "";
+    button.onclick = () => { current[key] = value; draw(); };
+    element.appendChild(button);
+  }
+}
+
+function draw() {
+  chips("designs", Object.entries(designs).map(([key, d]) => [key, d.label]), "design");
+  chips("states", Object.entries(states).map(([key, s]) => [key, s.label]), "state");
+  chips("themes", [["light", "Light"], ["dark", "Dark"]], "theme");
+  document.body.classList.toggle("dark", current.theme === "dark");
+  document.getElementById("about").innerHTML = designs[current.design].about;
+  document.getElementById("keyboard").innerHTML = designs[current.design].render(current.state);
+  const text = current.state === "done"
+    ? polished.map(p => `<p>${p}</p>`).join("")
+    : `<p>${messy}</p>`;
+  document.getElementById("note").innerHTML =
+    `<div class="date">23 November 2026 at 9:41</div><h2>Launch notes</h2>${text.replace(/<\/p>$/, '<span class="caret"></span></p>')}`;
+}
+draw();
+</script>
+</body>
+</html>
