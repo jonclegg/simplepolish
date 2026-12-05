@@ -1,4 +1,4 @@
-name: DogballWhisper
+name: SimplePolish
 options:
   bundleIdPrefix: com.jonclegg
   deploymentTarget:
@@ -16,11 +16,11 @@ packages:
     path: Packages/LlamaCpp
 
 targets:
-  DogballWhisper:
+  SimplePolish:
     type: application
     platform: macOS
     sources:
-      - path: DogballWhisper
+      - path: SimplePolish
       # Shared with the iPhone app, so both ask the cleanup model the same way.
       - path: ../Shared/CleanupPrompt.swift
     dependencies:
@@ -30,9 +30,9 @@ targets:
         product: llama
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.jonclegg.DogballWhisper
-        PRODUCT_NAME: Dogball Whisper
-        PRODUCT_MODULE_NAME: DogballWhisper
+        PRODUCT_BUNDLE_IDENTIFIER: com.jonclegg.SimplePolishMac
+        PRODUCT_NAME: SimplePolish
+        PRODUCT_MODULE_NAME: SimplePolish
         # Placeholders. Both scripts override them on the xcodebuild command
         # line: `release-macos.sh` from the tag being released, and
         # `build-mac.sh` from the last release tag plus the commit count, so
@@ -48,11 +48,11 @@ targets:
         # someone decides whether to grant it Accessibility.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Dogball Whisper records your voice while you hold the dictation key, and transcribes it on this Mac."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "SimplePolish records your voice while you hold the dictation key, and transcribes it on this Mac."
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "Developer ID Application"
         DEVELOPMENT_TEAM: 22CTWHGWQQ
-        CODE_SIGN_ENTITLEMENTS: DogballWhisper/DogballWhisper.entitlements
+        CODE_SIGN_ENTITLEMENTS: SimplePolish/SimplePolish.entitlements
         ENABLE_APP_SANDBOX: NO
         ENABLE_USER_SCRIPT_SANDBOXING: NO
       configs:
@@ -76,7 +76,7 @@ targets:
         Debug:
           ENABLE_HARDENED_RUNTIME: NO
 
-  DogballWhisperTests:
+  SimplePolishTests:
     type: bundle.unit-test
     platform: macOS
     sources:
@@ -84,23 +84,23 @@ targets:
       - path: Tests/Fixtures
         buildPhase: resources
     dependencies:
-      - target: DogballWhisper
+      - target: SimplePolish
     settings:
       base:
         SWIFT_VERSION: "5.10"
         GENERATE_INFOPLIST_FILE: YES
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Dogball Whisper.app/Contents/MacOS/Dogball Whisper"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/SimplePolish.app/Contents/MacOS/SimplePolish"
         BUNDLE_LOADER: "$(TEST_HOST)"
 
 schemes:
-  DogballWhisper:
+  SimplePolish:
     build:
       targets:
-        DogballWhisper: all
-        DogballWhisperTests: [test]
+        SimplePolish: all
+        SimplePolishTests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
-        - DogballWhisperTests
+        - SimplePolishTests

@@ -1,5 +1,5 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 // MARK: - Fakes
 
@@ -113,7 +113,7 @@ final class ModelManagerTests: XCTestCase {
     private var factory: FakeModelEngineFactory!
     private var installed: InstalledSet!
     private var prefs: Preferences!
-    private let suiteName = "DogballWhisperTests.ModelManager"
+    private let suiteName = "SimplePolishTests.ModelManager"
 
     // Real catalog descriptors, used only for their id/source identity — the
     // injected engine factory means install/makeActive never touch a real

@@ -1,5 +1,5 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 final class PanelPositionerTests: XCTestCase {
     // A 1440x900 main display. Cocoa origin is bottom-left; AX rects are

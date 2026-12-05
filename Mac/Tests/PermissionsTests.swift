@@ -1,5 +1,5 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 final class PermissionsTests: XCTestCase {
 

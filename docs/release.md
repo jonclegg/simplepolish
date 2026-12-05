@@ -1,5 +1,19 @@
 # Release log
 
+## 2026-12-05 — The Mac app is SimplePolish too ([#4](https://github.com/jonclegg/simplepolish/pull/4))
+
+- **For users:** the Mac app, until now Dogball Whisper, is called SimplePolish
+  and wears the iPhone app's icon. Because it's a new app to macOS (new bundle
+  ID `com.jonclegg.SimplePolishMac`), the first launch asks again for the
+  microphone and Accessibility and starts with default settings. Models now
+  live in `~/Library/Application Support/SimplePolish`: rename the old
+  `~/Library/Application Support/DogballWhisper` folder to `SimplePolish` to
+  keep any Whisper model you downloaded. Qwen3.5-2B downloads once either way.
+- **Operator:** delete `/Applications/Dogball Whisper.app` after installing.
+  Releases now publish to this repo, and notarizing needs a keychain profile
+  named `SimplePolish` (`xcrun notarytool store-credentials SimplePolish`).
+  No new running cost.
+
 ## 2026-12-05 — Switch cleanup model to Qwen3.5-2B ([#5](https://github.com/jonclegg/simplepolish/pull/5))
 
 - **For users:** Polish and dictation cleanup on both the iPhone keyboard and

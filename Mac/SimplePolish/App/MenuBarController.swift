@@ -22,7 +22,7 @@ final class MenuBarController: NSObject {
         super.init()
 
         statusItem.button?.image = NSImage(
-            systemSymbolName: "mic", accessibilityDescription: "Dogball Whisper")
+            systemSymbolName: "mic", accessibilityDescription: "SimplePolish")
 
         let menu = NSMenu()
         finishSetupItem.target = self
@@ -49,7 +49,7 @@ final class MenuBarController: NSObject {
         version.isEnabled = false
         menu.addItem(version)
         menu.addItem(
-            withTitle: "Quit Dogball Whisper",
+            withTitle: "Quit SimplePolish",
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q")
         statusItem.menu = menu
@@ -73,7 +73,7 @@ final class MenuBarController: NSObject {
         case .failed: symbol = "exclamationmark.triangle"
         }
         statusItem.button?.image = NSImage(
-            systemSymbolName: symbol, accessibilityDescription: "Dogball Whisper")
+            systemSymbolName: symbol, accessibilityDescription: "SimplePolish")
         statusItem.button?.contentTintColor = state == .recording ? .systemBlue : nil
     }
 

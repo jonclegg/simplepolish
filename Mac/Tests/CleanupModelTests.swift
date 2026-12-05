@@ -1,6 +1,6 @@
 import XCTest
 import os
-@testable import DogballWhisper
+@testable import SimplePolish
 
 final class CleanupModelTests: XCTestCase {
     func testTheModelMetadataMatchesTheSharedSpec() {
@@ -81,7 +81,7 @@ final class CleanupModelTests: XCTestCase {
 
 /// Downloads the real 1.28 GB Qwen3.5-2B model into the app's own location (so
 /// the app finds it installed afterwards) and runs real cleanups through it:
-/// RUN_CLEANUP_IT=1 ./scripts/test.sh DogballWhisperTests/CleanupModelIntegrationTests
+/// RUN_CLEANUP_IT=1 ./scripts/test.sh SimplePolishTests/CleanupModelIntegrationTests
 @MainActor
 final class CleanupModelIntegrationTests: XCTestCase {
     func testCleansDictationAndFixesFarAndNearTypos() async throws {

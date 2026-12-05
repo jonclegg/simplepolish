@@ -1,5 +1,5 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 /// Thread-safe collector for the progress fractions `ModelMirror.download`
 /// reports through its `@Sendable` progress closure. A plain captured `var`
@@ -102,7 +102,7 @@ final class ModelMirrorIntegrationTests: XCTestCase {
 
     // Live download against CloudFront. Reports progress, verifies every file's
     // size, and resumes rather than restarting when files are already present.
-    // Run with: RUN_MIRROR_IT=1 ./scripts/test.sh DogballWhisperTests/ModelMirrorIntegrationTests
+    // Run with: RUN_MIRROR_IT=1 ./scripts/test.sh SimplePolishTests/ModelMirrorIntegrationTests
     func testMirrorDownloadsThenReportsCompleteAndResumesInstantly() async throws {
         try XCTSkipUnless(
             ProcessInfo.processInfo.environment["RUN_MIRROR_IT"] == "1",

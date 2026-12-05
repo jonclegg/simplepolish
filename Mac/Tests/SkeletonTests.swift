@@ -1,5 +1,5 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 @MainActor
 final class SkeletonTests: XCTestCase {
@@ -18,7 +18,7 @@ final class SkeletonTests: XCTestCase {
         let build = try XCTUnwrap(info["CFBundleVersion"] as? String)
         XCTAssertEqual(items[items.count - 2].title, "Version \(version) (\(build))")
         XCTAssertFalse(items[items.count - 2].isEnabled)
-        XCTAssertEqual(items.last?.title, "Quit Dogball Whisper")
+        XCTAssertEqual(items.last?.title, "Quit SimplePolish")
     }
 
     func testFinishSetupItemOnlyShowsWhileSetupIsIncomplete() {

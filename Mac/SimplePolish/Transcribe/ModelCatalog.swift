@@ -80,7 +80,7 @@ enum ModelCatalog {
     /// wrong place for a background menu-bar app's model files.
     static var whisperDownloadBase: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("DogballWhisper/Models", isDirectory: true)
+            .appendingPathComponent("SimplePolish/Models", isDirectory: true)
     }
 
     static func installedLocation(for descriptor: ModelDescriptor) -> URL {

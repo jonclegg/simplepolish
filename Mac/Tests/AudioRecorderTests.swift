@@ -1,6 +1,6 @@
 import XCTest
 import AVFoundation
-@testable import DogballWhisper
+@testable import SimplePolish
 
 final class AudioRecorderTests: XCTestCase {
 

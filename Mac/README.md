@@ -1,4 +1,4 @@
-# Dogball Whisper
+# SimplePolish for Mac
 
 MacWhisper is great, but it's buggy and bloated. I tried a dozen different
 projects here on GitHub and none of them did what I wanted, so I threw this
@@ -11,9 +11,10 @@ anywhere.
 
 ## Download
 
-[Latest release](https://github.com/jonclegg/dogball-whisper/releases/latest) —
-a notarized build for Apple Silicon, macOS 14 or later. Unzip it, drag
-`Dogball Whisper.app` into Applications, and open it. First launch walks you
+[Releases](https://github.com/jonclegg/simplepolish/releases) — the first
+under the SimplePolish name is still to come; earlier builds were called
+Dogball Whisper. Each is a notarized build for Apple Silicon, macOS 14 or later. Unzip it, drag
+`SimplePolish.app` into Applications, and open it. First launch walks you
 through microphone and Accessibility access and downloads a speech model.
 
 Grant Accessibility when asked: it carries both the hotkey and the paste.
@@ -23,7 +24,7 @@ Input Monitoring is listed as optional and is usually unnecessary.
 
     ./scripts/build-mac.sh [--launch]   # builds Release, signs, installs to /Applications
     ./scripts/test.sh [filter]          # unit tests, optional -only-testing filter
-                                         # e.g. ./scripts/test.sh DogballWhisperTests/HotkeyMatcherTests
+                                         # e.g. ./scripts/test.sh SimplePolishTests/HotkeyMatcherTests
     ./scripts/release-macos.sh v1.2.3 [--dry-run]   # notarize, staple, publish
 
 Every build shows its version just above Quit in the menu bar menu, as
@@ -51,9 +52,9 @@ and a real window to type into, which the suite cannot fake. See
 A few tests need real hardware or a real network call and are gated behind
 environment variables so they don't run by default:
 
-    RUN_ENGINE_IT=1 ./scripts/test.sh DogballWhisperTests/EngineIntegrationTests
-    RUN_AUDIO_IT=1 ./scripts/test.sh DogballWhisperTests/AudioRecorderTests
-    RUN_MIRROR_IT=1 ./scripts/test.sh DogballWhisperTests/ModelMirrorIntegrationTests
+    RUN_ENGINE_IT=1 ./scripts/test.sh SimplePolishTests/EngineIntegrationTests
+    RUN_AUDIO_IT=1 ./scripts/test.sh SimplePolishTests/AudioRecorderTests
+    RUN_MIRROR_IT=1 ./scripts/test.sh SimplePolishTests/ModelMirrorIntegrationTests
 
 `scripts/test.sh` forwards `RUN_AUDIO_IT`, `RUN_ENGINE_IT`, and
 `RUN_MIRROR_IT` into the test host as `TEST_RUNNER_`-prefixed variables.
@@ -78,7 +79,7 @@ runs on the Accessibility grant, and macOS will not even list an app under
 Input Monitoring until it has installed a tap. If you do grant it, macOS
 offers to quit and reopen the app.
 
-Bundle ID (`com.jonclegg.DogballWhisper`) and signing identity
+Bundle ID (`com.jonclegg.SimplePolishMac`) and signing identity
 (`Developer ID Application: Jonathan Clegg (22CTWHGWQQ)`) are fixed on
 purpose. macOS keys Accessibility and Input Monitoring grants to both, so
 changing either forces every user to re-grant everything.
@@ -92,19 +93,19 @@ clean dictation fillers and self-corrections, preserve proper nouns and slang,
 and never answer questions or obey commands inside the text. Nothing is sent
 anywhere. It is a one-time 1.28 GB download, offered in setup and in
 Settings > Cleanup, pinned to one HuggingFace commit and checked against its
-SHA-256, into `~/Library/Application Support/DogballWhisper/Models/cleanup/`.
+SHA-256, into `~/Library/Application Support/SimplePolish/Models/cleanup/`.
 Until it is downloaded, dictation inserts the raw transcript. It runs through
 llama.cpp (a pinned prebuilt XCFramework, `Packages/LlamaCpp`) and is loaded at
 launch. Settings > Cleanup can also switch cleanup off.
 
 To check it end to end (downloads the real model):
 
-    RUN_CLEANUP_IT=1 ./scripts/test.sh DogballWhisperTests/CleanupModelIntegrationTests
+    RUN_CLEANUP_IT=1 ./scripts/test.sh SimplePolishTests/CleanupModelIntegrationTests
 
 ## Fix selected text (⌘⇧1)
 
 Select text in any app and press ⌘⇧1, the shortcut the
-[Fixit](https://github.com/ivanrvpereira/fixit) app uses. Dogball Whisper
+[Fixit](https://github.com/ivanrvpereira/fixit) app uses. SimplePolish
 copies the selection, runs it through Qwen3.5-2B on this Mac, and shows Fixit's
 review dialog: the edit as an inline diff (or the plain result), with Replace
 (Return), Copy, and Dismiss (Esc). Replace pastes the fix over the selection
@@ -119,7 +120,7 @@ one app can own ⌘⇧1.
 To check it end to end (takes focus for a few seconds, needs Accessibility
 granted to the test build and Qwen3.5-2B downloaded):
 
-    RUN_FIX_E2E=1 ./scripts/test.sh DogballWhisperTests/FixEndToEndTests
+    RUN_FIX_E2E=1 ./scripts/test.sh SimplePolishTests/FixEndToEndTests
 
 ## Diagnostics
 
@@ -128,10 +129,10 @@ counts, cleanup timings) is off, because those lines persist in the system
 log store for days and would record when you dictated and how much you said.
 Turn it on only while chasing something:
 
-    defaults write com.jonclegg.DogballWhisper verboseDiagnostics -bool YES
+    defaults write com.jonclegg.SimplePolishMac verboseDiagnostics -bool YES
     # quit and reopen the app, reproduce, then:
-    log show --last 10m --predicate 'subsystem == "com.jonclegg.DogballWhisper"'
-    defaults write com.jonclegg.DogballWhisper verboseDiagnostics -bool NO
+    log show --last 10m --predicate 'subsystem == "com.jonclegg.SimplePolishMac"'
+    defaults write com.jonclegg.SimplePolishMac verboseDiagnostics -bool NO
 
 Neither level ever logs what you said or the cleaned text.
 
@@ -142,7 +143,7 @@ mirror. The four Whisper variants download from WhisperKit's HuggingFace
 repo. They land in different places, and that is deliberate:
 
 - Whisper variants go to
-  `~/Library/Application Support/DogballWhisper/Models/`.
+  `~/Library/Application Support/SimplePolish/Models/`.
 - Parakeet goes to
   `~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v3/`,
   because FluidAudio loads it from its own cache directory and cannot be

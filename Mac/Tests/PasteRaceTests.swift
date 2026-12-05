@@ -1,5 +1,5 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 /// Drives the real `insert()` against a private pasteboard, with the posted
 /// ⌘V replaced by a simulated target app that reads the pasteboard some time
@@ -9,7 +9,7 @@ final class PasteRaceTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        pasteboard = NSPasteboard(name: .init("com.jonclegg.DogballWhisper.tests.paste"))
+        pasteboard = NSPasteboard(name: .init("com.jonclegg.SimplePolishMac.tests.paste"))
         pasteboard.clearContents()
         pasteboard.setString("original", forType: .string)
     }

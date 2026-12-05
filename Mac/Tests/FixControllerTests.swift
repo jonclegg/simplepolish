@@ -1,6 +1,6 @@
 import AppKit
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 @MainActor
 final class FakeSelection: SelectionAccessing {
@@ -308,7 +308,7 @@ final class PasteboardSelectionTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        pasteboard = NSPasteboard(name: .init("com.jonclegg.DogballWhisper.tests.fix"))
+        pasteboard = NSPasteboard(name: .init("com.jonclegg.SimplePolishMac.tests.fix"))
         pasteboard.clearContents()
         pasteboard.setString("what the user had copied", forType: .string)
     }

@@ -19,8 +19,8 @@ echo "Building $MARKETING_VERSION ($BUILD_NUMBER)"
 xcodegen generate
 
 xcodebuild \
-  -project DogballWhisper.xcodeproj \
-  -scheme DogballWhisper \
+  -project SimplePolish.xcodeproj \
+  -scheme SimplePolish \
   -configuration Release \
   -derivedDataPath build/DerivedData \
   -destination 'platform=macOS' \
@@ -28,19 +28,19 @@ xcodebuild \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
   build
 
-APP="build/DerivedData/Build/Products/Release/Dogball Whisper.app"
+APP="build/DerivedData/Build/Products/Release/SimplePolish.app"
 [[ -d "$APP" ]] || { echo "Build product not found at $APP"; exit 1; }
 
-pkill -x "Dogball Whisper" 2>/dev/null || true
+pkill -x "SimplePolish" 2>/dev/null || true
 sleep 1
-rm -rf "/Applications/Dogball Whisper.app"
+rm -rf "/Applications/SimplePolish.app"
 cp -R "$APP" /Applications/
-echo "Installed /Applications/Dogball Whisper.app"
+echo "Installed /Applications/SimplePolish.app"
 
-codesign --verify --strict "/Applications/Dogball Whisper.app"
+codesign --verify --strict "/Applications/SimplePolish.app"
 
 # An `$LAUNCH && open ...` one-liner here would make the no-flag invocation
 # exit 1, because `false` would be the last command the script ran.
 if [[ "$LAUNCH" == true ]]; then
-  open "/Applications/Dogball Whisper.app"
+  open "/Applications/SimplePolish.app"
 fi

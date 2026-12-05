@@ -1,6 +1,6 @@
 import XCTest
 import CoreGraphics
-@testable import DogballWhisper
+@testable import SimplePolish
 
 final class HotkeyMatcherTests: XCTestCase {
 

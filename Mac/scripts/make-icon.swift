@@ -1,123 +1,49 @@
 #!/usr/bin/env swift
 //
-// make-icon.swift — draws the app icon and writes the asset catalog.
+// make-icon.swift — builds the Mac app icon from the iPhone app's icon, so the
+// two apps look like the one product they are. The iPhone icon is a full-bleed
+// square; a Mac icon sits on Apple's grid, a rounded square 824 of 1024 wide.
 //
-// The icon is generated rather than drawn by hand so it stays reproducible and
-// reviewable: the shape is the same blue waveform the dictation panel shows
-// while recording, so the thing in your Dock, in Finder, and in the System
-// Settings permission lists is recognisably the thing that appears above your
-// cursor.
-//
-// Usage: swift scripts/make-icon.swift
+// Usage, from Mac/: swift scripts/make-icon.swift
 //
 import AppKit
 
-let outputDir = "DogballWhisper/Assets.xcassets/AppIcon.appiconset"
+let source = "../App/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+let outputDir = "SimplePolish/Assets.xcassets/AppIcon.appiconset"
 
-/// Bar heights as a fraction of the glyph height, mirrored around the centre.
-/// Deliberately few and chunky: at 16pt a detailed waveform turns to mush, and
-/// this silhouette still reads as "sound" at that size.
-let barScale: [CGFloat] = [0.34, 0.62, 1.0, 0.72, 0.44]
-
-func drawIcon(size: CGFloat) -> NSImage {
-    let image = NSImage(size: NSSize(width: size, height: size))
-    image.lockFocus()
-    defer { image.unlockFocus() }
-
-    guard let ctx = NSGraphicsContext.current?.cgContext else { return image }
-    ctx.setShouldAntialias(true)
-    ctx.interpolationQuality = .high
-
-    // macOS icons sit inside their canvas rather than filling it; roughly a
-    // 10% inset with a continuous-corner radius matches the system look.
-    let inset = size * 0.098
-    let rect = CGRect(x: inset, y: inset, width: size - inset * 2, height: size - inset * 2)
-    let radius = rect.width * 0.2237
-
-    let squircle = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
-
-    // Blue gradient, lighter at the top, matching the panel's systemBlue bars.
-    let gradient = NSGradient(
-        starting: NSColor(srgbRed: 0.24, green: 0.55, blue: 1.00, alpha: 1),
-        ending: NSColor(srgbRed: 0.04, green: 0.31, blue: 0.86, alpha: 1))
-    gradient?.draw(in: squircle, angle: -90)
-
-    // A hairline inner edge keeps the shape defined against a dark wallpaper.
-    NSColor.white.withAlphaComponent(0.16).setStroke()
-    squircle.lineWidth = max(1, size * 0.004)
-    squircle.stroke()
-
-    // The waveform.
-    let barWidth = rect.width * 0.082
-    let gap = barWidth * 0.72
-    let totalWidth = barWidth * CGFloat(barScale.count) + gap * CGFloat(barScale.count - 1)
-    let maxBarHeight = rect.height * 0.46
-    var x = rect.midX - totalWidth / 2
-
-    NSColor.white.setFill()
-    for scale in barScale {
-        let height = maxBarHeight * scale
-        let bar = CGRect(x: x, y: rect.midY - height / 2, width: barWidth, height: height)
-        NSBezierPath(roundedRect: bar, xRadius: barWidth / 2, yRadius: barWidth / 2).fill()
-        x += barWidth + gap
-    }
-
-    return image
+guard let artwork = NSImage(contentsOfFile: source) else {
+    fatalError("Could not read \(source)")
 }
 
-func writePNG(_ image: NSImage, pixels: Int, to path: String) {
-    let rep = NSBitmapImageRep(
+func drawIcon(pixels: Int) -> Data {
+    let size = CGFloat(pixels)
+    guard let bitmap = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-    rep.size = NSSize(width: pixels, height: pixels)
-
+        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+    else { fatalError("Could not make a \(pixels)px bitmap") }
+    // Drawn in sRGB, the space the iPhone icon is in, so its colours don't shift.
+    guard let canvas = bitmap.retagging(with: .sRGB) else { fatalError("Could not tag a \(pixels)px bitmap as sRGB") }
     NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    image.draw(
-        in: NSRect(x: 0, y: 0, width: pixels, height: pixels),
-        from: .zero, operation: .sourceOver, fraction: 1)
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: canvas)
+    NSGraphicsContext.current?.imageInterpolation = .high
+    let inset = size * 100 / 1024
+    let tile = NSRect(x: inset, y: inset, width: size - 2 * inset, height: size - 2 * inset)
+    let radius = tile.width * 185.4 / 824
+    NSBezierPath(roundedRect: tile, xRadius: radius, yRadius: radius).addClip()
+    artwork.draw(in: tile)
     NSGraphicsContext.restoreGraphicsState()
-
-    try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+    guard let png = canvas.representation(using: .png, properties: [:]) else {
+        fatalError("Could not encode a \(pixels)px PNG")
+    }
+    return png
 }
 
-// (point size, scale) pairs macOS expects in an AppIcon set.
-let variants: [(Int, Int)] = [
-    (16, 1), (16, 2), (32, 1), (32, 2), (128, 1), (128, 2), (256, 1), (256, 2), (512, 1), (512, 2),
-]
-
-try! FileManager.default.createDirectory(
-    atPath: outputDir, withIntermediateDirectories: true)
-
-var entries: [String] = []
-for (point, scale) in variants {
-    let pixels = point * scale
-    let name = "icon_\(point)x\(point)\(scale == 2 ? "@2x" : "").png"
-    // Redraw at the target size rather than downscaling one big render: the
-    // small sizes need the strokes and radii recomputed to stay crisp.
-    writePNG(drawIcon(size: CGFloat(pixels)), pixels: pixels, to: "\(outputDir)/\(name)")
-    entries.append("""
-        {
-          "filename" : "\(name)",
-          "idiom" : "mac",
-          "scale" : "\(scale)x",
-          "size" : "\(point)x\(point)"
-        }
-    """)
+for points in [16, 32, 128, 256, 512] {
+    for scale in [1, 2] {
+        let name = scale == 1 ? "icon_\(points)x\(points).png" : "icon_\(points)x\(points)@2x.png"
+        let url = URL(fileURLWithPath: outputDir).appendingPathComponent(name)
+        try drawIcon(pixels: points * scale).write(to: url)
+        print("wrote \(name)")
+    }
 }
-
-let contents = """
-{
-  "images" : [
-\(entries.joined(separator: ",\n"))
-  ],
-  "info" : {
-    "author" : "xcode",
-    "version" : 1
-  }
-}
-
-"""
-try! contents.write(toFile: "\(outputDir)/Contents.json", atomically: true, encoding: .utf8)
-print("wrote \(variants.count) images to \(outputDir)")

@@ -1,5 +1,5 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 final class ModelCatalogTests: XCTestCase {
 
@@ -29,7 +29,7 @@ final class ModelCatalogTests: XCTestCase {
     func testWhisperModelsLiveUnderApplicationSupport() throws {
         let whisper = try XCTUnwrap(ModelCatalog.all.first { $0.engineKind == .whisper })
         let path = ModelCatalog.installedLocation(for: whisper).path
-        XCTAssertTrue(path.contains("Application Support/DogballWhisper/Models"), path)
+        XCTAssertTrue(path.contains("Application Support/SimplePolish/Models"), path)
         XCTAssertTrue(path.hasSuffix("argmaxinc/whisperkit-coreml/\(whisperVariant(whisper))"), path)
     }
 

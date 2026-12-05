@@ -2,7 +2,7 @@ import AppKit
 import Observation
 
 @main
-enum DogballWhisperMain {
+enum SimplePolishMain {
     static func main() {
         let app = NSApplication.shared
         let delegate = AppDelegate()

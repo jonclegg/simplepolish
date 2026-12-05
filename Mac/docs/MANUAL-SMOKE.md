@@ -26,10 +26,10 @@ rebuilding it for each one.
       and leaving `FluidAudio` behind keeps the whole Parakeet download, so
       skipping either leaves you testing a returning launch, not a first run:
 
-          rm -rf ~/Library/Application\ Support/DogballWhisper
+          rm -rf ~/Library/Application\ Support/SimplePolish
           rm -rf ~/Library/Application\ Support/FluidAudio
-          defaults delete com.jonclegg.DogballWhisper
-          tccutil reset All com.jonclegg.DogballWhisper
+          defaults delete com.jonclegg.SimplePolishMac
+          tccutil reset All com.jonclegg.SimplePolishMac
 - [ ] Grant Microphone from the setup window: the row turns green immediately
 - [ ] Grant Input Monitoring from the setup window: macOS offers to quit and
       reopen the app; the hotkey does not work until you accept that
@@ -51,7 +51,7 @@ rebuilding it for each one.
       first try, proving the change reached the live `HotkeyMonitor` from
       onboarding the same way a change in Settings does
 - [ ] **(never verified)** Installed but not active: with the model files
-      already downloaded, run `defaults delete com.jonclegg.DogballWhisper`
+      already downloaded, run `defaults delete com.jonclegg.SimplePolishMac`
       and relaunch. The model row offers a "Use" button rather than a bare
       checkmark, and clicking it enables "Start dictating". A checkmark with
       no control there would be a dead end, since finishing needs an *active*
@@ -222,8 +222,8 @@ the same apps.
 
 ## 6. Cleanup (Qwen3.5-2B, on this Mac)
 
-- [ ] Fresh setup (after `defaults delete com.jonclegg.DogballWhisper` and
-      deleting `~/Library/Application Support/DogballWhisper/Models/cleanup/`):
+- [ ] Fresh setup (after `defaults delete com.jonclegg.SimplePolishMac` and
+      deleting `~/Library/Application Support/SimplePolish/Models/cleanup/`):
       the setup window's "Cleanup (optional)" row offers Download, shows
       progress, then "Installed". "Start dictating" does not wait for it
 - [ ] Before Qwen3.5-2B is downloaded, a dictation inserts the raw transcript
@@ -242,7 +242,7 @@ the same apps.
 - [ ] Cleanup toggled off: raw transcript inserts immediately
 - [ ] Settings > Cleanup > Test is disabled until Qwen3.5-2B is downloaded,
       then returns a cleaned sample sentence
-- [ ] `nettop -p "$(pgrep -x 'Dogball Whisper')"` while dictating with
+- [ ] `nettop -p "$(pgrep -x 'SimplePolish')"` while dictating with
       Qwen3.5-2B downloaded: no network connection is opened
 
 ### Verbose diagnostics
@@ -254,13 +254,13 @@ their caret was.
 
 - [ ] With the flag off (the default), dictate a few times, then
       `log show --last 5m --predicate 'subsystem ==
-      "com.jonclegg.DogballWhisper"'`: no caret rects, no character counts,
+      "com.jonclegg.SimplePolishMac"'`: no caret rects, no character counts,
       no "paste: posting command-V", and no "dictation refused" lines
 - [ ] Turn it on, quit and relaunch the app (the flag is read once at
       launch), dictate again, and confirm the same query now shows the caret
       tier, the raw/final character counts, and the cleanup timing:
 
-          defaults write com.jonclegg.DogballWhisper verboseDiagnostics -bool YES
+          defaults write com.jonclegg.SimplePolishMac verboseDiagnostics -bool YES
 
 - [ ] Turn it back off with `-bool NO` and relaunch
 
@@ -288,7 +288,7 @@ their caret was.
       than starting over, it succeeds, and the error message disappears
       instead of sitting next to the finished model
 - [ ] Delete a model: it returns to Not installed and its files are gone
-      from `~/Library/Application Support/DogballWhisper/Models` (Whisper
+      from `~/Library/Application Support/SimplePolish/Models` (Whisper
       variants; Parakeet's own mirror-managed folder lives alongside it,
       see `ModelCatalog.installedLocation`)
 - [ ] Quit mid-download, relaunch, download again: it resumes rather than
@@ -319,7 +319,7 @@ their caret was.
       property; if it ever fails, check that neither changed
 - [ ] No Dock icon and no window at launch once onboarding is done
 - [ ] The menu bar menu shows a greyed-out "Version X (N)" just above
-      "Quit Dogball Whisper", where X is the latest release tag. Commit
+      "Quit SimplePolish", where X is the latest release tag. Commit
       anything, rebuild with `./scripts/build-mac.sh --launch`, and N is
       higher than before
 
@@ -354,7 +354,7 @@ gated because it needs an actual mic permission grant for the *test host*
 process, not the app, and there is no way to grant that non-interactively.
 Run it yourself at a machine with a mic and permissions available:
 
-    RUN_AUDIO_IT=1 ./scripts/test.sh DogballWhisperTests/AudioRecorderTests
+    RUN_AUDIO_IT=1 ./scripts/test.sh SimplePolishTests/AudioRecorderTests
 
 `scripts/test.sh` forwards `RUN_AUDIO_IT` (and `RUN_ENGINE_IT`,
 `RUN_MIRROR_IT`) into the test host as `TEST_RUNNER_RUN_AUDIO_IT` etc.
