@@ -1,5 +1,15 @@
 # Release log
 
+## 2026-12-05 — The Mac app joins the repo
+
+- **For users:** nothing changes in either app yet. The Mac app (Dogball
+  Whisper) now lives in this repo under `Mac/`, with its history, beside the
+  iPhone app, and both ask S1-mini in exactly the same words from one shared
+  file, so they behave the same on the same text.
+- **Operator:** `./scripts/install-both.sh` installs the Mac app and the iPhone
+  app together. Push the `mac-v0.1.3` tag (or a later one) once this merges, so
+  the Mac build can name its version. No new running cost.
+
 ## 2026-12-04 — Polish keeps your paragraph breaks
 
 - **For users:** Polish in the keyboard leaves your paragraphs where you put
