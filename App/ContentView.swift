@@ -15,7 +15,7 @@ struct ContentView: View {
                     }
                     recordCard
                     tryCard
-                    Text("Cleanup by \(S1Mini.displayName)")
+                    Text("Cleanup by \(CleanupModel.displayName)")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -46,7 +46,7 @@ struct ContentView: View {
             Text("Setup")
                 .font(.headline)
             ModelRow(title: "Speech model", detail: "Parakeet V3 · 483 MB", state: model.speech)
-            ModelRow(title: "Cleanup model", detail: "\(S1Mini.displayName) · 484 MB", state: model.cleanup)
+            ModelRow(title: "Cleanup model", detail: "\(CleanupModel.displayName) · \(CleanupModel.sizeLabel)", state: model.cleanup)
             if !model.isReady {
                 Text("Keep SimplePolish open until both are ready. This happens once.")
                     .font(.footnote)

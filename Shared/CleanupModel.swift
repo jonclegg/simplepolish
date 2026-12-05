@@ -2,36 +2,41 @@ import CryptoKit
 import Foundation
 import NaturalLanguage
 
-/// S1-mini by Superwhisper: a 0.6B model fine-tuned for one job, turning raw
-/// dictated text into clean written text. The same model the Mac app cleans with.
-/// The app downloads it into the App Group; the keyboard memory-maps it from there.
-enum S1Mini {
-    /// Its license requires this exact name, capitalization included, wherever the model is identified.
-    static let displayName = "S1-mini by Superwhisper"
+/// Qwen3.5-2B (Q4_K_M): the on-device cleanup model shared by the iPhone app,
+/// its keyboard, and the Mac app. The iPhone app downloads it into the App Group;
+/// the keyboard memory-maps it from there.
+enum CleanupModel {
+    static let displayName = CleanupPrompt.displayName
+    static let fileName = CleanupPrompt.fileName
+    static let sizeLabel = CleanupPrompt.sizeLabel
+    static let byteCount = CleanupPrompt.byteCount
+    static let sha256 = CleanupPrompt.sha256
+    static let remoteURL = CleanupPrompt.remoteURL
 
-    static let fileName = "s1-mini-q4_k_m.gguf"
-    static let byteCount = 484_219_808
-    static let sha256 = "3b41ebe2502cbd03e811d5d16b022f5ab551eda58d62597d152f89535003c634"
-    /// Pinned to one commit so the file can never change under the checksum.
-    static let remoteURL = URL(string:
-        "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve/34add00a48a2e5d24e5a4ee5405a99620a3a240c/s1-mini-q4_k_m.gguf")!
+    static var directoryURL: URL {
+        AppGroup.container.appendingPathComponent("cleanup-model", isDirectory: true)
+    }
 
     static var fileURL: URL {
-        AppGroup.container
-            .appendingPathComponent("cleanup-model", isDirectory: true)
-            .appendingPathComponent(fileName)
+        directoryURL.appendingPathComponent(fileName)
     }
 
     static var isInstalled: Bool {
         (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int) == byteCount
     }
 
-    /// The words are shared with the other app; see `S1MiniPrompt`.
+    static func removeSupersededFiles() {
+        for oldFileName in CleanupPrompt.supersededFileNames {
+            try? FileManager.default.removeItem(at: directoryURL.appendingPathComponent(oldFileName))
+        }
+    }
+
+    /// The words are shared with the Mac app; see `CleanupPrompt`.
     static func prompt(for text: String) -> [LlamaRunner.Segment] {
         [
-            .init(text: S1MiniPrompt.before, special: true),
+            .init(text: CleanupPrompt.before, special: true),
             .init(text: text, special: false),
-            .init(text: S1MiniPrompt.after, special: true),
+            .init(text: CleanupPrompt.after, special: true),
         ]
     }
 
@@ -63,6 +68,7 @@ enum S1Mini {
         guard isInstalled else { throw Failure.notInstalled }
         let core = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let coreRange = text.range(of: core), !core.isEmpty else { throw Failure.empty }
+        guard !CleanupPrompt.isPureFiller(core) else { throw Failure.empty }
         let leading = String(text[..<coreRange.lowerBound])
         let trailing = String(text[coreRange.upperBound...])
         // A cleanup that was given up on may still be loading the model; this one
@@ -80,38 +86,8 @@ enum S1Mini {
                 try Task.checkCancellation()
                 let runner = try LlamaRunner(modelPath: fileURL.path)
                 EventLog.write(String(format: "loaded %.2fs", Date().timeIntervalSince(started)))
-                let cleaned: String
-                switch layout {
-                case .makeParagraphs:
-                    cleaned = Paragraphs.split(try cleanPieces(of: core, runner: runner).joined(separator: "\n\n"),
-                                                maximumSentences: Paragraphs.dictationMaximumSentences)
-                case .keepTheWriters:
-                    // Each line is cleaned alone and its answer kept on one line, so the
-                    // model can't merge the writer's paragraphs or break them mid-thought.
-                    // Only a long paragraph or a change of topic gets a new break.
-                    var cleanedBlocks: [(text: String, isBreak: Bool)] = []
-                    for block in blocks(of: core) {
-                        guard !block.isBreak else {
-                            cleanedBlocks.append(block)
-                            continue
-                        }
-                        // The line's own indent and trailing spaces stay, as for the whole text.
-                        let line = block.text.trimmingCharacters(in: .whitespaces)
-                        let answer = line.isEmpty ? "" : Paragraphs.split(
-                            try cleanPieces(of: line, runner: runner)
-                                .map { $0.split(whereSeparator: \.isNewline).joined(separator: " ") }
-                                .joined(separator: " "),
-                            maximumSentences: Paragraphs.typedMaximumSentences)
-                        if !answer.isEmpty, let lineRange = block.text.range(of: line) {
-                            cleanedBlocks.append((block.text[..<lineRange.lowerBound] + answer + block.text[lineRange.upperBound...], false))
-                        } else {
-                            cleanedBlocks.append(("", false))
-                        }
-                    }
-                    cleaned = joinDroppingEmptyLines(cleanedBlocks)
-                }
+                let cleaned = try cleanCore(core, layout: layout, runner: runner)
                 EventLog.write(String(format: "cleanup done out=%d total=%.2fs", cleaned.count, Date().timeIntervalSince(started)))
-                // S1-mini answers nothing when the input was only filler.
                 guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.empty }
                 return leading + cleaned + trailing
             } catch {
@@ -121,6 +97,39 @@ enum S1Mini {
         }
         running = work
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+
+    private nonisolated static func cleanCore(_ core: String, layout: Layout, runner: LlamaRunner) throws -> String {
+        switch layout {
+        case .makeParagraphs:
+            return Paragraphs.split(
+                try cleanPieces(of: core, runner: runner).joined(separator: "\n\n"),
+                maximumSentences: Paragraphs.dictationMaximumSentences)
+        case .keepTheWriters:
+            // Each line is cleaned alone and its answer kept on one line, so the
+            // model can't merge the writer's paragraphs or break them mid-thought.
+            // Only a long paragraph or a change of topic gets a new break.
+            var cleanedBlocks: [(text: String, isBreak: Bool)] = []
+            for block in blocks(of: core) {
+                guard !block.isBreak else {
+                    cleanedBlocks.append(block)
+                    continue
+                }
+                // The line's own indent and trailing spaces stay, as for the whole text.
+                let line = block.text.trimmingCharacters(in: .whitespaces)
+                let answer = line.isEmpty ? "" : Paragraphs.split(
+                    try cleanPieces(of: line, runner: runner)
+                        .map { $0.split(whereSeparator: \.isNewline).joined(separator: " ") }
+                        .joined(separator: " "),
+                    maximumSentences: Paragraphs.typedMaximumSentences)
+                if !answer.isEmpty, let lineRange = block.text.range(of: line) {
+                    cleanedBlocks.append((block.text[..<lineRange.lowerBound] + answer + block.text[lineRange.upperBound...], false))
+                } else {
+                    cleanedBlocks.append(("", false))
+                }
+            }
+            return joinDroppingEmptyLines(cleanedBlocks)
+        }
     }
 
     enum Layout {
@@ -145,9 +154,9 @@ enum S1Mini {
         return blocks
     }
 
-    /// Joins cleaned blocks. A line the model emptied (only filler) goes, and the
-    /// breaks on either side of it become one, the longer of the two, so it leaves
-    /// no blank line behind; breaks left at either end go too.
+    /// Joins cleaned blocks. A line that was only filler goes, and the breaks on
+    /// either side of it become one, the longer of the two, so it leaves no
+    /// blank line behind; breaks left at either end go too.
     nonisolated static func joinDroppingEmptyLines(_ blocks: [(text: String, isBreak: Bool)]) -> String {
         var kept: [(text: String, isBreak: Bool)] = []
         for block in blocks where block.isBreak || !block.text.isEmpty {
@@ -169,16 +178,18 @@ enum S1Mini {
         var cleanedPieces: [String] = []
         for piece in try pieces(of: text, runner: runner) {
             try Task.checkCancellation()
+            if CleanupPrompt.isPureFiller(piece.text) { continue }
             // A cleanup is about as long as what it cleans; a quarter more covers added punctuation.
-            let cleanedPiece = try runner.complete(prompt(for: piece.text), answerTokens: piece.tokens + piece.tokens / 4 + 64)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let raw = try runner.complete(prompt(for: piece.text), answerTokens: piece.tokens + piece.tokens / 4 + 64)
+            let cleanedPiece = CleanupPrompt.cleanOutput(raw, input: piece.text)
             if !cleanedPiece.isEmpty { cleanedPieces.append(cleanedPiece) }
         }
         return cleanedPieces
     }
 
-    /// The most tokens of text the model cleans in one go. With its answer and the
-    /// prompt that's a context of about 1,300 tokens, well inside the model's 2,048.
+    /// The most tokens of text the model cleans in one go. With the shared 6-example
+    /// prompt (~480 tokens) and a matching answer (~689 tokens), that's a context
+    /// around 1,685 tokens, well inside `LlamaRunner.maximumContextTokens` (2,048).
     static let maximumPieceTokens = 500
 
     /// Splits text into pieces of whole sentences, each at most `maximumPieceTokens`.

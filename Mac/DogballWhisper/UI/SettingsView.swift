@@ -4,7 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     let preferences: Preferences
     let models: ModelManager
-    let s1Mini: S1MiniModel
+    let cleanupModel: CleanupModelStore
     let onHotkeyChange: (HotkeyBinding) -> Void
     let onLaunchAtLoginChange: () -> Void
 
@@ -16,7 +16,7 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
             ModelsSettingsTab(models: models)
                 .tabItem { Label("Models", systemImage: "square.and.arrow.down") }
-            CleanupSettingsTab(preferences: preferences, s1Mini: s1Mini)
+            CleanupSettingsTab(preferences: preferences, cleanupModel: cleanupModel)
                 .tabItem { Label("Cleanup", systemImage: "wand.and.sparkles") }
         }
         .frame(width: 520, height: 420)
@@ -37,7 +37,7 @@ private struct GeneralSettingsTab: View {
                 HotkeyPickerView(preferences: preferences, onHotkeyChange: onHotkeyChange)
             }
             Section("Fix selected text") {
-                Text("Select text in any app and press ⌘⇧1, the Fixit shortcut. \(S1Mini.displayName) cleans it up on this Mac and shows the edit for you to Replace, Copy or Dismiss. With nothing selected, it fixes the clipboard. Download the model in Cleanup.")
+                Text("Select text in any app and press ⌘⇧1, the Fixit shortcut. \(CleanupModel.displayName) cleans it up on this Mac and shows the edit for you to Replace, Copy or Dismiss. With nothing selected, it fixes the clipboard. Download the model in Cleanup.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -124,7 +124,7 @@ private struct ModelsSettingsTab: View {
 
 private struct CleanupSettingsTab: View {
     let preferences: Preferences
-    let s1Mini: S1MiniModel
+    let cleanupModel: CleanupModelStore
 
     @State private var enabled = true
     @State private var testResult: String?
@@ -134,15 +134,15 @@ private struct CleanupSettingsTab: View {
         Form {
             Section {
                 Toggle("Clean up transcripts", isOn: $enabled)
-                Text("Cleanup runs entirely on this Mac with \(S1Mini.displayName). Nothing you say is sent anywhere. Until the model is downloaded, dictation inserts the raw transcript.")
+                Text("Cleanup runs entirely on this Mac with \(CleanupModel.displayName). Nothing you say is sent anywhere. Until the model is downloaded, dictation inserts the raw transcript.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            s1MiniSection
+            cleanupModelSection
             Section {
                 HStack {
                     Button("Test") { runTest() }
-                        .disabled(isTesting || s1Mini.state != .installed)
+                        .disabled(isTesting || cleanupModel.state != .installed)
                     if let testResult {
                         Text(testResult).font(.caption).textSelection(.enabled)
                     }
@@ -161,14 +161,14 @@ private struct CleanupSettingsTab: View {
         }
     }
 
-    @ViewBuilder private var s1MiniSection: some View {
-        Section(S1Mini.displayName) {
+    @ViewBuilder private var cleanupModelSection: some View {
+        Section(CleanupModel.displayName) {
             HStack {
-                switch s1Mini.state {
+                switch cleanupModel.state {
                 case .notInstalled:
                     Text("Not downloaded")
                     Spacer()
-                    Button("Download (484 MB)") { Task { await s1Mini.install() } }
+                    Button("Download (\(CleanupModel.sizeLabel))") { Task { await cleanupModel.install() } }
                 case let .downloading(fraction):
                     Text("Downloading…")
                     Spacer()
@@ -176,13 +176,13 @@ private struct CleanupSettingsTab: View {
                 case .installed:
                     Text("Ready")
                     Spacer()
-                    Button("Delete") { Task { await s1Mini.delete() } }
+                    Button("Delete") { Task { await cleanupModel.delete() } }
                 }
             }
-            if let error = s1Mini.lastError {
+            if let error = cleanupModel.lastError {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
-            Text("A small model built only for cleaning up dictation: it removes filler words and false starts, keeps your self-corrections, and fixes punctuation and capitalization. Anything slower than \(Int(DictationCoordinator.Config().cleanupTimeout)) seconds is abandoned and the raw transcript is used. It is also what ⌘⇧1 uses to fix selected text.")
+            Text("On-device cleanup model: it fixes spelling and typos (including phonetic misspellings), removes filler words and false starts, keeps self-corrections, proper nouns and slang, and fixes punctuation and capitalization. Anything slower than \(Int(DictationCoordinator.Config().cleanupTimeout)) seconds is abandoned and the raw transcript is used. It is also what ⌘⇧1 uses to fix selected text.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -194,9 +194,9 @@ private struct CleanupSettingsTab: View {
         let sample = "so um I was thinking that we could uh maybe ship it on friday"
         Task {
             do {
-                testResult = try await s1Mini.cleaner.clean(sample)
+                testResult = try await cleanupModel.cleaner.clean(sample)
             } catch {
-                // `S1MiniError` and `LlamaError` describe themselves without
+                // `CleanupError` and `LlamaError` describe themselves without
                 // the text they were given, so this is safe to put on screen.
                 testResult = error.localizedDescription
             }

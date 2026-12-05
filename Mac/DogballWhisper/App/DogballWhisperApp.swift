@@ -16,7 +16,7 @@ enum DogballWhisperMain {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences = Preferences()
     private lazy var models = ModelManager(preferences: preferences)
-    private let s1Mini = S1MiniModel()
+    private let cleanupModel = CleanupModelStore()
 
     private var menuBar: MenuBarController?
     private var panel: DictationPanelController?
@@ -43,11 +43,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             recorder: recorder,
             engineProvider: { [weak self] in self?.models.activeEngine },
             inserter: inserter,
-            // No cleaner until S1-mini is downloaded, so dictation inserts
-            // the raw transcript rather than failing cleanup every time.
+            // No cleaner until the cleanup model is downloaded, so dictation
+            // inserts the raw transcript rather than failing cleanup every time.
             cleanerProvider: { [weak self] in
-                guard let self, self.s1Mini.state == .installed else { return nil }
-                return self.s1Mini.cleaner
+                guard let self, self.cleanupModel.state == .installed else { return nil }
+                return self.cleanupModel.cleaner
             },
             presenter: panel,
             preferences: preferences
@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.onEscape = { MainActor.assumeIsolated { coordinator.abort() } }
         let fixController = FixController(
             selection: PasteboardSelection(inserter: inserter),
-            fixer: s1Mini.cleaner,
+            fixer: cleanupModel.cleaner,
             presenter: FixOverlayPanel())
         self.fixController = fixController
         monitor.onFixShortcut = { MainActor.assumeIsolated { fixController.trigger() } }
@@ -105,8 +105,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             // Warmed even with dictation cleanup switched off, because ⌘⇧1
             // uses it too.
-            if S1Mini.isInstalled {
-                Task { await s1Mini.cleaner.prewarm() }
+            if CleanupModel.isInstalled {
+                Task { await cleanupModel.cleaner.prewarm() }
             }
         } else {
             showOnboarding()
@@ -114,11 +114,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// llama.cpp's Metal backend aborts in its exit-time teardown if a model
-    /// is still loaded, so Quit would end in a crash report. S1-mini stays
-    /// loaded for ⌘⇧1, so it is freed first.
+    /// is still loaded, so Quit would end in a crash report. The cleanup model
+    /// stays loaded for ⌘⇧1, so it is freed first.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Task {
-            await s1Mini.cleaner.unload()
+            await cleanupModel.cleaner.unload()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -129,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onboarding = OnboardingWindowController(
                 preferences: preferences,
                 models: models,
-                s1Mini: s1Mini,
+                cleanupModel: cleanupModel,
                 onHotkeyChange: { [weak self] binding in self?.monitor?.binding = binding },
                 onFinished: { [weak self] in
                     guard let self else { return }
@@ -216,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settings = SettingsWindowController(
                 preferences: preferences,
                 models: models,
-                s1Mini: s1Mini,
+                cleanupModel: cleanupModel,
                 onHotkeyChange: { [weak self] binding in self?.monitor?.binding = binding },
                 onLaunchAtLoginChange: { [weak self] in self?.menuBar?.refreshLaunchAtLoginState() }
             )

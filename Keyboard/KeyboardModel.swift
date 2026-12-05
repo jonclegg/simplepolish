@@ -131,10 +131,10 @@ final class KeyboardModel {
             timeLimit: Self.timeLimit(forCharacters: transcript.count)) { [self] in
             let cleaned: String
             do {
-                cleaned = try await S1Mini.clean(transcript, layout: .makeParagraphs)
+                cleaned = try await CleanupModel.clean(transcript, layout: .makeParagraphs)
                 try checkStillShowing()
                 guard proxy.documentIdentifier == document else { throw DocumentReaderError.textChanged }
-            } catch S1Mini.Failure.empty {
+            } catch CleanupModel.Failure.empty {
                 throw RecordError.onlyFiller
             } catch {
                 // Nothing was typed, so keep what was said for Type what you said.
@@ -173,7 +173,7 @@ final class KeyboardModel {
             }
             deadline = .now + Self.timeLimit(forCharacters: text.count)
             notice = .working("Polishing…")
-            let polished = try await S1Mini.clean(text, layout: .keepTheWriters)
+            let polished = try await CleanupModel.clean(text, layout: .keepTheWriters)
             // Replacing deletes backward from the cursor, so it must still be the field that was read.
             try checkStillShowing()
             guard proxy.documentIdentifier == document else { throw DocumentReaderError.textChanged }

@@ -8,20 +8,20 @@ final class SettingsWindowController {
     private var window: NSWindow?
     private let preferences: Preferences
     private let models: ModelManager
-    private let s1Mini: S1MiniModel
+    private let cleanupModel: CleanupModelStore
     private let onHotkeyChange: (HotkeyBinding) -> Void
     private let onLaunchAtLoginChange: () -> Void
 
     init(
         preferences: Preferences,
         models: ModelManager,
-        s1Mini: S1MiniModel,
+        cleanupModel: CleanupModelStore,
         onHotkeyChange: @escaping (HotkeyBinding) -> Void,
         onLaunchAtLoginChange: @escaping () -> Void
     ) {
         self.preferences = preferences
         self.models = models
-        self.s1Mini = s1Mini
+        self.cleanupModel = cleanupModel
         self.onHotkeyChange = onHotkeyChange
         self.onLaunchAtLoginChange = onLaunchAtLoginChange
     }
@@ -29,7 +29,7 @@ final class SettingsWindowController {
     func show() {
         if window == nil {
             let view = SettingsView(
-                preferences: preferences, models: models, s1Mini: s1Mini,
+                preferences: preferences, models: models, cleanupModel: cleanupModel,
                 onHotkeyChange: onHotkeyChange,
                 onLaunchAtLoginChange: onLaunchAtLoginChange)
             let window = NSWindow(

@@ -47,7 +47,7 @@ typealias SecureInputProvider = () -> SecureEventInput
 final class DictationCoordinator {
     struct Config {
         var minimumDuration: TimeInterval = 0.3
-        var cleanupTimeout: TimeInterval = 3
+        var cleanupTimeout: TimeInterval = 12
         var noticeDismissDelay: TimeInterval = 1.5
     }
 

@@ -5,10 +5,11 @@ import llama
 ///
 /// Set up to fit inside a keyboard, which iOS kills past about 177 MB: the weights
 /// are memory-mapped and never copied, so their clean pages don't count against
-/// the limit; the context is sized to each prompt, so a short note doesn't reserve
-/// a cache for 2,048 tokens (about 120 MB for S1-mini); and llama.cpp is told only
-/// one position per batch needs scores, so it doesn't reserve a buffer of scores
-/// for every position in the batch.
+/// the limit; the context is sized to each prompt, and Qwen3.5-2B's hybrid
+/// recurrent+attention architecture keeps dirty llama.cpp buffers around 96 MiB
+/// even at the maximum piece size; and llama.cpp is told only one position per
+/// batch needs scores, so it doesn't reserve a buffer of scores for every
+/// position in the batch.
 final class LlamaRunner {
     /// Room for a long note (about 1,000 tokens) plus its prompt and a cleaned answer of similar length.
     static let maximumContextTokens = 2048

@@ -1,5 +1,25 @@
 # Release log
 
+## 2026-12-05 — Switch cleanup model to Qwen3.5-2B (spelling & empty-output fix)
+
+- **For users:** Polish and dictation cleanup on both the iPhone keyboard and
+  the Mac app now run **Qwen3.5-2B** (4-bit GGUF, 1.28 GB) instead of S1-mini.
+  - Fixes both common typos (`definately`, `accomodate`, `wierd`) and far
+    phonetic misspellings (`phintropic` -> `philanthropic`, `burcracy` ->
+    `bureaucracy`) while preserving proper nouns, tech terms, slang, and
+    already-correct wording (70/71 on the 71-case benchmark vs 41/71 for
+    S1-mini).
+  - Real short text (`wait`, `please`, `lol`, `brb`, etc.) never returns empty
+    anymore; only pure filler sounds (`um`, `uh um like`) return empty.
+  - Uses ~35 MiB less peak dirty RAM in the iPhone keyboard extension on long
+    pieces (~96 MiB vs ~132 MiB) thanks to Qwen3.5's hybrid architecture, though
+    cleanup runs ~3× slower (~2.3 s short / ~9–10 s for a 150-word note on
+    iPhone Air; Mac dictation cleanup timeout raised from 3 s to 12 s).
+- **Operator:** Existing installs download `Qwen3.5-2B-Q4_K_M.gguf` (1.28 GB,
+  pinned on HuggingFace, free, Apache 2.0) once and automatically delete the
+  superseded `s1-mini-q4_k_m.gguf` file after checksum verification. No new
+  running cost.
+
 ## 2026-12-05 — The Mac app joins the repo
 
 - **For users:** nothing changes in either app yet. The Mac app (Dogball
