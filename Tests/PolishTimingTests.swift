@@ -19,7 +19,7 @@ final class PolishTimingTests: XCTestCase {
     func testPolishIsFast() async throws {
         try XCTSkipUnless(S1Mini.isInstalled, "S1-mini isn't downloaded on this device")
         let started = Date()
-        let cleaned = try await S1Mini.clean(Self.note)
+        let cleaned = try await S1Mini.clean(Self.note, layout: .keepTheWriters)
         let seconds = Date().timeIntervalSince(started)
         let log = (try? String(contentsOf: EventLog.url, encoding: .utf8)) ?? ""
         print("TIMING \(String(format: "%.2f", seconds))s\n\(log.split(separator: "\n").suffix(7).joined(separator: "\n"))\nCLEANED: \(cleaned)")
@@ -98,7 +98,7 @@ final class PolishTimingTests: XCTestCase {
         try XCTSkipUnless(S1Mini.isInstalled, "S1-mini isn't downloaded on this device")
         let long = Self.longTopics.map(\.text).joined(separator: " ")
         let started = Date()
-        let cleaned = try await S1Mini.clean(long)
+        let cleaned = try await S1Mini.clean(long, layout: .makeParagraphs)
         let seconds = Date().timeIntervalSince(started)
         print(String(format: "LONG TIMING %.2fs for %d words in, %d words out", seconds,
                      long.split(whereSeparator: \.isWhitespace).count, cleaned.split(whereSeparator: \.isWhitespace).count))

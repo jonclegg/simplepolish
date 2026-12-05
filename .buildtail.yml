@@ -1,0 +1,17 @@
+ios_dir: .
+scheme: SimplePolish
+project: SimplePolish.xcodeproj
+configuration: Release
+codegen: true
+build_mode: archive
+archive_path: build/ios/SimplePolish.xcarchive
+device: Jiphone
+team_id: 22CTWHGWQQ
+bundle_id: com.jonclegg.SimplePolish
+ota:
+  app_display_name: SimplePolish
+  s3_prefix: simplepolish/dev
+  base_url: https://yallware.com/simplepolish/dev
+  cloudfront_distribution_id: E5DW9A600TBJR
+  configuration: Release
+  derived_data: build/ios/DerivedData-ota
