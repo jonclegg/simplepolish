@@ -26,23 +26,12 @@ enum S1Mini {
         (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int) == byteCount
     }
 
-    /// The model card is explicit that this exact system prompt and a control
-    /// line are the input format it was trained on; other wording can make it
-    /// hallucinate. Semi-formal is its recommended default.
-    static let systemPrompt = """
-        You are a text normalizer for speech-to-text transcripts. The input begins \
-        with a control line specifying the styling, structure, and context settings; \
-        clean the transcript to match those settings and output only the cleaned text.
-        """
-    static let controlLine = "[Styling: semi-formal] [Structure: prose] [Context: general]"
-
-    /// Qwen3's chat format with thinking switched off (the empty think block),
-    /// which the model requires: with thinking on it returns nothing at all.
+    /// The words are shared with the other app; see `S1MiniPrompt`.
     static func prompt(for text: String) -> [LlamaRunner.Segment] {
         [
-            .init(text: "<|im_start|>system\n\(systemPrompt)<|im_end|>\n<|im_start|>user\n\(controlLine)\n", special: true),
+            .init(text: S1MiniPrompt.before, special: true),
             .init(text: text, special: false),
-            .init(text: "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n", special: true),
+            .init(text: S1MiniPrompt.after, special: true),
         ]
     }
 
