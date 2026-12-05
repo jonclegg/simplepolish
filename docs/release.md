@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-05 — Switch cleanup model to Qwen3.5-2B (spelling & empty-output fix)
+## 2026-12-05 — Switch cleanup model to Qwen3.5-2B ([#5](https://github.com/jonclegg/simplepolish/pull/5))
 
 - **For users:** Polish and dictation cleanup on both the iPhone keyboard and
   the Mac app now run **Qwen3.5-2B** (4-bit GGUF, 1.28 GB) instead of S1-mini.
@@ -15,10 +15,13 @@
     pieces (~96 MiB vs ~132 MiB) thanks to Qwen3.5's hybrid architecture, though
     cleanup runs ~3× slower (~2.3 s short / ~9–10 s for a 150-word note on
     iPhone Air; Mac dictation cleanup timeout raised from 3 s to 12 s).
-- **Operator:** Existing installs download `Qwen3.5-2B-Q4_K_M.gguf` (1.28 GB,
-  pinned on HuggingFace, free, Apache 2.0) once and automatically delete the
-  superseded `s1-mini-q4_k_m.gguf` file after checksum verification. No new
-  running cost.
+- **Operator:** On iPhone, existing installs automatically download
+  `Qwen3.5-2B-Q4_K_M.gguf` (1.28 GB, pinned on HuggingFace, free, Apache 2.0)
+  on next launch and remove the superseded `s1-mini-q4_k_m.gguf` once checksum
+  verification passes. On Mac, existing installs open Settings > Cleanup and
+  click Download once (until downloaded, dictation inserts the raw transcript);
+  after verification, the old `s1-mini-q4_k_m.gguf` is deleted automatically.
+  No new running cost.
 
 ## 2026-12-05 — The Mac app joins the repo
 

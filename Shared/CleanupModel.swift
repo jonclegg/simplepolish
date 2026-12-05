@@ -32,12 +32,16 @@ enum CleanupModel {
     }
 
     /// The words are shared with the Mac app; see `CleanupPrompt`.
-    static func prompt(for text: String) -> [LlamaRunner.Segment] {
-        [
-            .init(text: CleanupPrompt.before, special: true),
-            .init(text: text, special: false),
-            .init(text: CleanupPrompt.after, special: true),
-        ]
+    static func prompt(for text: String) -> (segments: [LlamaRunner.Segment], tag: String) {
+        let parts = CleanupPrompt.promptParts(for: text)
+        return (
+            [
+                .init(text: parts.before, special: true),
+                .init(text: text, special: false),
+                .init(text: parts.after, special: true),
+            ],
+            parts.tag
+        )
     }
 
     enum Failure: LocalizedError {
@@ -180,8 +184,9 @@ enum CleanupModel {
             try Task.checkCancellation()
             if CleanupPrompt.isPureFiller(piece.text) { continue }
             // A cleanup is about as long as what it cleans; a quarter more covers added punctuation.
-            let raw = try runner.complete(prompt(for: piece.text), answerTokens: piece.tokens + piece.tokens / 4 + 64)
-            let cleanedPiece = CleanupPrompt.cleanOutput(raw, input: piece.text)
+            let builtPrompt = prompt(for: piece.text)
+            let raw = try runner.complete(builtPrompt.segments, answerTokens: piece.tokens + piece.tokens / 4 + 64)
+            let cleanedPiece = CleanupPrompt.cleanOutput(raw, input: piece.text, tag: builtPrompt.tag)
             if !cleanedPiece.isEmpty { cleanedPieces.append(cleanedPiece) }
         }
         return cleanedPieces

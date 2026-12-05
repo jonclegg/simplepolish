@@ -85,7 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fixController = FixController(
             selection: PasteboardSelection(inserter: inserter),
             fixer: cleanupModel.cleaner,
-            presenter: FixOverlayPanel())
+            presenter: FixOverlayPanel(),
+            isModelInstalled: { [weak self] in self?.cleanupModel.state == .installed })
         self.fixController = fixController
         monitor.onFixShortcut = { MainActor.assumeIsolated { fixController.trigger() } }
         self.monitor = monitor
@@ -106,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Warmed even with dictation cleanup switched off, because ⌘⇧1
             // uses it too.
             if CleanupModel.isInstalled {
+                CleanupModel.removeSupersededFiles()
                 Task { await cleanupModel.cleaner.prewarm() }
             }
         } else {

@@ -326,6 +326,11 @@ final class DictationCoordinator {
         // started since, must not paste anything.
         guard isCurrent(token) else { return }
 
+        guard !finalText.isEmpty else {
+            notice("No speech")
+            return
+        }
+
         // Lengths and counts only, never the text itself: this is here to
         // locate a duplicated-insertion bug, and a dictation app has no
         // business writing what you said into the system log. A cleaned length
@@ -389,6 +394,10 @@ final class DictationCoordinator {
             Diagnostics.verbose(
                 "cleanup ok in \(Int(elapsed * 1000))ms: \(text.count) -> \(cleaned.count) chars")
             return cleaned
+        } catch CleanupError.emptyResponse {
+            // Pure spoken filler ("um", "uh um like"): nothing worth pasting.
+            Diagnostics.verbose("cleanup returned empty (filler only); inserting nothing")
+            return ""
         } catch is TimedOutError {
             // The most likely cause of "cleanup stopped working": the model
             // runs but slower than the budget, so every dictation silently

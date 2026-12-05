@@ -11,7 +11,8 @@ import llama
 /// batch needs scores, so it doesn't reserve a buffer of scores for every
 /// position in the batch.
 final class LlamaRunner {
-    /// Room for a long note (about 1,000 tokens) plus its prompt and a cleaned answer of similar length.
+    /// Room for the shared 6-example prompt (~480 tokens), a max piece (500 tokens),
+    /// and a matching cleaned answer (~689 tokens) with headroom.
     static let maximumContextTokens = 2048
     /// Small batches keep llama.cpp's working buffers small; whisper-polish measured
     /// 64 against 256 at about 25 MB less at the peak.

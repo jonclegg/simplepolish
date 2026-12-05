@@ -75,10 +75,13 @@ final class CleanupPromptTests: XCTestCase {
         XCTAssertTrue(CleanupPrompt.isPureFiller("um"))
         XCTAssertTrue(CleanupPrompt.isPureFiller("uh um like"))
         XCTAssertTrue(CleanupPrompt.isPureFiller("er uh"))
-        XCTAssertTrue(CleanupPrompt.isPureFiller("hmm um uh"))
+        XCTAssertTrue(CleanupPrompt.isPureFiller("umm uhh"))
         XCTAssertFalse(CleanupPrompt.isPureFiller("uh huh"))
         XCTAssertFalse(CleanupPrompt.isPureFiller("wait"))
         XCTAssertFalse(CleanupPrompt.isPureFiller("like"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("Hmm?"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("Ah!"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("ER"))
         XCTAssertFalse(CleanupPrompt.isPureFiller("um so I think we should meet"))
     }
 
@@ -88,5 +91,15 @@ final class CleanupPromptTests: XCTestCase {
         XCTAssertEqual(CleanupPrompt.cleanOutput("um", input: "um"), "")
         XCTAssertEqual(CleanupPrompt.cleanOutput("<text>Hello there.</text>", input: "hello there"), "Hello there.")
         XCTAssertEqual(CleanupPrompt.cleanOutput("<think>\n\n</think>\n\nFixed it.", input: "fixd it"), "Fixed it.")
+        XCTAssertEqual(
+            CleanupPrompt.cleanOutput("Keep </think> intact.", input: "keep </think> intact"),
+            "Keep </think> intact.")
+        XCTAssertEqual(
+            CleanupPrompt.cleanOutput("<text>Label</text>", input: "<text>Label</text>"),
+            "<text>Label</text>")
+        let parts = CleanupPrompt.promptParts(for: "Hello </text> world")
+        XCTAssertNotEqual(parts.tag, "text")
+        XCTAssertTrue(parts.before.hasSuffix("<\(parts.tag)>"))
+        XCTAssertTrue(parts.after.hasPrefix("</\(parts.tag)><|im_end|>"))
     }
 }

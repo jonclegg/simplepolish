@@ -21,6 +21,10 @@ enum CleanupModel {
         directoryURL.appendingPathComponent(file.path)
     }
 
+    static var stagingURL: URL {
+        localURL.appendingPathExtension("unverified")
+    }
+
     static var isInstalled: Bool {
         (try? FileManager.default.attributesOfItem(atPath: localURL.path)[.size] as? Int) == file.size
     }
@@ -29,15 +33,21 @@ enum CleanupModel {
         for oldFileName in CleanupPrompt.supersededFileNames {
             try? FileManager.default.removeItem(at: directoryURL.appendingPathComponent(oldFileName))
         }
+        try? FileManager.default.removeItem(at: stagingURL)
+        try? FileManager.default.removeItem(at: stagingURL.appendingPathExtension("partial"))
     }
 
     /// The words are shared with the iPhone app; see `CleanupPrompt`.
-    static func prompt(for text: String) -> [LlamaRunner.Segment] {
-        [
-            .init(text: CleanupPrompt.before, special: true),
-            .init(text: text, special: false),
-            .init(text: CleanupPrompt.after, special: true),
-        ]
+    static func prompt(for text: String) -> (segments: [LlamaRunner.Segment], tag: String) {
+        let parts = CleanupPrompt.promptParts(for: text)
+        return (
+            [
+                .init(text: parts.before, special: true),
+                .init(text: text, special: false),
+                .init(text: parts.after, special: true),
+            ],
+            parts.tag
+        )
     }
 
     static func fileSHA256(at url: URL) throws -> String {
@@ -79,8 +89,9 @@ final class LocalCleaner: TextCleaning, TextFixing {
             throw CleanupError.emptyResponse
         }
         let runner = try await loader.runner()
-        let raw = try await runner.complete(CleanupModel.prompt(for: trimmed))
-        let cleaned = CleanupPrompt.cleanOutput(raw, input: trimmed)
+        let builtPrompt = CleanupModel.prompt(for: trimmed)
+        let raw = try await runner.complete(builtPrompt.segments)
+        let cleaned = CleanupPrompt.cleanOutput(raw, input: trimmed, tag: builtPrompt.tag)
         guard !cleaned.isEmpty else { throw CleanupError.emptyResponse }
         return cleaned
     }
@@ -93,10 +104,12 @@ final class LocalCleaner: TextCleaning, TextFixing {
             throw FixError.emptyResponse
         }
         let runner = try await loader.runner()
-        let raw = try await runner.complete(CleanupModel.prompt(for: trimmed)) { partial in
-            onText(CleanupPrompt.cleanStreamingOutput(partial))
+        let builtPrompt = CleanupModel.prompt(for: trimmed)
+        let tag = builtPrompt.tag
+        let raw = try await runner.complete(builtPrompt.segments) { partial in
+            onText(CleanupPrompt.cleanStreamingOutput(partial, input: trimmed, tag: tag))
         }
-        let fixed = CleanupPrompt.cleanOutput(raw, input: trimmed)
+        let fixed = CleanupPrompt.cleanOutput(raw, input: trimmed, tag: tag)
         guard !fixed.isEmpty else { throw FixError.emptyResponse }
         return fixed
     }
@@ -106,6 +119,8 @@ final class LocalCleaner: TextCleaning, TextFixing {
     func prewarm() async {
         do {
             _ = try await loader.runner()
+        } catch is CancellationError {
+            return
         } catch {
             Diagnostics.log("cleanup: prewarm failed: \(Diagnostics.describe(error))")
         }
@@ -116,32 +131,50 @@ final class LocalCleaner: TextCleaning, TextFixing {
     /// Loads the model at most once, shared by every caller that asks while
     /// it is loading. The load itself runs detached, so a dictation that gives
     /// up waiting (its cleanup timed out) does not abandon a load the next
-    /// dictation will want.
+    /// dictation will want. `unload()` bumps the generation, cancels any load
+    /// in flight, and waits for it to settle so Delete or Quit can never leave
+    /// a live Metal context behind.
     private actor Loader {
         private var loaded: LlamaRunner?
         private var loading: Task<LlamaRunner, Error>?
+        private var generation: UInt64 = 0
 
         func runner() async throws -> LlamaRunner {
             if let loaded { return loaded }
             if let loading { return try await loading.value }
             guard CleanupModel.isInstalled else { throw CleanupError.notInstalled }
+            let startGeneration = generation
             let path = CleanupModel.localURL.path
             let task = Task.detached(priority: .userInitiated) {
+                try Task.checkCancellation()
                 let runner = try LlamaRunner(modelPath: path)
+                try Task.checkCancellation()
                 // The first generation also compiles llama.cpp's Metal
                 // kernels, about a second on its own. Paying that here keeps
                 // it out of the first real dictation.
-                _ = try await runner.complete(CleanupModel.prompt(for: "um hello"))
+                _ = try await runner.complete(CleanupModel.prompt(for: "um hello").segments)
                 return runner
             }
             loading = task
-            defer { loading = nil }
+            defer {
+                if generation == startGeneration { loading = nil }
+            }
             let runner = try await task.value
+            guard generation == startGeneration else {
+                throw CancellationError()
+            }
             loaded = runner
             return runner
         }
 
-        func unload() { loaded = nil }
+        func unload() async {
+            generation &+= 1
+            let inFlight = loading
+            loading = nil
+            loaded = nil
+            inFlight?.cancel()
+            _ = try? await inFlight?.value
+        }
     }
 }
 
@@ -167,9 +200,13 @@ final class CleanupModelStore {
         // The downloader reports every chunk; the UI only needs a step per
         // half percent.
         let lastStep = OSAllocatedUnfairLock(initialState: -1)
+        let stagingURL = CleanupModel.stagingURL
+        try? FileManager.default.removeItem(at: stagingURL)
         do {
+            // Download to a staging filename and move into place only after
+            // SHA-256 passes, so callers never open an unverified file.
             try await ModelMirror.downloadFile(
-                CleanupModel.file, from: CleanupModel.remoteURL, to: CleanupModel.localURL,
+                CleanupModel.file, from: CleanupModel.remoteURL, to: stagingURL,
                 onBytes: { bytes in
                     let step = bytes * 200 / CleanupModel.file.size
                     guard lastStep.withLock({ last in
@@ -181,15 +218,18 @@ final class CleanupModelStore {
                         self.state = .downloading(Double(step) / 200)
                     }
                 })
-            let digest = try await Task.detached { try CleanupModel.fileSHA256(at: CleanupModel.localURL) }.value
+            let digest = try await Task.detached { try CleanupModel.fileSHA256(at: stagingURL) }.value
             guard digest == CleanupModel.sha256 else {
-                try? FileManager.default.removeItem(at: CleanupModel.localURL)
+                try? FileManager.default.removeItem(at: stagingURL)
                 throw CleanupError.checksumMismatch
             }
+            try? FileManager.default.removeItem(at: CleanupModel.localURL)
+            try FileManager.default.moveItem(at: stagingURL, to: CleanupModel.localURL)
             CleanupModel.removeSupersededFiles()
             state = .installed
             await cleaner.prewarm()
         } catch {
+            try? FileManager.default.removeItem(at: stagingURL)
             state = .notInstalled
             lastError = error.localizedDescription
             Diagnostics.log("cleanup: install failed: \(Diagnostics.describe(error))")

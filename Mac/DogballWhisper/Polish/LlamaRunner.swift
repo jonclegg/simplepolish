@@ -5,6 +5,7 @@ enum LlamaError: LocalizedError, Equatable {
     case modelLoadFailed
     case contextFailed
     case promptTooLong(tokens: Int, limit: Int)
+    case answerRanOn
     case decodeFailed(Int32)
 
     var errorDescription: String? {
@@ -13,6 +14,7 @@ enum LlamaError: LocalizedError, Equatable {
         case .contextFailed: return "The on-device cleanup model could not start."
         case let .promptTooLong(tokens, limit):
             return "The dictation is too long for on-device cleanup (\(tokens) of \(limit) tokens)."
+        case .answerRanOn: return "The on-device cleanup model did not finish cleanly."
         case let .decodeFailed(code): return "On-device cleanup failed (llama.cpp error \(code))."
         }
     }
@@ -104,8 +106,9 @@ actor LlamaRunner {
             tokens += segmentTokens
         }
         let limit = Int(Self.contextTokens)
-        guard tokens.count < limit else {
-            throw LlamaError.promptTooLong(tokens: tokens.count, limit: limit)
+        let minimumAnswerTokens = max(userTokenCount, 16)
+        guard tokens.count + minimumAnswerTokens <= limit else {
+            throw LlamaError.promptTooLong(tokens: tokens.count + minimumAnswerTokens, limit: limit)
         }
         var start = 0
         while start < tokens.count {
@@ -122,16 +125,22 @@ actor LlamaRunner {
         let stopPosition = min(limit, tokens.count + maximumAnswerTokens)
         var output = Data()
         var position = tokens.count
+        var reachedEnd = false
         while position < stopPosition {
             try Task.checkCancellation()
             var next = llama_sampler_sample(sampler, context, -1)
-            if llama_vocab_is_eog(vocab, next) { break }
+            if llama_vocab_is_eog(vocab, next) {
+                reachedEnd = true
+                break
+            }
             output.append(piece(next))
             onText?(String(decoding: output, as: UTF8.self))
             position += 1
+            if position >= stopPosition { break }
             let status = llama_decode(context, llama_batch_get_one(&next, 1))
             guard status == 0 else { throw LlamaError.decodeFailed(status) }
         }
+        guard reachedEnd else { throw LlamaError.answerRanOn }
         // Pieces can split a multi-byte character, so decode once at the end.
         return String(decoding: output, as: UTF8.self)
     }

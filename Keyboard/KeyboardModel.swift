@@ -54,10 +54,11 @@ final class KeyboardModel {
     /// When the running Record or Polish is given up on. Polish moves it once it knows how long the text is.
     @ObservationIgnored private var deadline = ContinuousClock.now
 
-    /// A short cleanup takes about 3 seconds on an iPhone Air; past this, something is wrong.
-    /// Long text is cleaned in pieces, so it gets more time: 10 seconds per 1,000 characters.
-    private static func timeLimit(forCharacters count: Int) -> Duration {
-        .seconds(30) + .seconds(count / 100)
+    /// A short Qwen3.5-2B cleanup takes a few seconds on an iPhone Air; past this,
+    /// something is wrong. Long text is cleaned in pieces and each typed line pays
+    /// its own prompt prefill, so budget scales with both length and line count.
+    private static func timeLimit(forCharacters count: Int, lines: Int = 1) -> Duration {
+        .seconds(45) + .seconds(count / 50) + .seconds(max(0, lines - 1) * 3)
     }
     private static let fullAccessMessage = "Turn on Allow Full Access for SimplePolish in Settings > General > Keyboard > Keyboards."
 
@@ -171,7 +172,10 @@ final class KeyboardModel {
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw PolishError.nothingToPolish
             }
-            deadline = .now + Self.timeLimit(forCharacters: text.count)
+            let nonEmptyLines = CleanupModel.blocks(of: text)
+                .filter { !$0.isBreak && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+                .count
+            deadline = .now + Self.timeLimit(forCharacters: text.count, lines: max(1, nonEmptyLines))
             notice = .working("Polishing…")
             let polished = try await CleanupModel.clean(text, layout: .keepTheWriters)
             // Replacing deletes backward from the cursor, so it must still be the field that was read.

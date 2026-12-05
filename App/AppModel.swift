@@ -88,7 +88,11 @@ final class AppModel {
     }
 
     private func installCleanupModel() async throws {
-        if CleanupModel.isInstalled { return }
+        if CleanupModel.isInstalled {
+            CleanupModel.removeSupersededFiles()
+            return
+        }
+        sweepStaleDownloads()
         let started = Date()
         EventLog.write("cleanup download start")
         // Checked under a temporary name, so the keyboard never sees a file that isn't verified.
@@ -109,10 +113,22 @@ final class AppModel {
             // Another download finished first; keep that one.
             try FileManager.default.removeItem(at: download)
         } else {
+            // Clear any truncated or corrupt file at the destination before moving.
+            try? FileManager.default.removeItem(at: CleanupModel.fileURL)
             try FileManager.default.moveItem(at: download, to: CleanupModel.fileURL)
         }
         CleanupModel.removeSupersededFiles()
         EventLog.write(String(format: "cleanup download done %.1fs", Date().timeIntervalSince(started)))
+    }
+
+    private func sweepStaleDownloads() {
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: CleanupModel.directoryURL,
+            includingPropertiesForKeys: nil
+        ) else { return }
+        for entry in entries where entry.pathExtension == "download" {
+            try? FileManager.default.removeItem(at: entry)
+        }
     }
 
     func requestMicrophone() async {
