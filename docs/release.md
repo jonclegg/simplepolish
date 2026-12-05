@@ -1,5 +1,11 @@
 # Release log
 
+## 2026-12-05 — MIT license ([#7](https://github.com/jonclegg/simplepolish/pull/7))
+
+- **For users:** SimplePolish's code is MIT licensed, so anyone may use,
+  change and share it. The models and libraries it uses keep their own licenses.
+- **Operator:** none. No new running cost.
+
 ## 2026-12-05 — iPhone home is your history, with Copy ([#8](https://github.com/jonclegg/simplepolish/pull/8))
 
 - **For users:** the iPhone app opens to a list of everything you've said or
