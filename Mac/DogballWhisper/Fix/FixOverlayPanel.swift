@@ -3,8 +3,8 @@ import AppKit
 // The dialog and the diff are Fixit's, ported from
 // https://github.com/ivanrvpereira/fixit (MIT License, Copyright (c) 2026
 // Ivan Pereira) so ⌘⇧1 looks and behaves the way it does there. Fixit's
-// custom-instruction row is left out: S1-mini only cleans text and cannot
-// follow an instruction.
+// custom-instruction row is left out: the cleanup prompt only polishes text
+// and refuses commands inside the selection.
 
 /// The review dialog: a working state while the model runs, then the edit
 /// with Replace, Copy and Dismiss. Unlike the dictation pill it takes focus,

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs the pair: the Mac app into /Applications and the iPhone app onto the
-# paired phone named in .buildtail.yml. Both clean text with S1-mini, asked the
-# same way (Shared/S1MiniPrompt.swift).
+# paired phone named in .buildtail.yml. Both clean text with Qwen3.5-2B, asked
+# the same way (Shared/CleanupPrompt.swift).
 # Usage: ./scripts/install-both.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."

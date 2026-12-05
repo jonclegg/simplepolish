@@ -1,6 +1,6 @@
 # SimplePolish
 
-Two apps that clean up text with the same on-device model, S1-mini by Superwhisper:
+Two apps that clean up text with the same on-device model, Qwen3.5-2B (Q4_K_M):
 
 - **iPhone** (`App/`, `Keyboard/`): a keyboard with two buttons. **Record** turns
   what you say into clean text and types it; **Polish** cleans up the text you
@@ -9,8 +9,8 @@ Two apps that clean up text with the same on-device model, S1-mini by Superwhisp
   let go, and clean text appears where you were typing; select text and fix it
   the same way. Everything runs on the Mac. See `Mac/README.md`.
 
-Both ask the model with the words in `Shared/S1MiniPrompt.swift`, so a change
-there changes both apps.
+Both share the model spec, prompt, and output guards in
+`Shared/CleanupPrompt.swift`, so a change there changes both apps.
 
 ## Install both
 

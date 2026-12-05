@@ -209,6 +209,15 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(inserter.inserted, ["um so the thing is"])
     }
 
+    // Pure spoken filler ("um uh") intentionally yields empty output and pastes nothing.
+    func testPureFillerCleanupInsertsNothing() async {
+        cleaner.error = CleanupError.emptyResponse
+        let coordinator = makeCoordinator(cleaner: cleaner)
+        await dictate(coordinator)
+        XCTAssertTrue(inserter.inserted.isEmpty)
+        XCTAssertEqual(coordinator.state, .notice("No speech"))
+    }
+
     func testCleanupTimeoutFallsBackToTheRawTranscript() async {
         cleaner.delay = 5
         let coordinator = makeCoordinator(cleaner: cleaner)
