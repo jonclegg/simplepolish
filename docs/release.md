@@ -1,5 +1,14 @@
 # Release log
 
+## 2026-12-05 — iPhone home is your history, with Copy ([#8](https://github.com/jonclegg/simplepolish/pull/8))
+
+- **For users:** the iPhone app opens to a list of everything you've said or
+  polished, newest first, each with a Copy button; tap an entry for before and
+  after. Record sits at the bottom. Setup (models, microphone, keyboard) shows
+  at the top only while something isn't ready; otherwise it, the Try box and
+  Clear History are under ⚙︎ Settings.
+- **Operator:** none. No new running cost.
+
 ## 2026-12-05 — Public, with a new README ([#6](https://github.com/jonclegg/simplepolish/pull/6))
 
 - **For users:** the repo is public. The README explains what SimplePolish does
