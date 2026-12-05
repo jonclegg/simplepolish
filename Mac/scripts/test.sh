@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the unit tests. Optional arg is an -only-testing filter,
-# e.g. ./scripts/test.sh DogballWhisperTests/HotkeyMatcherTests
+# e.g. ./scripts/test.sh SimplePolishTests/HotkeyMatcherTests
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,8 +19,8 @@ for gate in RUN_AUDIO_IT RUN_ENGINE_IT RUN_MIRROR_IT RUN_S1MINI_IT RUN_FIX_PANEL
 done
 
 env ${GATES[@]+"${GATES[@]}"} xcodebuild test \
-  -project DogballWhisper.xcodeproj \
-  -scheme DogballWhisper \
+  -project SimplePolish.xcodeproj \
+  -scheme SimplePolish \
   -configuration Debug \
   -derivedDataPath build/DerivedData \
   -destination 'platform=macOS' \

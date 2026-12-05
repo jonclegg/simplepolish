@@ -1,9 +1,9 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 final class PreferencesTests: XCTestCase {
     private var defaults: UserDefaults!
-    private let suiteName = "DogballWhisperTests.Preferences"
+    private let suiteName = "SimplePolishTests.Preferences"
 
     override func setUp() {
         super.setUp()

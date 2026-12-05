@@ -33,7 +33,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "Set up Dogball Whisper"
+            window.title = "Set up SimplePolish"
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.contentView = NSHostingView(

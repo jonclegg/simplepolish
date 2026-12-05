@@ -79,7 +79,7 @@ enum CaretLocator {
     /// The nudge is cross-process IPC and never needs an answer, so it stays
     /// off the main thread entirely.
     private static let nudgeQueue = DispatchQueue(
-        label: "com.jonclegg.DogballWhisper.CaretLocator.nudge", qos: .utility)
+        label: "com.jonclegg.SimplePolishMac.CaretLocator.nudge", qos: .utility)
 
     /// A real caret is a thin vertical bar; a rect this tall is a whole
     /// paragraph, document, or window instead of an insertion point, and

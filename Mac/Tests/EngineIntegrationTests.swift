@@ -1,8 +1,8 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 /// Real models, real audio, real download. Opt-in because the first run pulls
-/// ~500MB: RUN_ENGINE_IT=1 ./scripts/test.sh DogballWhisperTests/EngineIntegrationTests
+/// ~500MB: RUN_ENGINE_IT=1 ./scripts/test.sh SimplePolishTests/EngineIntegrationTests
 final class EngineIntegrationTests: XCTestCase {
 
     private func fixtureURL() throws -> URL {

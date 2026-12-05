@@ -1,5 +1,5 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 final class PasteboardSnapshotTests: XCTestCase {
     // A private pasteboard, so tests never touch the user's real clipboard.
@@ -7,7 +7,7 @@ final class PasteboardSnapshotTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        pasteboard = NSPasteboard(name: .init("com.jonclegg.DogballWhisper.tests"))
+        pasteboard = NSPasteboard(name: .init("com.jonclegg.SimplePolishMac.tests"))
         pasteboard.clearContents()
     }
 

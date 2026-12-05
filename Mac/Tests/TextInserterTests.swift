@@ -1,5 +1,5 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 /// Covers the pure decisions extracted from `PasteboardTextInserter`: whether
 /// to paste at all, and whether a delayed restore should still apply.

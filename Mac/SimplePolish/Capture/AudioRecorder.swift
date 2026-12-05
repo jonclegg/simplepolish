@@ -73,7 +73,7 @@ final class AudioRecorder: AudioRecording {
     private var isPrewarming = false
 
     private let prewarmQueue = DispatchQueue(
-        label: "com.jonclegg.DogballWhisper.AudioRecorder.prewarm", qos: .utility)
+        label: "com.jonclegg.SimplePolishMac.AudioRecorder.prewarm", qos: .utility)
     private var notificationObservers: [NSObjectProtocol] = []
 
     init(onLevels: @escaping ([Float]) -> Void = { _ in }) {
@@ -115,7 +115,7 @@ final class AudioRecorder: AudioRecording {
     /// runs on the same machine the app is dictating on), and even then only
     /// touches files old enough that no live recording could still own them.
     private static func purgeStaleRecordings() {
-        let bundleID = Bundle.main.bundleIdentifier ?? "com.jonclegg.DogballWhisper"
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.jonclegg.SimplePolishMac"
         guard NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).count <= 1
         else { return }
 
@@ -145,7 +145,7 @@ final class AudioRecorder: AudioRecording {
 
     static var recordingsDirectory: URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("DogballWhisper/Recordings", isDirectory: true)
+            .appendingPathComponent("SimplePolish/Recordings", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
     }

@@ -1,9 +1,9 @@
 import AppKit
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 /// Renders each state of the ⌘⇧1 dialog to a PNG, to look at:
-/// RUN_FIX_PANEL_IT=1 ./scripts/test.sh DogballWhisperTests/FixPanelSnapshotTests
+/// RUN_FIX_PANEL_IT=1 ./scripts/test.sh SimplePolishTests/FixPanelSnapshotTests
 /// The paths are printed in the test log.
 @MainActor
 final class FixPanelSnapshotTests: XCTestCase {
@@ -46,7 +46,7 @@ final class FixPanelSnapshotTests: XCTestCase {
 /// dialog accepted with a real Return, and a real ⌘V back into the text.
 /// Needs S1-mini installed and Accessibility granted to this build, and takes
 /// focus for a few seconds while it runs:
-/// RUN_FIX_E2E=1 ./scripts/test.sh DogballWhisperTests/FixEndToEndTests
+/// RUN_FIX_E2E=1 ./scripts/test.sh SimplePolishTests/FixEndToEndTests
 @MainActor
 final class FixEndToEndTests: XCTestCase {
     private static let returnKey: CGKeyCode = 36

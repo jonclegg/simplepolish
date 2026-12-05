@@ -5,7 +5,7 @@ enum HotkeyMonitorError: LocalizedError {
     case tapCreationFailed
 
     var errorDescription: String? {
-        "Dogball Whisper could not watch the keyboard. Grant Input Monitoring in System Settings."
+        "SimplePolish could not watch the keyboard. Grant Input Monitoring in System Settings."
     }
 }
 

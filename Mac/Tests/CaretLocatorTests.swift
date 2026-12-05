@@ -1,5 +1,5 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 /// The AX calls in `CaretLocator` need a real focused app and cannot run
 /// here, so this covers everything factored out for exactly that reason:
@@ -128,7 +128,7 @@ final class CaretLocatorTests: XCTestCase {
 
     private func makeBundle(frameworkNames: [String]?) throws -> URL {
         let bundle = FileManager.default.temporaryDirectory
-            .appendingPathComponent("dogball-\(UUID().uuidString).app")
+            .appendingPathComponent("simplepolish-\(UUID().uuidString).app")
         if let frameworkNames {
             let frameworks = bundle.appendingPathComponent("Contents/Frameworks")
             try FileManager.default.createDirectory(at: frameworks, withIntermediateDirectories: true)

@@ -7,7 +7,7 @@ import os
 /// Deliberately never records transcript text or cleaned text —
 /// only lengths, counts, and state names. Read them back with:
 ///
-///     log show --last 10m --predicate 'subsystem == "com.jonclegg.DogballWhisper"'
+///     log show --last 10m --predicate 'subsystem == "com.jonclegg.SimplePolishMac"'
 ///
 /// Two levels, and the split matters. `log` is for failures and refusals: a
 /// handful of lines that only appear when something went wrong, which is what
@@ -20,12 +20,12 @@ import os
 /// everyone by default.
 enum Diagnostics {
     private static let logger = Logger(
-        subsystem: "com.jonclegg.DogballWhisper", category: "dictation")
+        subsystem: "com.jonclegg.SimplePolishMac", category: "dictation")
 
     private static let insertSequence = OSAllocatedUnfairLock(initialState: 0)
 
     /// Turn per-dictation logging on with
-    /// `defaults write com.jonclegg.DogballWhisper verboseDiagnostics -bool YES`
+    /// `defaults write com.jonclegg.SimplePolishMac verboseDiagnostics -bool YES`
     /// and relaunch; off again with `-bool NO`.
     static let verboseDefaultsKey = "verboseDiagnostics"
 

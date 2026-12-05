@@ -4,7 +4,7 @@
 # One-time prereq, run by a human because it needs an app-specific password
 # from appleid.apple.com typed interactively:
 #
-#   xcrun notarytool store-credentials DogballWhisper \
+#   xcrun notarytool store-credentials SimplePolish \
 #     --apple-id jonclegg@gmail.com --team-id 22CTWHGWQQ
 #
 # Usage:
@@ -17,8 +17,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TEAM_ID="22CTWHGWQQ"
-APP_NAME="Dogball Whisper"
-NOTARY_PROFILE="${NOTARY_PROFILE:-DogballWhisper}"
+APP_NAME="SimplePolish"
+NOTARY_PROFILE="${NOTARY_PROFILE:-SimplePolish}"
 BUILD_DIR="build/DerivedData/Build/Products/Release"
 APP_PATH="$BUILD_DIR/$APP_NAME.app"
 DIST_DIR="build/dist"
@@ -83,8 +83,8 @@ xcodegen generate
 # These two override project.yml's placeholders for every target in this
 # invocation, and land in the generated Info.plist.
 xcodebuild \
-  -project DogballWhisper.xcodeproj \
-  -scheme DogballWhisper \
+  -project SimplePolish.xcodeproj \
+  -scheme SimplePolish \
   -configuration Release \
   -derivedDataPath build/DerivedData \
   -destination 'platform=macOS' \
@@ -144,7 +144,7 @@ xcrun stapler validate "$APP_PATH"
 spctl -a -vvv -t exec "$APP_PATH"
 
 step "Packaging"
-ZIP="$DIST_DIR/DogballWhisper-$TAG.zip"
+ZIP="$DIST_DIR/SimplePolish-$TAG.zip"
 rm -f "$ZIP"
 ditto -c -k --keepParent "$APP_PATH" "$ZIP"
 echo "Wrote $ZIP"

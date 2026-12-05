@@ -1,5 +1,5 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 // MARK: - Fakes
 
@@ -8,7 +8,7 @@ final class FakeRecorder: AudioRecording {
     var startCount = 0
     var cancelCount = 0
     var nextResult: RecordedAudio? = RecordedAudio(
-        url: URL(fileURLWithPath: "/tmp/dogball-test.wav"), duration: 2)
+        url: URL(fileURLWithPath: "/tmp/simplepolish-test.wav"), duration: 2)
     var startError: Error?
 
     func start() throws {
@@ -105,7 +105,7 @@ final class DictationCoordinatorTests: XCTestCase {
     private var inserter: FakeInserter!
     private var presenter: FakePresenter!
     private var prefs: Preferences!
-    private let suiteName = "DogballWhisperTests.Coordinator"
+    private let suiteName = "SimplePolishTests.Coordinator"
 
     override func setUp() {
         super.setUp()
@@ -510,7 +510,7 @@ final class DictationCoordinatorTests: XCTestCase {
     // the ordinary success path against a file that actually exists.
     func testTempWavIsDeletedAfterASuccessfulDictation() async {
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("dogball-coordinator-\(UUID().uuidString).wav")
+            .appendingPathComponent("simplepolish-coordinator-\(UUID().uuidString).wav")
         FileManager.default.createFile(atPath: url.path, contents: Data("fake audio".utf8))
         recorder.nextResult = RecordedAudio(url: url, duration: 2)
 

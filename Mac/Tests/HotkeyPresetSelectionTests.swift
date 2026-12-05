@@ -1,5 +1,5 @@
 import XCTest
-@testable import DogballWhisper
+@testable import SimplePolish
 
 /// The invariant this pins is the one a review already caught once: picking
 /// "Custom" in the hotkey list must never commit the placeholder combo the

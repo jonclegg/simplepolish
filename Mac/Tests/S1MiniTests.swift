@@ -1,6 +1,6 @@
 import XCTest
 import os
-@testable import DogballWhisper
+@testable import SimplePolish
 
 final class S1MiniTests: XCTestCase {
     // Its license requires this exact name, capitalization included.
@@ -49,7 +49,7 @@ final class S1MiniTests: XCTestCase {
 
 /// Downloads the real 484 MB model into the app's own location (so the app
 /// finds it installed afterwards) and runs real dictations through it:
-/// RUN_S1MINI_IT=1 ./scripts/test.sh DogballWhisperTests/S1MiniIntegrationTests
+/// RUN_S1MINI_IT=1 ./scripts/test.sh SimplePolishTests/S1MiniIntegrationTests
 @MainActor
 final class S1MiniIntegrationTests: XCTestCase {
     func testCleansRealDictationOnDeviceQuickly() async throws {

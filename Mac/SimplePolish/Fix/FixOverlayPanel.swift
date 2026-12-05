@@ -32,7 +32,7 @@ final class FixOverlayPanel: NSPanel, FixPresenting {
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 680, height: 410),
             styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
-        title = "Dogball Whisper"
+        title = "SimplePolish"
         level = .floating
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .transient]
