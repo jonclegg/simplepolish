@@ -22,8 +22,10 @@ func drawIcon(pixels: Int) -> Data {
         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
     else { fatalError("Could not make a \(pixels)px bitmap") }
+    // Drawn in sRGB, the space the iPhone icon is in, so its colours don't shift.
+    guard let canvas = bitmap.retagging(with: .sRGB) else { fatalError("Could not tag a \(pixels)px bitmap as sRGB") }
     NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: canvas)
     NSGraphicsContext.current?.imageInterpolation = .high
     let inset = size * 100 / 1024
     let tile = NSRect(x: inset, y: inset, width: size - 2 * inset, height: size - 2 * inset)
@@ -31,7 +33,7 @@ func drawIcon(pixels: Int) -> Data {
     NSBezierPath(roundedRect: tile, xRadius: radius, yRadius: radius).addClip()
     artwork.draw(in: tile)
     NSGraphicsContext.restoreGraphicsState()
-    guard let png = bitmap.representation(using: .png, properties: [:]) else {
+    guard let png = canvas.representation(using: .png, properties: [:]) else {
         fatalError("Could not encode a \(pixels)px PNG")
     }
     return png

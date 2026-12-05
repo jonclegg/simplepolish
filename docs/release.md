@@ -6,8 +6,9 @@
   and wears the iPhone app's icon. Because it's a new app to macOS (new bundle
   ID `com.jonclegg.SimplePolishMac`), the first launch asks again for the
   microphone and Accessibility and starts with default settings. Models now
-  live in `~/Library/Application Support/SimplePolish`; move the old
-  `DogballWhisper` folder there to skip the 600 MB download.
+  live in `~/Library/Application Support/SimplePolish`: rename the old
+  `~/Library/Application Support/DogballWhisper` folder to `SimplePolish` to
+  skip downloading S1-mini (about 480 MB) and any Whisper model again.
 - **Operator:** delete `/Applications/Dogball Whisper.app` after installing.
   Releases now publish to this repo, and notarizing needs a keychain profile
   named `SimplePolish` (`xcrun notarytool store-credentials SimplePolish`).
