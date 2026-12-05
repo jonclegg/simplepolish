@@ -9,7 +9,9 @@
   a new topic ("Also", "Anyway"). Record still adds paragraph
   breaks to dictation, which arrives as one run of words.
   SimplePolish now has an app icon (the Whisper Polish icon) instead of a blank square.
-- **Operator:** none. Install the new build from Xcode. No change in cost.
+- **Operator:** none. Install from Xcode, or OTA with
+  `buildtail --repo . --ota` (new `.buildtail.yml`), which publishes to
+  https://yallware.com/simplepolish/dev/. Hosting is a few cents a month on S3.
 
 ## 2026-11-22 — First version
 
