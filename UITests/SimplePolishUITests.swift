@@ -264,7 +264,8 @@ final class SimplePolishUITests: XCTestCase {
 
         let copy = app.buttons.matching(identifier: "copyEntry").firstMatch
         copy.tap()
-        XCTAssertEqual(copy.label, "Copied", "Copy didn't confirm")
+        let copied = expectation(for: NSPredicate(format: "label == 'Copied'"), evaluatedWith: copy)
+        wait(for: [copied], timeout: 2)
 
         app.descendants(matching: .any).matching(identifier: "historyEntry").firstMatch.tap()
         let afterHeading = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] 'After'")).firstMatch

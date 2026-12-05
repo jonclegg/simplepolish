@@ -37,17 +37,16 @@ struct ContentView: View {
                         }
                     }
                 }
-                .accessibilityIdentifier("historyList")
             }
+            .accessibilityIdentifier("historyList")
+            // The keyboard adds entries while Settings is open; pick them up on the way back.
+            .onAppear { model.refresh() }
             .navigationTitle("SimplePolish")
             .safeAreaInset(edge: .bottom) {
                 recordButton
                     .padding(.vertical, 12)
                     .frame(maxWidth: .infinity)
                     .background(.bar)
-            }
-            .fullScreenCover(isPresented: .constant(model.phase == .recording)) {
-                RecordingView(model: model)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -58,6 +57,10 @@ struct ContentView: View {
                     }
                 }
             }
+        }
+        // On the stack, not its root, so it shows while Settings is pushed too.
+        .fullScreenCover(isPresented: .constant(model.phase == .recording)) {
+            RecordingView(model: model)
         }
     }
 
