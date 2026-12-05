@@ -125,3 +125,7 @@ Changes are logged in [docs/release.md](docs/release.md).
 [FluidAudio](https://github.com/FluidInference/FluidAudio) (Parakeet) ·
 [WhisperKit](https://github.com/argmaxinc/WhisperKit) ·
 the ⌘⇧1 fix panel follows [Fixit](https://github.com/ivanrvpereira/fixit) (MIT).
+
+## License
+
+MIT. See [LICENSE](LICENSE). The models and libraries above keep their own licenses.

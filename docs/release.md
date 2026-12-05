@@ -1,5 +1,11 @@
 # Release log
 
+## 2026-12-05 — MIT license ([#7](https://github.com/jonclegg/simplepolish/pull/7))
+
+- **For users:** SimplePolish's code is MIT licensed, so anyone may use,
+  change and share it. The models and libraries it uses keep their own licenses.
+- **Operator:** none. No new running cost.
+
 ## 2026-12-05 — Public, with a new README ([#6](https://github.com/jonclegg/simplepolish/pull/6))
 
 - **For users:** the repo is public. The README explains what SimplePolish does
