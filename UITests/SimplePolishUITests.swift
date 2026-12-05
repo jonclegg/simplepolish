@@ -254,7 +254,6 @@ final class SimplePolishUITests: XCTestCase {
 
     func test5_HistoryShowsEveryRecordAndPolish() {
         app.launch()
-        app.navigationBars.buttons["History"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["historyEntry"].firstMatch.waitForExistence(timeout: 10))
         let entries = app.descendants(matching: .any).matching(identifier: "historyEntry").allElementsBoundByIndex.map(\.label)
         print("HISTORY \(entries)")
@@ -262,6 +261,11 @@ final class SimplePolishUITests: XCTestCase {
         XCTAssertTrue(entries.contains { $0.contains("Polish") && $0.contains("Undone") }, "\(entries)")
         XCTAssertTrue(entries.contains { $0.contains("Polish") && !$0.contains("Undone") }, "\(entries)")
         XCTAssertTrue(entries.contains { $0.contains("Record") }, "\(entries)")
+
+        let copy = app.buttons.matching(identifier: "copyEntry").firstMatch
+        copy.tap()
+        let copied = expectation(for: NSPredicate(format: "label == 'Copied'"), evaluatedWith: copy)
+        wait(for: [copied], timeout: 2)
 
         app.descendants(matching: .any).matching(identifier: "historyEntry").firstMatch.tap()
         let afterHeading = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] 'After'")).firstMatch
@@ -273,6 +277,10 @@ final class SimplePolishUITests: XCTestCase {
 
     @discardableResult
     private func focusTryField(text: String) -> XCUIElement {
+        // The Try box is in Settings; Home is the history list.
+        let settingsButton = app.navigationBars.buttons["Settings"]
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 20), "No Settings button")
+        settingsButton.tap()
         let field = app.textViews["tryField"]
         XCTAssertTrue(field.waitForExistence(timeout: 20), "No Try box")
         field.tap()

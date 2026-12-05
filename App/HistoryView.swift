@@ -1,79 +1,59 @@
 import SwiftUI
 
-struct HistoryView: View {
-    let model: AppModel
-    @State private var confirmingClear = false
-
-    var body: some View {
-        Group {
-            if model.history.isEmpty {
-                ContentUnavailableView(
-                    "No history yet",
-                    systemImage: "clock",
-                    description: Text("Everything you Record or Polish shows up here."))
-            } else {
-                List {
-                    ForEach(model.history) { entry in
-                        NavigationLink {
-                            HistoryDetailView(entry: entry, model: model)
-                        } label: {
-                            HistoryRow(entry: entry)
-                        }
-                    }
-                    .onDelete { offsets in
-                        offsets.map { model.history[$0] }.forEach(model.delete)
-                    }
-                }
-                .accessibilityIdentifier("historyList")
-            }
-        }
-        .navigationTitle("History")
-        .toolbar {
-            if !model.history.isEmpty {
-                Button("Clear", role: .destructive) { confirmingClear = true }
-            }
-        }
-        .confirmationDialog("Clear all history?", isPresented: $confirmingClear, titleVisibility: .visible) {
-            Button("Clear History", role: .destructive) { model.deleteAllHistory() }
-        } message: {
-            Text("This can't be undone.")
-        }
-        .onAppear { model.refresh() }
-    }
-}
-
-private struct HistoryRow: View {
+/// One thing you said or polished, with Copy for what was typed.
+struct HistoryRow: View {
     let entry: History.Entry
+    @State private var copied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Image(systemName: entry.kind == .record ? "mic.fill" : "wand.and.stars")
-                    .foregroundStyle(entry.kind == .record ? .red : .accentColor)
-                Text(entry.kind == .record ? "Record" : "Polish")
-                    .font(.caption.weight(.semibold))
-                Text(entry.date, format: .relative(presentation: .named))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if entry.undone {
-                    Text("Undone")
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color(.tertiarySystemFill)))
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: entry.kind == .record ? "mic.fill" : "wand.and.stars")
+                        .foregroundStyle(entry.kind == .record ? .red : .accentColor)
+                    Text(entry.kind == .record ? "Record" : "Polish")
+                        .font(.caption.weight(.semibold))
+                    Text(entry.date, format: .relative(presentation: .named))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if entry.undone {
+                        Text("Undone")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color(.tertiarySystemFill)))
+                    }
                 }
+                Text(entry.after)
+                    .font(.subheadline)
+                    .lineLimit(3)
             }
-            Text(entry.after)
-                .font(.subheadline)
-                .lineLimit(3)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("historyEntry")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                UIPasteboard.general.string = entry.after
+                copied = true
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    copied = false
+                }
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 36, height: 36)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            // Borderless, so tapping Copy copies instead of opening the entry.
+            .buttonStyle(.borderless)
+            .accessibilityLabel(copied ? "Copied" : "Copy")
+            .accessibilityIdentifier("copyEntry")
         }
         .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("historyEntry")
     }
 }
 
-private struct HistoryDetailView: View {
+struct HistoryDetailView: View {
     let entry: History.Entry
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
