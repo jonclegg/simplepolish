@@ -1,5 +1,12 @@
 # Release log
 
+## 2026-12-05 — Public, with a new README ([#6](https://github.com/jonclegg/simplepolish/pull/6))
+
+- **For users:** the repo is public. The README explains what SimplePolish does
+  on iPhone and Mac, that it's free and runs entirely on-device, and how to
+  build both apps from source.
+- **Operator:** none. No new running cost.
+
 ## 2026-12-05 — The Mac app is SimplePolish too ([#4](https://github.com/jonclegg/simplepolish/pull/4))
 
 - **For users:** the Mac app, until now Dogball Whisper, is called SimplePolish

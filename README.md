@@ -1,21 +1,127 @@
-# SimplePolish
+<p align="center">
+  <img src="App/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="128" height="128" alt="SimplePolish icon">
+</p>
 
-Two apps that clean up text with the same on-device model, Qwen3.5-2B (Q4_K_M):
+<h1 align="center">SimplePolish</h1>
 
-- **iPhone** (`App/`, `Keyboard/`): a keyboard with two buttons. **Record** turns
-  what you say into clean text and types it; **Polish** cleans up the text you
-  already typed. Everything runs on the phone.
-- **Mac** (`Mac/`): hold right ⌥, talk,
-  let go, and clean text appears where you were typing; select text and fix it
-  the same way. Everything runs on the Mac. See `Mac/README.md`.
+<p align="center">
+  <b>Talk or type sloppy. Send it clean.</b><br>
+  Dictation and one-tap cleanup for iPhone and Mac.<br>
+  Free. Open source. Every word stays on your device.
+</p>
 
-Both share the model spec, prompt, and output guards in
-`Shared/CleanupPrompt.swift`, so a change there changes both apps.
+---
 
-## Install both
+You think faster than you type, and your thumbs make typos. SimplePolish turns
+rambling speech and messy typing into clean, correctly spelled writing, right
+where you're already typing: in Messages, Mail, Slack, a tweet, anywhere.
 
-    ./scripts/install-both.sh
+No account. No subscription. No servers. After a one-time model download,
+SimplePolish runs entirely on your own iPhone or Mac, even in airplane mode.
 
-That builds the Mac app into /Applications and installs the iPhone app on the
-paired phone through buildtail (`.buildtail.yml`). The Mac build needs a
-`mac-v*` release tag in the repo (`git fetch --tags`).
+## What it does
+
+**🎙 Record.** Say it the way you'd say it out loud. The "ums" go, punctuation
+and capitals arrive, run-ons get split, and long dictation gets paragraphs.
+
+**✨ Polish.** Already typed something? One tap fixes spelling and punctuation
+while keeping your words and your voice. It catches the hard ones too:
+
+> At least he's attempted to help humanity with his ~~phintropic~~ **philanthropic** work.
+
+It leaves alone what should stay: names, product names, slang, `code`, and your
+paragraph breaks.
+
+## Two apps, one brain
+
+|                  | **iPhone**                                         | **Mac**                                                       |
+| ---------------- | -------------------------------------------------- | ------------------------------------------------------------- |
+| How you use it   | A keyboard with a big Record button, plus Polish and Undo | Hold right ⌥, talk, let go: clean text appears where you were typing |
+| Fix typed text   | **Polish** cleans the whole text box               | Select text, press **⌘⇧1**, then Replace                      |
+| Lives in         | Any app's keyboard switcher                        | The menu bar                                                  |
+| Needs            | iOS 17+                                            | Apple Silicon, macOS 14+                                      |
+
+Both apps send the same model the same instructions from one shared file
+(`Shared/CleanupPrompt.swift`), so the same sentence comes out the same on
+either device.
+
+## Private by design
+
+- **Speech to text** runs on-device with Parakeet (or Whisper on the Mac, if you
+  prefer it).
+- **Cleanup** runs on-device with [Qwen3.5-2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF)
+  (Apache 2.0) through [llama.cpp](https://github.com/ggml-org/llama.cpp) on the GPU.
+- Nothing you say or type is uploaded, logged to a server, or used to train
+  anything. The only network traffic is the one-time model download, and every
+  model file is pinned to a fixed version and checked against its SHA-256 before use.
+
+## How good is the cleanup?
+
+On a 71-case test set of near and far typos, dictation, proper nouns, slang
+and prompt-injection traps:
+
+| Model                         | Correct      |
+| ----------------------------- | ------------ |
+| S1-mini (the previous model)  | 41 / 71      |
+| **Qwen3.5-2B (now)**          | **70 / 71**  |
+
+Qwen3.5-2B got all 22 far typos (`phintropic`, `burcracy`), 21 of 22 near
+ones, and left all 57 names, tech terms and slang words untouched.
+
+A short message cleans in about 2 seconds on an iPhone Air; a 150-word note
+takes about 10.
+
+## Get it
+
+SimplePolish isn't in the App Store yet; build it from source in a few minutes.
+You need a Mac with Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+(`brew install xcodegen`).
+
+**Mac**
+
+```bash
+./Mac/scripts/build-mac.sh --launch
+```
+
+This builds the app, installs it into /Applications and opens it. The first
+launch walks you through microphone and Accessibility access and downloads the
+models. Set your own signing team in `Mac/project.yml` first. More in
+[Mac/README.md](Mac/README.md).
+
+**iPhone**
+
+```bash
+xcodegen generate && open SimplePolish.xcodeproj
+```
+
+Set your team under Signing for the `SimplePolish` and `SimplePolishKeyboard`
+targets, then run it on your phone. Open the app once: it walks you through
+turning on the keyboard (with Allow Full Access, so the keyboard can use the
+models) and downloads about 1.8 GB of models.
+
+**Both at once**, onto this Mac and a paired iPhone:
+
+```bash
+./scripts/install-both.sh
+```
+
+## Under the hood
+
+```
+App/          iPhone app: setup, recording, history
+Keyboard/     the keyboard extension: Record, Polish, Undo
+Shared/       cleanup model, prompt and paragraph logic shared by both iPhone targets
+Mac/          the Mac menu bar app (its own Xcode project)
+docs/         release log
+```
+
+Project files are generated by XcodeGen from `project.yml` and `Mac/project.yml`.
+Changes are logged in [docs/release.md](docs/release.md).
+
+## Credits
+
+[Qwen3.5](https://huggingface.co/Qwen) by Alibaba (Apache 2.0) ·
+[llama.cpp](https://github.com/ggml-org/llama.cpp) ·
+[FluidAudio](https://github.com/FluidInference/FluidAudio) (Parakeet) ·
+[WhisperKit](https://github.com/argmaxinc/WhisperKit) ·
+the ⌘⇧1 fix panel follows [Fixit](https://github.com/ivanrvpereira/fixit) (MIT).
