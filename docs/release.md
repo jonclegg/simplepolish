@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-05 — iPhone home is your history, with Copy (PR_LINK)
+## 2026-12-05 — iPhone home is your history, with Copy ([#8](https://github.com/jonclegg/simplepolish/pull/8))
 
 - **For users:** the iPhone app opens to a list of everything you've said or
   polished, newest first, each with a Copy button; tap an entry for before and
