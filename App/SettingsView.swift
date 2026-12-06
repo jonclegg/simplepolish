@@ -46,9 +46,19 @@ struct SetupRows: View {
     let model: AppModel
 
     var body: some View {
+        if !model.isDownloadApproved {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("SimplePolish runs on this iPhone with two models, \(AppModel.downloadSize) in all. They download once; Wi‑Fi is best.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button("Download \(AppModel.downloadSize)") { model.approveDownload() }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("downloadModels")
+            }
+        }
         ModelRow(title: "Speech model", detail: "Parakeet V3 · 483 MB", state: model.speech)
         ModelRow(title: "Cleanup model", detail: "\(CleanupModel.displayName) · \(CleanupModel.sizeLabel)", state: model.cleanup)
-        if !model.isReady {
+        if model.isDownloadApproved && !model.isReady {
             Text("Keep SimplePolish open until both are ready. This happens once.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

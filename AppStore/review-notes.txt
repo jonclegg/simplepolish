@@ -1,0 +1,25 @@
+SimplePolish is a free, open-source dictation and text-cleanup keyboard. Everything runs on the device. There is no account, no sign-in, no server, no in-app purchase and no analytics. Source: https://github.com/jonclegg/simplepolish
+
+HOW TO TEST (about 5 minutes, plus the download)
+1. Open SimplePolish. It shows the download size (about 1.8 GB: a 483 MB speech model and a 1.28 GB cleanup model) and waits for you to tap "Download". Wi-Fi is best. The models come from our CloudFront mirror and from HuggingFace, are pinned to fixed versions, and are checked against their SHA-256 before use. They are model weights (data), not code.
+2. Tap Allow next to Microphone.
+3. In the iOS Settings app: General > Keyboard > Keyboards > Add New Keyboard > SimplePolish. Then tap SimplePolish in that list and turn on Allow Full Access.
+4. Open any app with a text field (Notes works). Switch to the SimplePolish keyboard with the globe key.
+5. Polish: type something messy, for example "i think we shoud definately meet on thrusday", then tap Polish. The keyboard replaces it with the corrected text. Undo puts the original back.
+6. Record: tap the big Record button. The SimplePolish app opens and starts recording, because iOS does not let keyboard extensions use the microphone. Speak, tap the stop button under "Tap to finish", then tap the "◀ Notes" back link in the top-left corner. The keyboard types the cleaned-up transcript into the field.
+7. Back in the SimplePolish app, the home screen lists everything you recorded or polished, each with a Copy button. Settings (gear icon) has setup status, a box to try the keyboard in, and Clear History.
+
+WHY THE KEYBOARD ASKS FOR FULL ACCESS
+Full Access is what lets a keyboard share an App Group container with its app. The keyboard needs that container to (a) load the speech and cleanup models the app downloaded and (b) receive the transcript of a recording made in the app. The keyboard makes no network requests and sends nothing off the device. Without Full Access, the keyboard explains how to turn it on and still offers the globe key to switch to the next keyboard.
+
+WHY RECORD OPENS THE APP
+iOS gives keyboard extensions no microphone access. The keyboard opens its own containing app (URL scheme simplepolish://record) only when the user taps Record, so the app can record; the user returns to where they were typing with the system back link. The keyboard never opens any other app.
+
+PRIVACY
+Speech recognition (Parakeet) and text cleanup (Qwen3.5-2B via llama.cpp) run on the device. Recordings, transcripts and history are stored only on the device and can be cleared in Settings. The only network traffic is the one-time model download. The app collects no data.
+
+ENCRYPTION
+The app uses only the HTTPS that iOS provides, so ITSAppUsesNonExemptEncryption is false.
+
+DEVICE NOTES
+iPhone only (iOS 17 or later). The cleanup model needs a recent iPhone for good speed; a short message takes about 2 seconds on iPhone Air.

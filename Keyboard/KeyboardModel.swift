@@ -91,7 +91,7 @@ final class KeyboardModel {
         guard let controller else { return }
         guard controller.hasFullAccess else { return notice = .message(Self.fullAccessMessage) }
         guard !isWorking else { return }
-        AppGroup.PendingTranscript.noteDocument(controller.textDocumentProxy.documentIdentifier)
+        AppGroup.PendingTranscript.noteDocument(controller.textDocumentProxy.optionalDocumentIdentifier)
         EventLog.write("keyboard record tapped")
         notice = controller.openContainingApp(AppGroup.recordURL)
             ? nil
@@ -104,7 +104,7 @@ final class KeyboardModel {
     /// somewhere unexpected.
     func checkForRecording() {
         guard let controller, controller.hasFullAccess, !isWorking else { return }
-        let document = controller.textDocumentProxy.documentIdentifier
+        let document = controller.textDocumentProxy.optionalDocumentIdentifier
         guard let pending = AppGroup.PendingTranscript.peek(for: document) else {
             hasWaitingRecording = false
             return
@@ -120,21 +120,21 @@ final class KeyboardModel {
     /// Cleans up and types the waiting recording here.
     func typeRecording() {
         guard let controller, controller.hasFullAccess, !isWorking,
-              let pending = AppGroup.PendingTranscript.peek(for: controller.textDocumentProxy.documentIdentifier)
+              let pending = AppGroup.PendingTranscript.peek(for: controller.textDocumentProxy.optionalDocumentIdentifier)
         else { return }
         let transcript = pending.text
         AppGroup.PendingTranscript.clear()
         hasWaitingRecording = false
         EventLog.write("keyboard got transcript chars=\(transcript.count)")
         let proxy = controller.textDocumentProxy
-        let document = proxy.documentIdentifier
+        let document = proxy.optionalDocumentIdentifier
         run("Cleaning up what you said…", job: .record, done: "Added what you said",
             timeLimit: Self.timeLimit(forCharacters: transcript.count)) { [self] in
             let cleaned: String
             do {
                 cleaned = try await CleanupModel.clean(transcript, layout: .makeParagraphs)
                 try checkStillShowing()
-                guard proxy.documentIdentifier == document else { throw DocumentReaderError.textChanged }
+                guard proxy.optionalDocumentIdentifier == document else { throw DocumentReaderError.textChanged }
             } catch CleanupModel.Failure.empty {
                 throw RecordError.onlyFiller
             } catch {
@@ -163,7 +163,7 @@ final class KeyboardModel {
         guard controller.hasFullAccess else { return notice = .message(Self.fullAccessMessage) }
         guard !isWorking else { return }
         let proxy = controller.textDocumentProxy
-        let document = proxy.documentIdentifier
+        let document = proxy.optionalDocumentIdentifier
         run("Reading your text…", job: .polish, done: "Polished", timeLimit: Self.timeLimit(forCharacters: 0)) { [self] in
             let reader = DocumentReader(proxy: proxy)
             let started = Date()
@@ -180,7 +180,7 @@ final class KeyboardModel {
             let polished = try await CleanupModel.clean(text, layout: .keepTheWriters)
             // Replacing deletes backward from the cursor, so it must still be the field that was read.
             try checkStillShowing()
-            guard proxy.documentIdentifier == document else {
+            guard proxy.optionalDocumentIdentifier == document else {
                 EventLog.write("keyboard text changed: another text box")
                 throw DocumentReaderError.textChanged
             }
@@ -252,7 +252,7 @@ final class KeyboardModel {
     /// Into an empty text box it types everything at once: right after the first
     /// insert into an empty web text area, Safari puts its cursor back at the start
     /// while still showing it after the insert, so the next piece lands ahead of it.
-    private static func typeOut(_ text: String, into proxy: UITextDocumentProxy, document: UUID) async throws {
+    private static func typeOut(_ text: String, into proxy: UITextDocumentProxy, document: UUID?) async throws {
         let empty = (proxy.documentContextBeforeInput ?? "").isEmpty && (proxy.documentContextAfterInput ?? "").isEmpty
         let words = text.split(separator: " ", omittingEmptySubsequences: false)
         let wordsPerPiece = empty ? words.count : max(1, (words.count + 23) / 24)
@@ -262,7 +262,7 @@ final class KeyboardModel {
             pieces.append(words[start..<end].joined(separator: " ") + (end < words.count ? " " : ""))
         }
         for (index, piece) in pieces.enumerated() {
-            guard proxy.documentIdentifier == document else {
+            guard proxy.optionalDocumentIdentifier == document else {
                 EventLog.write("keyboard stopped typing: the text box changed after \(index) of \(pieces.count) pieces")
                 throw TypingError.textBoxChanged
             }
@@ -328,5 +328,14 @@ final class KeyboardModel {
     enum RecordError: LocalizedError {
         case onlyFiller
         var errorDescription: String? { "Only heard filler words, so there's nothing to type." }
+    }
+}
+
+extension UITextDocumentProxy {
+    /// UIKit declares `documentIdentifier` non-optional, but some text boxes
+    /// (Messages' compose field, for one) return nil, and reading that from
+    /// Swift traps and kills the keyboard. Read it through Objective-C instead.
+    var optionalDocumentIdentifier: UUID? {
+        (self as? NSObject)?.value(forKey: "documentIdentifier") as? UUID
     }
 }

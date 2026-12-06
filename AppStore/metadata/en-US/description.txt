@@ -1,0 +1,30 @@
+You think faster than you type, and your thumbs make typos. SimplePolish turns rambling speech and messy typing into clean, correctly spelled writing, right where you're already typing: Messages, Mail, Slack, Notes, anywhere.
+
+No account. No subscription. No ads. After a one-time model download, SimplePolish runs entirely on your iPhone, even in airplane mode.
+
+RECORD
+Tap Record in the SimplePolish keyboard and say it the way you'd say it out loud. The "ums" go, punctuation and capitals arrive, run-ons get split, and long dictation gets paragraphs. The clean text is typed into the box you were in.
+
+POLISH
+Already typed something? One tap fixes spelling and punctuation while keeping your words and your voice. It catches the hard ones too: "phintropic" becomes "philanthropic". It leaves alone what should stay: names, product names, slang, and your paragraph breaks.
+
+UNDO
+Changed your mind? Undo puts back exactly what was there.
+
+YOUR HISTORY
+The app keeps a list of everything you've said or polished, newest first, each with a Copy button. Tap one to see before and after. It's stored only on your iPhone, and you can clear it any time.
+
+PRIVATE BY DESIGN
+• Speech to text runs on your iPhone with Parakeet.
+• Cleanup runs on your iPhone with Qwen3.5-2B, on the GPU.
+• Nothing you say or type is uploaded, logged to a server, or used to train anything. The only network traffic is the one-time model download.
+
+WHY "ALLOW FULL ACCESS"?
+iOS asks you to allow Full Access for any keyboard that shares files with its app. SimplePolish's keyboard needs it to read the speech and cleanup models the app downloads, and to receive your recording from the app. It sends nothing anywhere.
+
+GOOD TO KNOW
+• The first launch downloads about 1.8 GB of models, once. Wi-Fi is best.
+• Recording opens the SimplePolish app for a moment, because iOS doesn't let keyboards use the microphone. Tap to finish, then go back, and the keyboard types the result.
+• Works best on recent iPhones; cleanup takes about 2 seconds for a short message.
+
+SimplePolish is free and open source (MIT): github.com/jonclegg/simplepolish
