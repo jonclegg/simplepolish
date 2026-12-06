@@ -2,7 +2,7 @@
 import PackageDescription
 
 // llama.cpp's own prebuilt XCFramework, pinned to one release and verified by
-// checksum, so the on-device cleanup model (Qwen3.5-2B) runs without building
+// checksum, so the on-device cleanup model (SimplePolish 2B) runs without building
 // llama.cpp from source. Bumping it means updating both the URL and the
 // checksum: the checksum is the release asset's published sha256.
 let package = Package(

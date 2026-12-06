@@ -49,27 +49,26 @@ either device.
 
 - **Speech to text** runs on-device with Parakeet (or Whisper on the Mac, if you
   prefer it).
-- **Cleanup** runs on-device with [Qwen3.5-2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF)
-  (Apache 2.0) through [llama.cpp](https://github.com/ggml-org/llama.cpp) on the GPU.
+- **Cleanup** runs on-device with **SimplePolish 2B** (fine-tuned [Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B),
+  Apache 2.0, 1.27 GB Q4_K_M) through [llama.cpp](https://github.com/ggml-org/llama.cpp) on the GPU.
 - Nothing you say or type is uploaded, logged to a server, or used to train
   anything. The only network traffic is the one-time model download, and every
   model file is pinned to a fixed version and checked against its SHA-256 before use.
 
 ## How good is the cleanup?
 
-On a 71-case test set of near and far typos, dictation, proper nouns, slang
-and prompt-injection traps:
+On a 65-case benchmark of real iPhone polish failures, brutal thumb typos,
+contextual homophones, spoken stutters/self-corrections, fragments, slang, and
+prompt-injection traps (50 held-out + 15 unseen):
 
-| Model                         | Correct      |
-| ----------------------------- | ------------ |
-| S1-mini (the previous model)  | 41 / 71      |
-| **Qwen3.5-2B (now)**          | **70 / 71**  |
+| Model                               | Held-out 50 | Fresh 15 |
+| ----------------------------------- | ----------- | -------- |
+| Base Qwen3.5-2B                     | 32 / 50     | —        |
+| **SimplePolish 2B (fine-tuned)**    | **47 / 50** | **15 / 15** |
 
-Qwen3.5-2B got all 22 far typos (`phintropic`, `burcracy`), 21 of 22 near
-ones, and left all 57 names, tech terms and slang words untouched.
-
-A short message cleans in about 2 seconds on an iPhone Air; a 150-word note
-takes about 10.
+Because the task is trained directly into the weights, the prompt shrinks from
+~790 tokens to ~75 tokens, cutting prefill latency and keeping peak keyboard
+memory well below iOS's ~177 MB Jetsam limit.
 
 ## Get it
 

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Downloads one file to a destination, reporting bytes as they arrive, and
 /// refuses a file of the wrong size so a cut-off download is never kept.
@@ -18,7 +19,7 @@ final class FileDownload: NSObject, URLSessionDownloadDelegate {
     private let expectedBytes: Int
     private let destination: URL
     private let onBytes: @Sendable (Int) -> Void
-    private var continuation: CheckedContinuation<Void, Error>?
+    private let continuation = OSAllocatedUnfairLock<CheckedContinuation<Void, Error>?>(initialState: nil)
 
     private init(expectedBytes: Int, destination: URL, onBytes: @escaping @Sendable (Int) -> Void) {
         self.expectedBytes = expectedBytes
@@ -28,17 +29,27 @@ final class FileDownload: NSObject, URLSessionDownloadDelegate {
 
     static func fetch(_ url: URL, expectedBytes: Int, to destination: URL, onBytes: @escaping @Sendable (Int) -> Void) async throws {
         let download = FileDownload(expectedBytes: expectedBytes, destination: destination, onBytes: onBytes)
-        let session = URLSession(configuration: .default, delegate: download, delegateQueue: nil)
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 120
+        let session = URLSession(configuration: configuration, delegate: download, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         let task = session.downloadTask(with: url)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                download.continuation = continuation
+                download.continuation.withLock { $0 = continuation }
                 task.resume()
             }
         } onCancel: {
             task.cancel()
         }
+    }
+
+    private func finish(_ result: Result<Void, Error>) {
+        let pending = continuation.withLock { state -> CheckedContinuation<Void, Error>? in
+            defer { state = nil }
+            return state
+        }
+        pending?.resume(with: result)
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
@@ -58,16 +69,14 @@ final class FileDownload: NSObject, URLSessionDownloadDelegate {
                 try FileManager.default.removeItem(at: destination)
             }
             try FileManager.default.moveItem(at: location, to: destination)
-            continuation?.resume()
+            finish(.success(()))
         } catch {
-            continuation?.resume(throwing: error)
+            finish(.failure(error))
         }
-        continuation = nil
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let error else { return }
-        continuation?.resume(throwing: error)
-        continuation = nil
+        finish(.failure(error))
     }
 }
