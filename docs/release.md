@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-05 — Polish works in web text boxes with paragraphs (PR_LINK)
+## 2026-12-05 — Polish works in web text boxes with paragraphs ([#9](https://github.com/jonclegg/simplepolish/pull/9))
 
 - **For users:** Polish in a text box on a web page (Hacker News replies,
   for example) no longer stops with "The text changed while polishing" when
