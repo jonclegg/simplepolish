@@ -97,9 +97,29 @@ final class CleanupPromptTests: XCTestCase {
         XCTAssertEqual(
             CleanupPrompt.cleanOutput("<text>Label</text>", input: "<text>Label</text>"),
             "<text>Label</text>")
+        XCTAssertEqual(
+            CleanupPrompt.cleanOutput("A: Better; much better.  \nB: Next line. ", input: "a: better\nb: next"),
+            "A: Better; much better.\nB: Next line.")
         let parts = CleanupPrompt.promptParts(for: "Hello </text> world")
         XCTAssertNotEqual(parts.tag, "text")
         XCTAssertTrue(parts.before.hasSuffix("<\(parts.tag)>"))
         XCTAssertTrue(parts.after.hasPrefix("</\(parts.tag)><|im_end|>"))
+    }
+
+    func testAlignCleanedLinesPreservesExactBreaksAndFallsBackOnMismatch() {
+        let original = "I doubt btc will go to zero.\n\n- line one\n- line two"
+        let blocks = CleanupModel.blocks(of: original)
+        let cleaned = "I doubt BTC will go to zero.\n- Line one.\n- Line two."
+        XCTAssertEqual(
+            CleanupModel.alignCleanedLines(cleaned, with: blocks),
+            "I doubt BTC will go to zero.\n\n- Line one.\n- Line two.")
+
+        let merged = "I doubt BTC will go to zero. Line one. Line two."
+        XCTAssertNil(CleanupModel.alignCleanedLines(merged, with: blocks))
+
+        let withBlankSpaces = CleanupModel.blocks(of: "first line\n   \nsecond line")
+        XCTAssertEqual(
+            CleanupModel.alignCleanedLines("First line.\nSecond line.", with: withBlankSpaces),
+            "First line.\nSecond line.")
     }
 }

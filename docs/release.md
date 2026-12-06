@@ -1,5 +1,40 @@
 # Release log
 
+## 2026-12-06 — Fine-tuned SimplePolish 2B cleanup model and keyboard crash fix ([#13](https://github.com/jonclegg/simplepolish/pull/13))
+
+- **For users:**
+  - **Much stronger, faster polishing:** Polish and dictation cleanup on both
+    iPhone and Mac now run **SimplePolish 2B** (our fine-tuned Qwen3.5-2B,
+    4-bit Q4_K_M GGUF, 1.27 GB) instead of base Qwen3.5-2B. On our 65-case
+    benchmark of real iPhone polish failures, brutal thumb typos, contextual
+    homophones, spoken stutters/self-corrections, fragments, slang, and
+    prompt-injection traps, it jumped from **32/50** (base Qwen3.5-2B) to
+    **47/50** strict (**49/50** functional) on the 50 held-out cases and
+    **15/15** on fresh unseen cases.
+  - **Fits comfortably in the iPhone keyboard and runs faster:** Training the
+    task directly into the weights shrinks prompt framing from ~480 tokens (6
+    few-shot turns) to ~100 tokens (zero few-shot turns). Combined with Q4_0 KV
+    cache and micro-batch size 16, peak iPhone keyboard footprint stays ~30–60
+    MB below iOS's ~177 MB Jetsam limit while cutting prefill latency ~5×
+    (~0.15–0.9s on Mac; ~1–2s typical on iPhone).
+  - **Whole-note multi-paragraph context:** Multi-line and bulleted notes up to
+    350 tokens are now polished in a single pass so later lines see earlier
+    context while keeping exact blank lines and indentation intact.
+  - **Keyboard crash fix:** Fixed the recurring iPhone keyboard extension crash
+    in `viewWillAppear` where reading `textDocumentProxy.documentIdentifier`
+    before UIKit attached the proxy triggered `EXC_BREAKPOINT` / `SIGSEGV`.
+    Recording checks now wait for `viewDidAppear` / `textDidChange` using a
+    nil-safe selector lookup, and remaining force-unwraps and unchecked
+    continuations in the keyboard and shared download/history code were removed.
+- **Operator:** One-time training cost was ~$5.50 (~$2.80 OpenRouter dataset
+  generation + ~$2.70 AWS EC2 `g6.2xlarge` in `us-east-1`, terminated after
+  quantizing). The verified 1.27 GB model is hosted on our CloudFront mirror
+  (`https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-qwen3.5-2b-v2-Q4_K_M.gguf`,
+  a few cents/month S3 storage + CloudFront transfer). Existing iPhone installs
+  download it automatically on next launch and remove superseded cleanup models
+  once SHA-256 verification passes; Mac users click Download once in Settings >
+  Cleanup.
+
 ## 2026-12-05 — Dev builds install from wooten-labs.com ([#11](https://github.com/jonclegg/simplepolish/pull/11))
 
 - **For users:** install dev builds from https://wooten-labs.com/simplepolish/dev/

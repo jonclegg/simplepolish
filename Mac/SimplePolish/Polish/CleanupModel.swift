@@ -3,9 +3,9 @@ import Foundation
 import Observation
 import os
 
-/// Qwen3.5-2B (Q4_K_M): the on-device cleanup model shared with the iPhone app.
-/// It runs on this Mac through llama.cpp and is the app's only cleanup engine,
-/// so no dictated or selected text ever leaves the machine.
+/// SimplePolish 2B (fine-tuned Qwen3.5-2B, Q4_K_M): the on-device cleanup model
+/// shared with the iPhone app. It runs on this Mac through llama.cpp and is the
+/// app's only cleanup engine, so no dictated or selected text ever leaves the machine.
 enum CleanupModel {
     static let displayName = CleanupPrompt.displayName
     static let sizeLabel = CleanupPrompt.sizeLabel

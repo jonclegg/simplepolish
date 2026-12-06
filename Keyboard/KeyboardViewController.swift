@@ -4,6 +4,7 @@ import UIKit
 final class KeyboardViewController: UIInputViewController {
     private lazy var model = KeyboardModel(controller: self)
     private var pendingTextTimer: Timer?
+    private(set) var isShowing = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -25,17 +26,37 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         model.keyboardWillAppear()
-        // The app hands a recording back through the App Group, possibly
-        // after the keyboard is already showing again.
+    }
+
+    /// UIKit has not always attached `_UITextDocumentInterface._controllerState`
+    /// during `viewWillAppear`; reading `textDocumentProxy.documentIdentifier`
+    /// there crashed on iOS. Wait until `viewDidAppear` and `textDidChange`.
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        isShowing = true
         model.checkForRecording()
         pendingTextTimer?.invalidate()
-        pendingTextTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.model.checkForRecording() }
+        pendingTextTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
+            Task { @MainActor [weak self] in
+                guard let self, self.isShowing else { return }
+                self.model.checkForRecording()
+            }
         }
+    }
+
+    override func textDidChange(_ textInput: UITextInput?) {
+        super.textDidChange(textInput)
+        guard isShowing else { return }
+        model.checkForRecording()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        isShowing = false
         pendingTextTimer?.invalidate()
         pendingTextTimer = nil
         model.keyboardWillDisappear()
@@ -46,10 +67,11 @@ final class KeyboardViewController: UIInputViewController {
     /// Returns whether it found the application to ask.
     func openContainingApp(_ url: URL) -> Bool {
         typealias OpenURL = @convention(c) (NSObject, Selector, NSURL, NSDictionary, NSObject?) -> Void
+        guard let applicationClass = NSClassFromString("UIApplication") else { return false }
         let selector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = self
         while let current = responder {
-            if current.isKind(of: NSClassFromString("UIApplication")!) {
+            if current.isKind(of: applicationClass), current.responds(to: selector) {
                 let open = unsafeBitCast(current.method(for: selector), to: OpenURL.self)
                 open(current, selector, url as NSURL, NSDictionary(), nil)
                 return true

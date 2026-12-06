@@ -2,9 +2,9 @@ import CryptoKit
 import Foundation
 import NaturalLanguage
 
-/// Qwen3.5-2B (Q4_K_M): the on-device cleanup model shared by the iPhone app,
-/// its keyboard, and the Mac app. The iPhone app downloads it into the App Group;
-/// the keyboard memory-maps it from there.
+/// SimplePolish 2B (fine-tuned Qwen3.5-2B, Q4_K_M): the on-device cleanup model
+/// shared by the iPhone app, its keyboard, and the Mac app. The iPhone app
+/// downloads it into the App Group; the keyboard memory-maps it from there.
 enum CleanupModel {
     static let displayName = CleanupPrompt.displayName
     static let fileName = CleanupPrompt.fileName
@@ -110,30 +110,97 @@ enum CleanupModel {
                 try cleanPieces(of: core, runner: runner).joined(separator: "\n\n"),
                 maximumSentences: Paragraphs.dictationMaximumSentences)
         case .keepTheWriters:
-            // Each line is cleaned alone and its answer kept on one line, so the
-            // model can't merge the writer's paragraphs or break them mid-thought.
-            // Only a long paragraph or a change of topic gets a new break.
-            var cleanedBlocks: [(text: String, isBreak: Bool)] = []
-            for block in blocks(of: core) {
-                guard !block.isBreak else {
-                    cleanedBlocks.append(block)
-                    continue
-                }
-                // The line's own indent and trailing spaces stay, as for the whole text.
-                let line = block.text.trimmingCharacters(in: .whitespaces)
-                let answer = line.isEmpty ? "" : Paragraphs.split(
-                    try cleanPieces(of: line, runner: runner)
-                        .map { $0.split(whereSeparator: \.isNewline).joined(separator: " ") }
-                        .joined(separator: " "),
-                    maximumSentences: Paragraphs.typedMaximumSentences)
-                if !answer.isEmpty, let lineRange = block.text.range(of: line) {
-                    cleanedBlocks.append((block.text[..<lineRange.lowerBound] + answer + block.text[lineRange.upperBound...], false))
-                } else {
-                    cleanedBlocks.append(("", false))
-                }
-            }
-            return joinDroppingEmptyLines(cleanedBlocks)
+            return try cleanPreservingParagraphBreaks(core, runner: runner)
         }
+    }
+
+    /// Cleans multi-line text while guaranteeing the writer's own paragraph and
+    /// line breaks stay intact. When the whole text fits in one piece, cleans it
+    /// in a single call so later lines (like bullet items) see the earlier
+    /// context and the prompt is only prefilled once; falls back to per-line
+    /// cleaning if the text is longer or if the model alters the line count.
+    private nonisolated static func cleanPreservingParagraphBreaks(
+        _ core: String,
+        runner: LlamaRunner
+    ) throws -> String {
+        let originalBlocks = blocks(of: core)
+        let filteredBlocks: [(text: String, isBreak: Bool)] = originalBlocks.map { block in
+            guard !block.isBreak else { return block }
+            let trimmed = block.text.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || CleanupPrompt.isPureFiller(trimmed) { return ("", false) }
+            return block
+        }
+        let prepared = joinDroppingEmptyLines(filteredBlocks)
+        guard !prepared.isEmpty else { return "" }
+
+        let preparedBlocks = blocks(of: prepared)
+        let preparedLines = preparedBlocks.filter { !$0.isBreak }
+        if preparedLines.count > 1,
+           let totalTokens = try? runner.tokenCount(prepared),
+           totalTokens <= maximumPieceTokens {
+            let builtPrompt = prompt(for: prepared)
+            let raw = try runner.complete(builtPrompt.segments, answerTokens: totalTokens + totalTokens / 4 + 64)
+            let cleaned = CleanupPrompt.cleanOutput(raw, input: prepared, tag: builtPrompt.tag)
+            if let aligned = alignCleanedLines(cleaned, with: preparedBlocks) {
+                return aligned
+            }
+        }
+
+        // Fallback (long multi-line notes or altered line count): clean each line alone.
+        var cleanedBlocks: [(text: String, isBreak: Bool)] = []
+        for block in preparedBlocks {
+            guard !block.isBreak else {
+                cleanedBlocks.append(block)
+                continue
+            }
+            let line = block.text.trimmingCharacters(in: .whitespaces)
+            let answer = line.isEmpty ? "" : Paragraphs.split(
+                try cleanPieces(of: line, runner: runner)
+                    .map { $0.split(whereSeparator: \.isNewline).joined(separator: " ") }
+                    .joined(separator: " "),
+                maximumSentences: Paragraphs.typedMaximumSentences)
+            if !answer.isEmpty, let lineRange = block.text.range(of: line) {
+                cleanedBlocks.append((block.text[..<lineRange.lowerBound] + answer + block.text[lineRange.upperBound...], false))
+            } else {
+                cleanedBlocks.append(("", false))
+            }
+        }
+        return joinDroppingEmptyLines(cleanedBlocks)
+    }
+
+    /// Re-attaches the writer's exact original break separators and indentation
+    /// to a whole-text cleanup when the model preserved the non-empty line count.
+    nonisolated static func alignCleanedLines(
+        _ cleaned: String,
+        with originalBlocks: [(text: String, isBreak: Bool)]
+    ) -> String? {
+        let cleanedLines = blocks(of: cleaned)
+            .filter { !$0.isBreak }
+            .map { $0.text.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        let nonEmptyOriginalLines = originalBlocks.filter {
+            !$0.isBreak && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        guard cleanedLines.count == nonEmptyOriginalLines.count else { return nil }
+
+        var lineIndex = 0
+        var rebuilt: [(text: String, isBreak: Bool)] = []
+        for block in originalBlocks {
+            guard !block.isBreak else {
+                rebuilt.append(block)
+                continue
+            }
+            guard !block.text.trimmingCharacters(in: .whitespaces).isEmpty else {
+                rebuilt.append(("", false))
+                continue
+            }
+            let cleanedLine = cleanedLines[lineIndex]
+            lineIndex += 1
+            let leadingSpaces = String(block.text.prefix { $0.isWhitespace })
+            let expanded = Paragraphs.split(cleanedLine, maximumSentences: Paragraphs.typedMaximumSentences)
+            rebuilt.append((leadingSpaces + expanded, false))
+        }
+        return joinDroppingEmptyLines(rebuilt)
     }
 
     enum Layout {
@@ -192,10 +259,11 @@ enum CleanupModel {
         return cleanedPieces
     }
 
-    /// The most tokens of text the model cleans in one go. With the shared 6-example
-    /// prompt (~480 tokens) and a matching answer (~689 tokens), that's a context
-    /// around 1,685 tokens, well inside `LlamaRunner.maximumContextTokens` (2,048).
-    static let maximumPieceTokens = 500
+    /// The most tokens of text the model cleans in one go. With the fine-tuned
+    /// prompt framing (100 tokens, or up to 110 with a fallback wrapper tag) and
+    /// a matching answer (up to 501 tokens), that's at most ~977 tokens, safely
+    /// inside `LlamaRunner.maximumContextTokens` (1,024).
+    static let maximumPieceTokens = 350
 
     /// Splits text into pieces of whole sentences, each at most `maximumPieceTokens`.
     /// A sentence longer than that (dictation can run on without a full stop) is split
@@ -246,7 +314,7 @@ enum CleanupModel {
         let file = open(url.path, O_RDONLY)
         guard file >= 0 else { throw CocoaError(.fileReadUnknown) }
         defer { close(file) }
-        let size = 4 * 1_048_576
+        let size = 1_048_576
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16_384)
         defer { buffer.deallocate() }
         while true {

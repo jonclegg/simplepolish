@@ -5,18 +5,21 @@ import llama
 ///
 /// Set up to fit inside a keyboard, which iOS kills past about 177 MB: the weights
 /// are memory-mapped and never copied, so their clean pages don't count against
-/// the limit; the context is sized to each prompt, and Qwen3.5-2B's hybrid
-/// recurrent+attention architecture keeps dirty llama.cpp buffers around 96 MiB
-/// even at the maximum piece size; and llama.cpp is told only one position per
-/// batch needs scores, so it doesn't reserve a buffer of scores for every
-/// position in the batch.
+/// the limit; the context is sized to each prompt; `microBatchTokens = 16` keeps
+/// the Metal compute scratch buffer around 16 MiB (saving ~47 MiB vs 64); and
+/// llama.cpp is told only one position per batch needs scores, so it doesn't
+/// reserve a buffer of scores for every position in the batch.
 final class LlamaRunner {
-    /// Room for the shared 6-example prompt (~480 tokens), a max piece (500 tokens),
-    /// and a matching cleaned answer (~689 tokens) with headroom.
-    static let maximumContextTokens = 2048
-    /// Small batches keep llama.cpp's working buffers small; whisper-polish measured
-    /// 64 against 256 at about 25 MB less at the peak.
+    /// Room for the fine-tuned system prompt framing (100–110 tokens), a max piece
+    /// (350 tokens), and a matching cleaned answer (up to 501 tokens) with headroom.
+    static let maximumContextTokens = 1024
+    /// Logical batch fed per `llama_decode` call during prefill.
     private static let batchTokens = 64
+    /// Physical micro-batch size: Metal compute scratch scales linearly with this.
+    /// 16 keeps compute scratch around ~16 MiB on Qwen3.5's 248k vocab (keeping
+    /// total keyboard peak RAM ~30–60 MB below iOS's ~177 MB Jetsam limit) while
+    /// prefilling the short ~100-token fine-tuned prompt in ~0.1–0.2 s.
+    private static let microBatchTokens = 16
 
     enum Failure: LocalizedError {
         case load, context, tooLong, answerRanOn, decode(Int32)
@@ -85,19 +88,19 @@ final class LlamaRunner {
         var params = llama_context_default_params()
         params.n_ctx = UInt32(contextTokens)
         params.n_batch = UInt32(Self.batchTokens)
-        params.n_ubatch = UInt32(Self.batchTokens)
+        params.n_ubatch = UInt32(Self.microBatchTokens)
         params.n_outputs_max = 1
         params.op_offload = true
         params.offload_kqv = true
         params.n_threads = 4
         params.n_threads_batch = 4
         params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED
-        params.type_k = GGML_TYPE_Q8_0
-        params.type_v = GGML_TYPE_Q8_0
+        params.type_k = GGML_TYPE_Q4_0
+        params.type_v = GGML_TYPE_Q4_0
         params.no_perf = true
         guard let context = llama_init_from_model(model, params) else { throw Failure.context }
         defer { llama_free(context) }
-        let sampler = llama_sampler_chain_init(llama_sampler_chain_default_params())!
+        guard let sampler = llama_sampler_chain_init(llama_sampler_chain_default_params()) else { throw Failure.context }
         defer { llama_sampler_free(sampler) }
         llama_sampler_chain_add(sampler, llama_sampler_init_greedy())
 

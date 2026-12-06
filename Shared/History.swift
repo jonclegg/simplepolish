@@ -68,7 +68,10 @@ enum History {
     }
 
     private static func append(_ line: Line) {
-        var data = try! JSONEncoder().encode(line)
+        guard var data = try? JSONEncoder().encode(line) else {
+            EventLog.write("history write failed: could not encode entry")
+            return
+        }
         data.append(UInt8(ascii: "\n"))
         // One append-mode write per line, so the app and the keyboard writing at
         // the same moment each add their line instead of overwriting the other's.

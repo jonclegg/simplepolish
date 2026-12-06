@@ -54,11 +54,11 @@ final class KeyboardModel {
     /// When the running Record or Polish is given up on. Polish moves it once it knows how long the text is.
     @ObservationIgnored private var deadline = ContinuousClock.now
 
-    /// A short Qwen3.5-2B cleanup takes a few seconds on an iPhone Air; past this,
-    /// something is wrong. Long text is cleaned in pieces and each typed line pays
-    /// its own prompt prefill, so budget scales with both length and line count.
+    /// A short SimplePolish 2B cleanup takes ~1–2 seconds on an iPhone Air; past this,
+    /// something is wrong. Long text is cleaned in pieces, so budget scales with
+    /// length and line count.
     private static func timeLimit(forCharacters count: Int, lines: Int = 1) -> Duration {
-        .seconds(45) + .seconds(count / 50) + .seconds(max(0, lines - 1) * 3)
+        .seconds(60) + .seconds(count / 25) + .seconds(max(0, lines - 1) * 2)
     }
     private static let fullAccessMessage = "Turn on Allow Full Access for SimplePolish in Settings > General > Keyboard > Keyboards."
 
@@ -91,7 +91,9 @@ final class KeyboardModel {
         guard let controller else { return }
         guard controller.hasFullAccess else { return notice = .message(Self.fullAccessMessage) }
         guard !isWorking else { return }
-        AppGroup.PendingTranscript.noteDocument(controller.textDocumentProxy.documentIdentifier)
+        if let document = controller.textDocumentProxy.safeDocumentIdentifier {
+            AppGroup.PendingTranscript.noteDocument(document)
+        }
         EventLog.write("keyboard record tapped")
         notice = controller.openContainingApp(AppGroup.recordURL)
             ? nil
@@ -103,8 +105,8 @@ final class KeyboardModel {
     /// when asked, through Type what you said, so an old recording never lands
     /// somewhere unexpected.
     func checkForRecording() {
-        guard let controller, controller.hasFullAccess, !isWorking else { return }
-        let document = controller.textDocumentProxy.documentIdentifier
+        guard let controller, controller.isShowing, controller.hasFullAccess, !isWorking else { return }
+        guard let document = controller.textDocumentProxy.safeDocumentIdentifier else { return }
         guard let pending = AppGroup.PendingTranscript.peek(for: document) else {
             hasWaitingRecording = false
             return
@@ -119,22 +121,22 @@ final class KeyboardModel {
 
     /// Cleans up and types the waiting recording here.
     func typeRecording() {
-        guard let controller, controller.hasFullAccess, !isWorking,
-              let pending = AppGroup.PendingTranscript.peek(for: controller.textDocumentProxy.documentIdentifier)
+        guard let controller, controller.isShowing, controller.hasFullAccess, !isWorking,
+              let document = controller.textDocumentProxy.safeDocumentIdentifier,
+              let pending = AppGroup.PendingTranscript.peek(for: document)
         else { return }
         let transcript = pending.text
         AppGroup.PendingTranscript.clear()
         hasWaitingRecording = false
         EventLog.write("keyboard got transcript chars=\(transcript.count)")
         let proxy = controller.textDocumentProxy
-        let document = proxy.documentIdentifier
         run("Cleaning up what you said…", job: .record, done: "Added what you said",
             timeLimit: Self.timeLimit(forCharacters: transcript.count)) { [self] in
             let cleaned: String
             do {
                 cleaned = try await CleanupModel.clean(transcript, layout: .makeParagraphs)
                 try checkStillShowing()
-                guard proxy.documentIdentifier == document else { throw DocumentReaderError.textChanged }
+                guard proxy.safeDocumentIdentifier == document else { throw DocumentReaderError.textChanged }
             } catch CleanupModel.Failure.empty {
                 throw RecordError.onlyFiller
             } catch {
@@ -163,7 +165,10 @@ final class KeyboardModel {
         guard controller.hasFullAccess else { return notice = .message(Self.fullAccessMessage) }
         guard !isWorking else { return }
         let proxy = controller.textDocumentProxy
-        let document = proxy.documentIdentifier
+        guard let document = proxy.safeDocumentIdentifier else {
+            notice = .message("Tap the text box and try Polish again.")
+            return
+        }
         run("Reading your text…", job: .polish, done: "Polished", timeLimit: Self.timeLimit(forCharacters: 0)) { [self] in
             let reader = DocumentReader(proxy: proxy)
             let started = Date()
@@ -180,7 +185,7 @@ final class KeyboardModel {
             let polished = try await CleanupModel.clean(text, layout: .keepTheWriters)
             // Replacing deletes backward from the cursor, so it must still be the field that was read.
             try checkStillShowing()
-            guard proxy.documentIdentifier == document else {
+            guard proxy.safeDocumentIdentifier == document else {
                 EventLog.write("keyboard text changed: another text box")
                 throw DocumentReaderError.textChanged
             }
@@ -262,7 +267,7 @@ final class KeyboardModel {
             pieces.append(words[start..<end].joined(separator: " ") + (end < words.count ? " " : ""))
         }
         for (index, piece) in pieces.enumerated() {
-            guard proxy.documentIdentifier == document else {
+            guard proxy.safeDocumentIdentifier == document else {
                 EventLog.write("keyboard stopped typing: the text box changed after \(index) of \(pieces.count) pieces")
                 throw TypingError.textBoxChanged
             }
@@ -328,5 +333,16 @@ final class KeyboardModel {
     enum RecordError: LocalizedError {
         case onlyFiller
         var errorDescription: String? { "Only heard filler words, so there's nothing to type." }
+    }
+}
+
+extension UITextDocumentProxy {
+    /// Reads `documentIdentifier` without Swift's nonnull Objective-C bridge,
+    /// which traps (`EXC_BREAKPOINT`) whenever UIKit returns `nil` while the
+    /// remote text document interface is attaching or tearing down.
+    var safeDocumentIdentifier: UUID? {
+        let selector = #selector(getter: UITextDocumentProxy.documentIdentifier)
+        guard responds(to: selector) else { return nil }
+        return perform(selector)?.takeUnretainedValue() as? UUID
     }
 }
