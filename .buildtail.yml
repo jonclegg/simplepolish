@@ -11,7 +11,8 @@ bundle_id: com.jonclegg.SimplePolish
 ota:
   app_display_name: SimplePolish
   s3_prefix: simplepolish/dev
-  base_url: https://yallware.com/simplepolish/dev
-  cloudfront_distribution_id: E5DW9A600TBJR
+  s3_bucket: wooten-labs-site-423173602168
+  base_url: https://wooten-labs.com/simplepolish/dev
+  cloudfront_distribution_id: E3NNL0QRWXIH24
   configuration: Release
   derived_data: build/ios/DerivedData-ota

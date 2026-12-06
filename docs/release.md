@@ -1,5 +1,13 @@
 # Release log
 
+## 2026-12-05 — Dev builds install from wooten-labs.com (PR_LINK)
+
+- **For users:** install dev builds from https://wooten-labs.com/simplepolish/dev/
+  in Safari on the iPhone. The old yallware.com page is no longer updated.
+- **Operator:** `buildtail --repo . --ota` now uploads to the wooten-labs.com
+  bucket and CloudFront. Needs the buildtail change that makes its /builds/
+  page link to the site it publishes to. Same few cents a month on S3.
+
 ## 2026-12-05 — Polish works in web text boxes with paragraphs ([#9](https://github.com/jonclegg/simplepolish/pull/9), [#10](https://github.com/jonclegg/simplepolish/pull/10))
 
 - **For users:** Polish in a text box on a web page (Hacker News replies,
