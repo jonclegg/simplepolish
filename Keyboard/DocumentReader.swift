@@ -48,9 +48,14 @@ struct DocumentReader {
 
     /// Deletes `original`, just read by `readWholeDocument`, so the caller can
     /// type its replacement, unless the cursor has since left the end of it.
-    func deleteWhatWasRead(_ original: String) throws {
+    /// Returns once the host shows the field empty: Safari applies deletes
+    /// a while after they're sent, and text typed before then lands wherever
+    /// its cursor happens to be on the way.
+    func deleteWhatWasRead(_ original: String) async throws {
         let before = proxy.documentContextBeforeInput ?? ""
-        guard (proxy.documentContextAfterInput ?? "").isEmpty, original.hasSuffix(before) else {
+        let after = proxy.documentContextAfterInput ?? ""
+        guard after.isEmpty, original.hasSuffix(Self.lineBeforeCursor(before)) else {
+            EventLog.write("keyboard text changed: read=\(original.debugDescription) before=\(before.debugDescription) after=\(after.debugDescription)")
             throw DocumentReaderError.textChanged
         }
         // The read ends with a step that showed nothing. After a line break
@@ -59,6 +64,20 @@ struct DocumentReader {
         // start of the field, where it does nothing.
         let unseenStep = before.last?.isNewline ?? true ? 1 : 0
         for _ in 0..<(original.count + unseenStep) { proxy.deleteBackward() }
+        guard try await wait(within: landingTimeout, until: { ($0.before ?? "").isEmpty && ($0.after ?? "").isEmpty }) else {
+            EventLog.write("keyboard field never showed empty: before=\(context.before.debugDescription) after=\(context.after.debugDescription)")
+            throw DocumentReaderError.notCleared
+        }
+    }
+
+    /// The line the cursor is on, up to the cursor, as the host shows it.
+    /// Only this line can be compared with text read or typed: hosts redraw
+    /// the line breaks before it. Safari shows a blank line between
+    /// paragraphs as a line break and a space, and that space as the start
+    /// of the next line.
+    static func lineBeforeCursor(_ before: String) -> Substring {
+        let start = before.lastIndex(where: \.isNewline).map(before.index(after:)) ?? before.startIndex
+        return before[start...].drop(while: \.isWhitespace)
     }
 
     private func moveToStart() async throws {
@@ -157,11 +176,13 @@ struct DocumentReader {
 enum DocumentReaderError: LocalizedError {
     case lostCursor
     case textChanged
+    case notCleared
 
     var errorDescription: String? {
         switch self {
         case .lostCursor: "Couldn't read the whole text. Select it and polish again."
         case .textChanged: "The text changed while polishing. Polish again."
+        case .notCleared: "Couldn't clear the text box to type the polished text. Your original is in History."
         }
     }
 }

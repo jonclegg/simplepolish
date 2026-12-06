@@ -180,13 +180,16 @@ final class KeyboardModel {
             let polished = try await CleanupModel.clean(text, layout: .keepTheWriters)
             // Replacing deletes backward from the cursor, so it must still be the field that was read.
             try checkStillShowing()
-            guard proxy.documentIdentifier == document else { throw DocumentReaderError.textChanged }
+            guard proxy.documentIdentifier == document else {
+                EventLog.write("keyboard text changed: document identifier changed")
+                throw DocumentReaderError.textChanged
+            }
             // Saved before deleting, so the old text is in History whatever happens next.
             let entry = History.Entry(id: UUID(), date: Date(), kind: .polish, before: text, after: polished)
             History.add(entry)
             isTyping = true
             // The reader left the cursor at the end of the field.
-            try reader.deleteWhatWasRead(text)
+            try await reader.deleteWhatWasRead(text)
             try await Self.typeOut(polished, into: proxy, document: document)
             lastChange = Change(historyID: entry.id, removed: text, written: polished)
         }
@@ -280,7 +283,8 @@ final class KeyboardModel {
         // must end the way the change left it, or the cursor has moved or the
         // text was edited since, and deleting would take the wrong characters.
         let before = proxy.documentContextBeforeInput ?? ""
-        guard !before.isEmpty, before.hasSuffix(String(change.written.suffix(before.count))) else {
+        let line = DocumentReader.lineBeforeCursor(before)
+        guard !before.isEmpty, change.written.hasSuffix(line) || line.hasSuffix(change.written) else {
             notice = .message("The text changed, so there's nothing to undo.")
             return
         }
