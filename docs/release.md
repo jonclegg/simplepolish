@@ -5,8 +5,9 @@
 - **For users:** Polish in a text box on a web page (Hacker News replies,
   for example) no longer stops with "The text changed while polishing" when
   the text has a blank line between paragraphs, and the polished text no
-  longer comes out with its first words in the middle. Undo of such a
-  polish works too.
+  longer comes out with its first words in the middle. Undo, and a second
+  Polish after it, work there too. Polish into such a box now types the
+  whole result at once instead of flowing in.
 - **Operator:** none. No new running cost.
 
 ## 2026-12-05 — MIT license ([#7](https://github.com/jonclegg/simplepolish/pull/7))
