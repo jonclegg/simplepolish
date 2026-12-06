@@ -67,8 +67,8 @@ prompt-injection traps (50 held-out + 15 unseen):
 | **SimplePolish 2B (fine-tuned)**    | **47 / 50** | **15 / 15** |
 
 Because the task is trained directly into the weights, the prompt shrinks from
-~790 tokens to ~75 tokens, cutting prefill latency and keeping peak keyboard
-memory well below iOS's ~177 MB Jetsam limit.
+~480 tokens (6 few-shot turns) to ~100 tokens, cutting prefill latency and
+keeping peak keyboard memory well below iOS's ~177 MB Jetsam limit.
 
 ## Get it
 

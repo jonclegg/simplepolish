@@ -88,7 +88,7 @@ changing either forces every user to re-grant everything.
 
 Cleanup runs on this Mac with SimplePolish 2B (fine-tuned Qwen3.5-2B, Q4_K_M,
 Apache 2.0): a 2B hybrid model trained directly for the shared prompt in
-`Shared/CleanupPrompt.swift` (~75 tokens, zero few-shot turns) to fix spelling
+`Shared/CleanupPrompt.swift` (~100 framing tokens, zero few-shot turns) to fix spelling
 (including phonetic and heavily mangled typos like `phintropic` ->
 `philanthropic`), fix contextual homophones and fragments into complete
 sentences, clean dictation fillers, stutters, and self-corrections, preserve

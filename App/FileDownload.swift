@@ -16,10 +16,16 @@ final class FileDownload: NSObject, URLSessionDownloadDelegate {
         }
     }
 
+    private enum State {
+        case idle
+        case waiting(CheckedContinuation<Void, Error>)
+        case finished(Result<Void, Error>)
+    }
+
     private let expectedBytes: Int
     private let destination: URL
     private let onBytes: @Sendable (Int) -> Void
-    private let continuation = OSAllocatedUnfairLock<CheckedContinuation<Void, Error>?>(initialState: nil)
+    private let state = OSAllocatedUnfairLock<State>(initialState: .idle)
 
     private init(expectedBytes: Int, destination: URL, onBytes: @escaping @Sendable (Int) -> Void) {
         self.expectedBytes = expectedBytes
@@ -36,7 +42,21 @@ final class FileDownload: NSObject, URLSessionDownloadDelegate {
         let task = session.downloadTask(with: url)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                download.continuation.withLock { $0 = continuation }
+                let earlyResult = download.state.withLock { state -> Result<Void, Error>? in
+                    switch state {
+                    case .idle:
+                        state = .waiting(continuation)
+                        return nil
+                    case .finished(let result):
+                        return result
+                    case .waiting:
+                        return nil
+                    }
+                }
+                if let earlyResult {
+                    continuation.resume(with: earlyResult)
+                    return
+                }
                 task.resume()
             }
         } onCancel: {
@@ -45,9 +65,17 @@ final class FileDownload: NSObject, URLSessionDownloadDelegate {
     }
 
     private func finish(_ result: Result<Void, Error>) {
-        let pending = continuation.withLock { state -> CheckedContinuation<Void, Error>? in
-            defer { state = nil }
-            return state
+        let pending = state.withLock { state -> CheckedContinuation<Void, Error>? in
+            switch state {
+            case .idle:
+                state = .finished(result)
+                return nil
+            case .waiting(let continuation):
+                state = .finished(result)
+                return continuation
+            case .finished:
+                return nil
+            }
         }
         pending?.resume(with: result)
     }

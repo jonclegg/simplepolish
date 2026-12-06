@@ -10,15 +10,15 @@ import llama
 /// llama.cpp is told only one position per batch needs scores, so it doesn't
 /// reserve a buffer of scores for every position in the batch.
 final class LlamaRunner {
-    /// Room for the fine-tuned system prompt (~75 tokens), a max piece (380 tokens),
-    /// and a matching cleaned answer (~539 tokens) with headroom.
+    /// Room for the fine-tuned system prompt framing (100–110 tokens), a max piece
+    /// (350 tokens), and a matching cleaned answer (up to 501 tokens) with headroom.
     static let maximumContextTokens = 1024
     /// Logical batch fed per `llama_decode` call during prefill.
     private static let batchTokens = 64
     /// Physical micro-batch size: Metal compute scratch scales linearly with this.
     /// 16 keeps compute scratch around ~16 MiB on Qwen3.5's 248k vocab (keeping
-    /// total keyboard peak RAM ~45–70 MB below iOS's ~177 MB Jetsam limit) while
-    /// prefilling the short ~75-token fine-tuned prompt in ~0.1–0.2 s.
+    /// total keyboard peak RAM ~30–60 MB below iOS's ~177 MB Jetsam limit) while
+    /// prefilling the short ~100-token fine-tuned prompt in ~0.1–0.2 s.
     private static let microBatchTokens = 16
 
     enum Failure: LocalizedError {

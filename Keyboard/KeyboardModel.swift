@@ -341,9 +341,8 @@ extension UITextDocumentProxy {
     /// which traps (`EXC_BREAKPOINT`) whenever UIKit returns `nil` while the
     /// remote text document interface is attaching or tearing down.
     var safeDocumentIdentifier: UUID? {
-        guard let object = self as? NSObject else { return nil }
         let selector = #selector(getter: UITextDocumentProxy.documentIdentifier)
-        guard object.responds(to: selector) else { return nil }
-        return object.perform(selector)?.takeUnretainedValue() as? UUID
+        guard responds(to: selector) else { return nil }
+        return perform(selector)?.takeUnretainedValue() as? UUID
     }
 }

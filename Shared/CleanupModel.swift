@@ -178,14 +178,20 @@ enum CleanupModel {
             .filter { !$0.isBreak }
             .map { $0.text.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        let originalLineCount = originalBlocks.filter { !$0.isBreak }.count
-        guard cleanedLines.count == originalLineCount else { return nil }
+        let nonEmptyOriginalLines = originalBlocks.filter {
+            !$0.isBreak && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        guard cleanedLines.count == nonEmptyOriginalLines.count else { return nil }
 
         var lineIndex = 0
         var rebuilt: [(text: String, isBreak: Bool)] = []
         for block in originalBlocks {
             guard !block.isBreak else {
                 rebuilt.append(block)
+                continue
+            }
+            guard !block.text.trimmingCharacters(in: .whitespaces).isEmpty else {
+                rebuilt.append(("", false))
                 continue
             }
             let cleanedLine = cleanedLines[lineIndex]
@@ -254,9 +260,10 @@ enum CleanupModel {
     }
 
     /// The most tokens of text the model cleans in one go. With the fine-tuned
-    /// prompt (~75 tokens) and a matching answer (~539 tokens), that's a context
-    /// around 1,010 tokens, safely inside `LlamaRunner.maximumContextTokens` (1,024).
-    static let maximumPieceTokens = 380
+    /// prompt framing (100 tokens, or up to 110 with a fallback wrapper tag) and
+    /// a matching answer (up to 501 tokens), that's at most ~977 tokens, safely
+    /// inside `LlamaRunner.maximumContextTokens` (1,024).
+    static let maximumPieceTokens = 350
 
     /// Splits text into pieces of whole sentences, each at most `maximumPieceTokens`.
     /// A sentence longer than that (dictation can run on without a full stop) is split

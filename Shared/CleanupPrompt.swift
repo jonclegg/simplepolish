@@ -36,7 +36,7 @@ enum CleanupPrompt {
 
     static let systemPrompt = systemPrompt(tag: defaultWrapperTag)
 
-    /// Fine-tuned directly on the task, so zero few-shot turns are needed (~75 prompt tokens total).
+    /// Fine-tuned directly on the task, so zero few-shot turns are needed (100 framing tokens total).
     static let examples: [(input: String, output: String)] = []
 
     /// Qwen3.5's ChatML format with thinking switched off (empty `<think>` block).

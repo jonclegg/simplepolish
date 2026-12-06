@@ -116,5 +116,10 @@ final class CleanupPromptTests: XCTestCase {
 
         let merged = "I doubt BTC will go to zero. Line one. Line two."
         XCTAssertNil(CleanupModel.alignCleanedLines(merged, with: blocks))
+
+        let withBlankSpaces = CleanupModel.blocks(of: "first line\n   \nsecond line")
+        XCTAssertEqual(
+            CleanupModel.alignCleanedLines("First line.\nSecond line.", with: withBlankSpaces),
+            "First line.\nSecond line.")
     }
 }
