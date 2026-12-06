@@ -137,6 +137,44 @@ final class SimplePolishUITests: XCTestCase {
         attach("polished again")
     }
 
+    // MARK: - 3c. Polish a web text area with two paragraphs
+
+    /// A reply box on a web page, like Hacker News: two paragraphs, a blank
+    /// line between them, and the cursor after a trailing space. The page is
+    /// served from the Mac by `python3 -m http.server 8765 -d UITests/Pages`.
+    func test3c_PolishCleansAWebTextAreaWithTwoParagraphs() {
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.launch()
+        XCUIDevice.shared.system.open(URL(string: "http://localhost:8765/reply.html")!)
+        let field = safari.webViews.textViews.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "No reply box")
+        field.tap()
+        switchToSimplePolish(in: safari)
+        waitUntilIdle(safari)
+        let original = field.value as? String ?? ""
+        attach("before polish")
+
+        safari.buttons["keyboardPolish"].tap()
+        let deadline = Date().addingTimeInterval(90)
+        while Date() < deadline, noticeText(in: safari).hasSuffix("…") {
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        let polished = field.value as? String ?? ""
+        print("POLISH web: notice=\(noticeText(in: safari)) text=\(polished.debugDescription)")
+        attach("after polish")
+        XCTAssertTrue(["", "Polished"].contains(noticeText(in: safari)), "Keyboard shows: \(noticeText(in: safari))")
+        XCTAssertNotEqual(polished, original)
+        XCTAssertTrue(polished.contains("imagine"), polished)
+        XCTAssertTrue(polished.contains("lesser"), polished)
+        XCTAssertEqual(polished.components(separatedBy: "disagree").count, 2, "First paragraph doubled or lost: \(polished)")
+
+        safari.buttons["keyboardUndo"].tap()
+        let restored = waitForValue(of: field, timeout: 5) { $0 == original }
+        print("UNDO web: notice=\(noticeText(in: safari)) text=\(restored.debugDescription)")
+        attach("undone")
+        XCTAssertEqual(restored, original)
+    }
+
     // MARK: - 3b. Switch back to the iOS keyboard
 
     func test3b_ABCButtonSwitchesToTheOtherKeyboard() {
@@ -296,7 +334,7 @@ final class SimplePolishUITests: XCTestCase {
         }
         for _ in 0..<6 {
             if host.buttons["keyboardPolish"].exists { return }
-            let next = host.buttons["Next keyboard"]
+            let next = host.buttons["Next keyboard"].firstMatch
             XCTAssertTrue(next.waitForExistence(timeout: 10), "No 🌐 key")
             next.tap()
             if host.buttons["keyboardPolish"].waitForExistence(timeout: 2) { return }

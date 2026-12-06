@@ -1,5 +1,14 @@
 # Release log
 
+## 2026-12-05 — Polish works in web text boxes with paragraphs ([#9](https://github.com/jonclegg/simplepolish/pull/9))
+
+- **For users:** Polish in a text box on a web page (Hacker News replies,
+  for example) no longer stops with "The text changed while polishing" when
+  the text has a blank line between paragraphs, and the polished text no
+  longer comes out with its first words in the middle. Undo of such a
+  polish works too.
+- **Operator:** none. No new running cost.
+
 ## 2026-12-05 — MIT license ([#7](https://github.com/jonclegg/simplepolish/pull/7))
 
 - **For users:** SimplePolish's code is MIT licensed, so anyone may use,
