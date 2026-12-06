@@ -37,6 +37,14 @@ final class AppModel {
     private(set) var microphone = AVAudioApplication.shared.recordPermission
     let recorder = Recorder()
 
+    /// App Review (guideline 4.2.3) wants the size shown and a yes before a
+    /// first-launch download. A phone that already has both models said yes before.
+    private(set) var isDownloadApproved = UserDefaults.standard.bool(forKey: AppModel.downloadApprovedKey)
+        || (Transcriber.isDownloaded && CleanupModel.isInstalled)
+    static let downloadSize = ByteCountFormatter.string(
+        fromByteCount: Int64(Transcriber.byteCount + CleanupModel.byteCount), countStyle: .file)
+    private static let downloadApprovedKey = "modelDownloadApproved"
+
     var isReady: Bool { speech == .ready && cleanup == .ready }
     var isSetUp: Bool { isReady && microphone == .granted && keyboardLastSeen != nil }
 
@@ -47,8 +55,15 @@ final class AppModel {
 
     // MARK: - Setup
 
+    func approveDownload() {
+        UserDefaults.standard.set(true, forKey: Self.downloadApprovedKey)
+        isDownloadApproved = true
+        prepare()
+    }
+
     /// Downloads and loads whichever model isn't ready. Safe to call each time the app comes to the front.
     func prepare() {
+        guard isDownloadApproved else { return }
         if speech == .waiting || isFailed(speech) {
             speech = .downloading(0)
             Task {
@@ -173,7 +188,9 @@ final class AppModel {
         isStartingRecording = true
         defer { isStartingRecording = false }
         guard Transcriber.isDownloaded else {
-            phase = .failed("The speech model is still downloading. Record once setup finishes.")
+            phase = .failed(isDownloadApproved
+                ? "The speech model is still downloading. Record once setup finishes."
+                : "Download the models first: tap Download under Setup.")
             return
         }
         do {

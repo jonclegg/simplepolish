@@ -21,8 +21,8 @@ enum AppGroup {
 
         /// The keyboard notes which text box Record was tapped in, so the
         /// recording types itself only there.
-        static func noteDocument(_ id: UUID) {
-            defaults.set(id.uuidString, forKey: documentKey)
+        static func noteDocument(_ id: UUID?) {
+            defaults.set(id?.uuidString, forKey: documentKey)
         }
 
         static func set(_ text: String, recordedAt date: Date = Date()) {
@@ -36,7 +36,7 @@ enum AppGroup {
 
         /// The waiting transcript, if any, and whether to type it here without
         /// asking: in the text box Record was tapped in, or shortly after recording. Left in place.
-        static func peek(for document: UUID) -> (text: String, date: Date, typesItself: Bool)? {
+        static func peek(for document: UUID?) -> (text: String, date: Date, typesItself: Bool)? {
             guard let value = defaults.dictionary(forKey: key),
                   let text = value["text"] as? String, let date = value["date"] as? Date else { return nil }
             let age = Date().timeIntervalSince(date)
@@ -45,7 +45,7 @@ enum AppGroup {
                 return nil
             }
             if value["waitsToBeAsked"] as? Bool == true { return (text, date, false) }
-            return (text, date, defaults.string(forKey: documentKey) == document.uuidString || age < typesItselfFor)
+            return (text, date, (document.map { defaults.string(forKey: documentKey) == $0.uuidString } ?? false) || age < typesItselfFor)
         }
 
         /// Keeps a transcript the keyboard couldn't type, for Type what you

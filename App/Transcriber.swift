@@ -74,6 +74,9 @@ actor Transcriber {
     /// Whether every model file is on the phone, so a recording can start before the model has loaded.
     static var isDownloaded: Bool { missingFiles.isEmpty }
 
+    /// The size of the whole download, for asking before it starts.
+    static var byteCount: Int { manifest.totalBytes }
+
     private static func load(onStage: @escaping @Sendable (Stage) -> Void) async throws -> AsrManager {
         let missing = missingFiles
         if !missing.isEmpty {

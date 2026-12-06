@@ -26,6 +26,12 @@ final class SimplePolishUITests: XCTestCase {
 
     func test1_SetupFinishesFromFreshInstall() {
         app.launch()
+        // A fresh install asks before its first download (App Review 4.2.3).
+        let download = app.buttons["downloadModels"]
+        if download.waitForExistence(timeout: 10) {
+            attach("asks before downloading")
+            download.tap()
+        }
         let speechReady = app.descendants(matching: .any)["Speech model Ready"]
         let cleanupReady = app.descendants(matching: .any)["Cleanup model Ready"]
         let setupRows = app.descendants(matching: .any)

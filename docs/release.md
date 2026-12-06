@@ -1,5 +1,21 @@
 # Release log
 
+## 2026-12-05 — Ready for the App Store ([#12](https://github.com/jonclegg/simplepolish/pull/12))
+
+- **For users:** a fresh install now shows the download size (1.76 GB) and
+  waits for a tap on Download before fetching the models, as App Review
+  requires. Phones that already have both models skip the question. The
+  keyboard no longer crashes in text boxes that don't identify themselves to
+  it, such as the Messages compose field, where it used to fall back to the
+  Apple keyboard as soon as it appeared.
+- **Operator:** `AppStore/` holds the store listing, review notes,
+  screenshots and the checklist of App Store Connect steps only the account
+  holder can do. `./scripts/release-appstore.sh archive|export|upload` makes
+  the Release archive and, once approved, the signed `.ipa` and the upload
+  (needs an App Store Connect API key). The iPhone app and keyboard now carry
+  privacy manifests. The Mac app stays a notarized direct download. A free
+  app costs nothing beyond the developer membership already paid.
+
 ## 2026-12-05 — Dev builds install from wooten-labs.com ([#11](https://github.com/jonclegg/simplepolish/pull/11))
 
 - **For users:** install dev builds from https://wooten-labs.com/simplepolish/dev/
