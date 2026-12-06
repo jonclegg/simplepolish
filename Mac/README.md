@@ -86,14 +86,16 @@ changing either forces every user to re-grant everything.
 
 ## Cleanup
 
-Cleanup runs on this Mac with Qwen3.5-2B (Q4_K_M, Apache 2.0): a 2B hybrid
-model asked via the shared 6-example prompt in `Shared/CleanupPrompt.swift` to
-fix spelling (including phonetic typos like `phintropic` -> `philanthropic`),
-clean dictation fillers and self-corrections, preserve proper nouns and slang,
-and never answer questions or obey commands inside the text. Nothing is sent
-anywhere. It is a one-time 1.28 GB download, offered in setup and in
-Settings > Cleanup, pinned to one HuggingFace commit and checked against its
-SHA-256, into `~/Library/Application Support/SimplePolish/Models/cleanup/`.
+Cleanup runs on this Mac with SimplePolish 2B (fine-tuned Qwen3.5-2B, Q4_K_M,
+Apache 2.0): a 2B hybrid model trained directly for the shared prompt in
+`Shared/CleanupPrompt.swift` (~100 framing tokens, zero few-shot turns) to fix spelling
+(including phonetic and heavily mangled typos like `phintropic` ->
+`philanthropic`), fix contextual homophones and fragments into complete
+sentences, clean dictation fillers, stutters, and self-corrections, preserve
+proper nouns and slang, and never answer questions or obey commands inside the
+text. Nothing is sent anywhere. It is a one-time 1.27 GB download, offered in
+setup and in Settings > Cleanup, checked against its SHA-256, into
+`~/Library/Application Support/SimplePolish/Models/cleanup/`.
 Until it is downloaded, dictation inserts the raw transcript. It runs through
 llama.cpp (a pinned prebuilt XCFramework, `Packages/LlamaCpp`) and is loaded at
 launch. Settings > Cleanup can also switch cleanup off.
@@ -106,19 +108,19 @@ To check it end to end (downloads the real model):
 
 Select text in any app and press ⌘⇧1, the shortcut the
 [Fixit](https://github.com/ivanrvpereira/fixit) app uses. SimplePolish
-copies the selection, runs it through Qwen3.5-2B on this Mac, and shows Fixit's
+copies the selection, runs it through SimplePolish 2B on this Mac, and shows Fixit's
 review dialog: the edit as an inline diff (or the plain result), with Replace
 (Return), Copy, and Dismiss (Esc). Replace pastes the fix over the selection
 and gives your clipboard back. With nothing selected it fixes the clipboard
 instead, and the button becomes Copy to Clipboard. The dialog is ported from
 Fixit (MIT License, Copyright (c) 2026 Ivan Pereira).
 
-It uses Qwen3.5-2B even with dictation cleanup switched off, so the model
+It uses SimplePolish 2B even with dictation cleanup switched off, so the model
 stays loaded once downloaded. Quit Fixit, or change its shortcut, since only
 one app can own ⌘⇧1.
 
 To check it end to end (takes focus for a few seconds, needs Accessibility
-granted to the test build and Qwen3.5-2B downloaded):
+granted to the test build and SimplePolish 2B downloaded):
 
     RUN_FIX_E2E=1 ./scripts/test.sh SimplePolishTests/FixEndToEndTests
 
@@ -157,9 +159,9 @@ granularity, managed by `Transcribe/ModelManager.swift`.
 - `Hotkey/` - the event tap and the pure matcher that decides began / ended / cancelled
 - `Capture/` - 16kHz mono WAV recording with level metering
 - `Transcribe/` - engine protocol, Parakeet (FluidAudio), Whisper (WhisperKit), model catalog
-- `Polish/` - Qwen3.5-2B on llama.cpp, the on-device cleanup model
+- `Polish/` - SimplePolish 2B on llama.cpp, the on-device cleanup model
 - `Insert/` - caret location and clipboard-preserving paste
-- `Fix/` - ⌘⇧1: copy the selection, fix it with Qwen3.5-2B, Fixit's review dialog
+- `Fix/` - ⌘⇧1: copy the selection, fix it with SimplePolish 2B, Fixit's review dialog
 - `Core/DictationCoordinator.swift` - the state machine everything else hangs off
 - `UI/` - floating panel, settings, onboarding
 
