@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-05 — Ready for the App Store (PR link added once opened)
+## 2026-12-05 — Ready for the App Store ([#12](https://github.com/jonclegg/simplepolish/pull/12))
 
 - **For users:** a fresh install now shows the download size (1.76 GB) and
   waits for a tap on Download before fetching the models, as App Review
