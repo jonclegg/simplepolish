@@ -2,7 +2,8 @@
 # release-appstore.sh — archive the iPhone app (with its keyboard) for the App
 # Store, and optionally export or upload it.
 #
-#   ./scripts/release-appstore.sh archive   # Release archive only. Talks to no one.
+#   ./scripts/release-appstore.sh archive   # Release archive only, signed with the development
+#                                           # profiles the dev builds already made.
 #   ./scripts/release-appstore.sh export    # + an App Store .ipa in build/appstore/export
 #   ./scripts/release-appstore.sh upload    # + upload to App Store Connect (TestFlight)
 #
@@ -16,8 +17,10 @@
 # The key file is read from ~/.appstoreconnect/private_keys/AuthKey_<ASC_KEY_ID>.p8.
 #
 # The version shown in the store is MARKETING_VERSION in project.yml. The build
-# number is the commit count, so every upload from a newer commit is accepted
+# number is main's commit count, so every upload from a newer main is accepted
 # (App Store Connect refuses a build number it has seen for that version).
+# Uploads run from main only: a feature branch's count can be higher than
+# main's later count, and then main's next upload would be refused.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -38,6 +41,7 @@ if [[ "$MODE" == upload ]]; then
   [[ -f "$KEY_PATH" ]] || fail "No API key at $KEY_PATH"
   # What gets uploaded must be a commit anyone can find again.
   [[ -z "$(git status --porcelain)" ]] || fail "Commit or discard local changes before uploading"
+  [[ "$(git rev-parse --abbrev-ref HEAD)" == main ]] || fail "Upload from main, so build numbers only go up"
 fi
 
 BUILD_NUMBER="$(git rev-list --count HEAD)"

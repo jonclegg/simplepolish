@@ -188,7 +188,9 @@ final class AppModel {
         isStartingRecording = true
         defer { isStartingRecording = false }
         guard Transcriber.isDownloaded else {
-            phase = .failed("The speech model is still downloading. Record once setup finishes.")
+            phase = .failed(isDownloadApproved
+                ? "The speech model is still downloading. Record once setup finishes."
+                : "Download the models first: tap Download under Setup.")
             return
         }
         do {

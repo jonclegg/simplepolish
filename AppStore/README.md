@@ -76,19 +76,21 @@ The wooten-labs.com pages these URLs point at (`/simplepolish/`,
 ./scripts/release-appstore.sh export
 ```
 
-Archives Release and builds the App Store `.ipa` locally. This is the first
-step that contacts Apple: Xcode creates the two App Store provisioning
-profiles (app and keyboard) in the developer account. A clean way to check
+Archives Release and builds the App Store `.ipa` locally. Xcode creates the
+two App Store provisioning profiles (app and keyboard) in the developer
+account here; `archive` alone only uses the development profiles the dev
+builds already made. A clean way to check
 signing before uploading anything.
 
 ```bash
 ASC_KEY_ID=<key id> ASC_ISSUER_ID=<issuer id> ./scripts/release-appstore.sh upload
 ```
 
-Uploads to App Store Connect. The build shows under TestFlight once Apple
+Uploads to App Store Connect. Run it from an up-to-date `main` (the script
+refuses other branches). The build shows under TestFlight once Apple
 processes it (10–30 minutes, with an email). Install it from TestFlight on a
-phone first; it's the exact binary review gets. The build number is the commit
-count, so each upload must come from a newer commit; bump `MARKETING_VERSION`
+phone first; it's the exact binary review gets. The build number is main's commit
+count, so each upload must come from a newer commit on main; bump `MARKETING_VERSION`
 in `project.yml` for each version after 1.0 is released.
 
 ## Where review is likely to push back
