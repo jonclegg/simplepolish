@@ -181,7 +181,7 @@ final class KeyboardModel {
             // Replacing deletes backward from the cursor, so it must still be the field that was read.
             try checkStillShowing()
             guard proxy.documentIdentifier == document else {
-                EventLog.write("keyboard text changed: document identifier changed")
+                EventLog.write("keyboard text changed: another text box")
                 throw DocumentReaderError.textChanged
             }
             // Saved before deleting, so the old text is in History whatever happens next.
@@ -249,9 +249,13 @@ final class KeyboardModel {
     /// At most about 24 pieces, so a long text still takes well under a second.
     /// Not cancellable: stopping halfway would leave half a sentence behind. It
     /// does stop if the person moves to another text box, so the rest never lands there.
+    /// Into an empty text box it types everything at once: right after the first
+    /// insert into an empty web text area, Safari puts its cursor back at the start
+    /// while still showing it after the insert, so the next piece lands ahead of it.
     private static func typeOut(_ text: String, into proxy: UITextDocumentProxy, document: UUID) async throws {
+        let empty = (proxy.documentContextBeforeInput ?? "").isEmpty && (proxy.documentContextAfterInput ?? "").isEmpty
         let words = text.split(separator: " ", omittingEmptySubsequences: false)
-        let wordsPerPiece = max(1, (words.count + 23) / 24)
+        let wordsPerPiece = empty ? words.count : max(1, (words.count + 23) / 24)
         var pieces: [String] = []
         for start in stride(from: 0, to: words.count, by: wordsPerPiece) {
             let end = min(start + wordsPerPiece, words.count)
@@ -264,6 +268,22 @@ final class KeyboardModel {
             }
             proxy.insertText(piece)
             if index < pieces.count - 1 { try? await Task.sleep(for: .milliseconds(30)) }
+        }
+        if empty { await showCursorAgain(in: proxy) }
+    }
+
+    /// After typing into a text box it had emptied, Safari stops showing the
+    /// text around the cursor, so the next Polish would find nothing and Undo
+    /// couldn't check what it would delete. A move away and back brings it back.
+    private static func showCursorAgain(in proxy: UITextDocumentProxy) async {
+        let deadline = ContinuousClock.now + .milliseconds(500)
+        while ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+            guard proxy.documentContextBeforeInput == nil, proxy.documentContextAfterInput == nil else { continue }
+            proxy.adjustTextPosition(byCharacterOffset: -1)
+            try? await Task.sleep(for: .milliseconds(100))
+            proxy.adjustTextPosition(byCharacterOffset: 1)
+            return
         }
     }
 
@@ -283,13 +303,14 @@ final class KeyboardModel {
         // must end the way the change left it, or the cursor has moved or the
         // text was edited since, and deleting would take the wrong characters.
         let before = proxy.documentContextBeforeInput ?? ""
-        let line = DocumentReader.lineBeforeCursor(before)
-        guard !before.isEmpty, change.written.hasSuffix(line) || line.hasSuffix(change.written) else {
+        guard !before.isEmpty, DocumentReader.text(change.written, endsLike: before) || before.hasSuffix(change.written) else {
             notice = .message("The text changed, so there's nothing to undo.")
             return
         }
         for _ in 0..<change.written.count { proxy.deleteBackward() }
         proxy.insertText(change.removed)
+        // Undoing a Polish empties the box first; it only moves the cursor if Safari stopped showing it.
+        Task { await Self.showCursorAgain(in: proxy) }
         History.markUndone(change.historyID)
         confirm("Put back the way it was")
     }

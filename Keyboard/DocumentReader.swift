@@ -48,36 +48,53 @@ struct DocumentReader {
 
     /// Deletes `original`, just read by `readWholeDocument`, so the caller can
     /// type its replacement, unless the cursor has since left the end of it.
-    /// Returns once the host shows the field empty: Safari applies deletes
-    /// a while after they're sent, and text typed before then lands wherever
-    /// its cursor happens to be on the way.
+    /// Returns once the host shows the field empty: Safari applies
+    /// deletes a while after they're sent, and text typed before then lands
+    /// wherever its cursor happens to be on the way. Once the deletes are
+    /// sent nothing cancels this, so the replacement is always typed.
     func deleteWhatWasRead(_ original: String) async throws {
         let before = proxy.documentContextBeforeInput ?? ""
         let after = proxy.documentContextAfterInput ?? ""
-        guard after.isEmpty, original.hasSuffix(Self.lineBeforeCursor(before)) else {
-            EventLog.write("keyboard text changed: read=\(original.debugDescription) before=\(before.debugDescription) after=\(after.debugDescription)")
+        guard after.isEmpty, Self.text(original, endsLike: before) else {
+            EventLog.write("keyboard text changed: read chars=\(original.count) before chars=\(before.count) after chars=\(after.count)")
             throw DocumentReaderError.textChanged
         }
+        try Task.checkCancellation()
         // The read ends with a step that showed nothing. After a line break
         // that can be a step between blank lines, so the cursor may be one
         // past what was read. If it isn't, the extra delete lands at the
         // start of the field, where it does nothing.
         let unseenStep = before.last?.isNewline ?? true ? 1 : 0
         for _ in 0..<(original.count + unseenStep) { proxy.deleteBackward() }
-        guard try await wait(within: landingTimeout, until: { ($0.before ?? "").isEmpty && ($0.after ?? "").isEmpty }) else {
-            EventLog.write("keyboard field never showed empty: before=\(context.before.debugDescription) after=\(context.after.debugDescription)")
-            throw DocumentReaderError.notCleared
+        // Hosts apply deletes one at a time, so a long text takes longer to clear.
+        let deadline = ContinuousClock.now + max(landingTimeout, .milliseconds(original.count * 5))
+        // Safari shows nothing before the cursor while deletes after it are
+        // still on their way, so the field must show empty on both sides.
+        var cleared: Bool { context.before ?? "" == "" && context.after ?? "" == "" }
+        while !cleared, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        if !cleared {
+            // A read that stopped at a blank line leaves text after the cursor,
+            // and typing then is what it always did. Stopping would leave the
+            // field without the text; the original is in History either way.
+            EventLog.write("keyboard field never showed empty: before chars=\((context.before ?? "").count) after chars=\((context.after ?? "").count)")
         }
     }
 
-    /// The line the cursor is on, up to the cursor, as the host shows it.
-    /// Only this line can be compared with text read or typed: hosts redraw
-    /// the line breaks before it. Safari shows a blank line between
-    /// paragraphs as a line break and a space, and that space as the start
-    /// of the next line.
-    static func lineBeforeCursor(_ before: String) -> Substring {
-        let start = before.lastIndex(where: \.isNewline).map(before.index(after:)) ?? before.startIndex
-        return before[start...].drop(while: \.isWhitespace)
+    /// Whether `before`, the text a host shows before the cursor, ends the way
+    /// `text` does. Only the line the cursor is on is compared character for
+    /// character: hosts redraw the line breaks before it. Safari shows a blank
+    /// line between paragraphs as a line break and a space, or as just the
+    /// space. When the host shows a line break, `text` must have one before
+    /// that line too, so a Return pressed since still shows.
+    static func text(_ text: String, endsLike before: String) -> Bool {
+        let lineBreak = before.lastIndex(where: \.isNewline)
+        let line = before[(lineBreak.map(before.index(after:)) ?? before.startIndex)...].drop(while: \.isWhitespace)
+        guard text.hasSuffix(line) else { return false }
+        guard lineBreak != nil else { return true }
+        let rest = text.dropLast(line.count)
+        return rest.reversed().first { !($0.isWhitespace && !$0.isNewline) }?.isNewline == true
     }
 
     private func moveToStart() async throws {
@@ -176,13 +193,11 @@ struct DocumentReader {
 enum DocumentReaderError: LocalizedError {
     case lostCursor
     case textChanged
-    case notCleared
 
     var errorDescription: String? {
         switch self {
         case .lostCursor: "Couldn't read the whole text. Select it and polish again."
         case .textChanged: "The text changed while polishing. Polish again."
-        case .notCleared: "Couldn't clear the text box to type the polished text. Your original is in History."
         }
     }
 }

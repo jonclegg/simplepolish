@@ -147,7 +147,7 @@ final class SimplePolishUITests: XCTestCase {
         safari.launch()
         XCUIDevice.shared.system.open(URL(string: "http://localhost:8765/reply.html")!)
         let field = safari.webViews.textViews.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 20), "No reply box")
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "No reply box. Is the page server running? python3 -m http.server 8765 -d UITests/Pages")
         field.tap()
         switchToSimplePolish(in: safari)
         waitUntilIdle(safari)
@@ -166,6 +166,8 @@ final class SimplePolishUITests: XCTestCase {
         XCTAssertNotEqual(polished, original)
         XCTAssertTrue(polished.contains("imagine"), polished)
         XCTAssertTrue(polished.contains("lesser"), polished)
+        XCTAssertTrue(polished.hasPrefix("I couldn"), "Words out of order: \(polished)")
+        XCTAssertTrue(polished.contains("\n\n"), "Paragraph break lost: \(polished)")
         XCTAssertEqual(polished.components(separatedBy: "disagree").count, 2, "First paragraph doubled or lost: \(polished)")
 
         safari.buttons["keyboardUndo"].tap()
@@ -173,6 +175,17 @@ final class SimplePolishUITests: XCTestCase {
         print("UNDO web: notice=\(noticeText(in: safari)) text=\(restored.debugDescription)")
         attach("undone")
         XCTAssertEqual(restored, original)
+
+        // Safari still shows the keyboard the text after Undo, so Polish reads it all again.
+        safari.buttons["keyboardPolish"].tap()
+        let again = Date().addingTimeInterval(90)
+        while Date() < again, noticeText(in: safari).hasSuffix("…") {
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        let polishedAgain = field.value as? String ?? ""
+        print("POLISH again web: notice=\(noticeText(in: safari)) text=\(polishedAgain.debugDescription)")
+        XCTAssertTrue(["", "Polished"].contains(noticeText(in: safari)), "Keyboard shows: \(noticeText(in: safari))")
+        XCTAssertTrue(polishedAgain.hasPrefix("I couldn") && polishedAgain.contains("lesser"), polishedAgain)
     }
 
     // MARK: - 3b. Switch back to the iOS keyboard
