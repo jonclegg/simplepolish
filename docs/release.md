@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-05 — Dev builds install from wooten-labs.com (PR_LINK)
+## 2026-12-05 — Dev builds install from wooten-labs.com ([#11](https://github.com/jonclegg/simplepolish/pull/11))
 
 - **For users:** install dev builds from https://wooten-labs.com/simplepolish/dev/
   in Safari on the iPhone. The old yallware.com page is no longer updated.
