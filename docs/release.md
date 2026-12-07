@@ -21,14 +21,14 @@
     logging in `EventLog.swift` on physical iOS devices.
 - **Operator:** One-time training cost was ~$4.05 (~$2.26 OpenRouter dataset
   generation + ~$1.79 AWS EC2 `g6.2xlarge` spot in `us-east-1`, terminated
-  after export and evaluation). **Before merging / shipping**, publish the
-  verified compat GGUF (`SHA-256: 95bd589d92e4428c0d8ddfc2ee00f02bc371af5452d77eea19e2b124f47579b4`,
-  `1,285,209,568` bytes) to
-  `s3://whisper-polish-models-423173602168/polish/simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf`
-  (CloudFront `https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf`,
-  a few cents/month). Existing iPhone installs download it automatically on
-  next launch and remove `simplepolish-qwen3.5-2b-v2-Q4_K_M.gguf` once SHA-256
-  verification passes; Mac users click Download once in Settings > Cleanup.
+  after export and evaluation). The verified 1.29 GB model
+  (`SHA-256: 95bd589d92e4428c0d8ddfc2ee00f02bc371af5452d77eea19e2b124f47579b4`,
+  `1,285,209,568` bytes) is hosted on our CloudFront mirror
+  (`https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf`,
+  a few cents/month S3 storage + CloudFront transfer). Existing iPhone installs
+  download it automatically on next launch and remove
+  `simplepolish-qwen3.5-2b-v2-Q4_K_M.gguf` once SHA-256 verification passes;
+  Mac users click Download once in Settings > Cleanup.
 
 ## 2026-12-06 — Fine-tuned SimplePolish 2B cleanup model and keyboard crash fix ([#13](https://github.com/jonclegg/simplepolish/pull/13))
 
