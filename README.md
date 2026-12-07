@@ -50,21 +50,23 @@ either device.
 - **Speech to text** runs on-device with Parakeet (or Whisper on the Mac, if you
   prefer it).
 - **Cleanup** runs on-device with **SimplePolish 2B** (fine-tuned [Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B),
-  Apache 2.0, 1.27 GB Q4_K_M) through [llama.cpp](https://github.com/ggml-org/llama.cpp) on the GPU.
+  Apache 2.0, 1.29 GB Q4_K_M) through [llama.cpp](https://github.com/ggml-org/llama.cpp) on the GPU.
 - Nothing you say or type is uploaded, logged to a server, or used to train
   anything. The only network traffic is the one-time model download, and every
   model file is pinned to a fixed version and checked against its SHA-256 before use.
 
 ## How good is the cleanup?
 
-On a 65-case benchmark of real iPhone polish failures, brutal thumb typos,
-contextual homophones, spoken stutters/self-corrections, fragments, slang, and
-prompt-injection traps (50 held-out + 15 unseen):
+On a 37-case held-out benchmark of Jon's real iPhone polish posts (up to 1,225
+characters), QWERTY real-word typos, iOS autocorrect substitutions, tense
+preservation, spoken stutters, and prompt-injection traps:
 
-| Model                               | Held-out 50 | Fresh 15 |
-| ----------------------------------- | ----------- | -------- |
-| Base Qwen3.5-2B                     | 32 / 50     | —        |
-| **SimplePolish 2B (fine-tuned)**    | **47 / 50** | **15 / 15** |
+| Model                                | Strict 37 | Real iPhone 17 |
+| ------------------------------------ | --------- | -------------- |
+| Base Qwen3.5-4B (doesn't fit iPhone) | 18 / 37   | 7 / 17         |
+| SimplePolish 2B v2                   | 19 / 37   | 6 / 17         |
+| **SimplePolish 2B v3 (Apple Metal)** | **27 / 37** | **9 / 17**   |
+| **SimplePolish 2B v3 (CUDA)**        | **28 / 37** | **10 / 17**  |
 
 Because the task is trained directly into the weights, the prompt shrinks from
 ~480 tokens (6 few-shot turns) to ~100 tokens, cutting prefill latency and

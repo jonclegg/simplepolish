@@ -228,7 +228,7 @@ the same apps.
       progress, then "Installed". "Start dictating" does not wait for it
 - [ ] Before SimplePolish 2B is downloaded, a dictation inserts the raw transcript
       straight away: no "Polishing" stage, no error in the panel
-- [ ] Settings > Cleanup offers "Download (1.27 GB)", shows progress, then
+- [ ] Settings > Cleanup offers "Download (1.29 GB)", shows progress, then
       "Ready". Delete puts it back to "Not downloaded", and the next
       dictation inserts the raw transcript
 - [ ] With SimplePolish 2B downloaded and Wi-Fi off, a dictation with "um" and a

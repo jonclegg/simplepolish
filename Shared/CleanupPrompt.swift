@@ -4,24 +4,25 @@ import Foundation
 /// the iPhone app, its keyboard, and the Mac app so both platforms stay in lockstep.
 enum CleanupPrompt {
     static let displayName = "SimplePolish 2B"
-    static let fileName = "simplepolish-qwen3.5-2b-v2-Q4_K_M.gguf"
-    static let sizeLabel = "1.27 GB"
-    static let byteCount = 1_274_396_128
-    static let sha256 = "e76cd9f4d34e4cfa97e17c4e85afdb3c2897029272afa655c10e06fdcdc2c618"
+    static let fileName = "simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf"
+    static let sizeLabel = "1.29 GB"
+    static let byteCount = 1_285_209_568
+    static let sha256 = "95bd589d92e4428c0d8ddfc2ee00f02bc371af5452d77eea19e2b124f47579b4"
 
     /// Fine-tuned Qwen3.5-2B (Q4_K_M) hosted on our CloudFront mirror and verified by SHA-256.
     static let remoteURL = URL(string:
-        "https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-qwen3.5-2b-v2-Q4_K_M.gguf")!
+        "https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf")!
 
-    /// Earlier cleanup model files removed after the new model is verified in place.
-    static let supersededFileNames = [
+    /// Earlier cleanup model files (including interrupted iOS `.partial` and Mac
+    /// `.unverified` / `.unverified.partial` transfers) removed after the new model is verified in place.
+    static let supersededFileNames: [String] = [
+        "simplepolish-qwen3.5-2b-v2-Q4_K_M.gguf",
         "Qwen3.5-4B-Q4_K_M.gguf",
-        "Qwen3.5-4B-Q4_K_M.gguf.partial",
         "Qwen3.5-2B-Q4_K_M.gguf",
-        "Qwen3.5-2B-Q4_K_M.gguf.partial",
         "s1-mini-q4_k_m.gguf",
-        "s1-mini-q4_k_m.gguf.partial",
-    ]
+    ].flatMap { base in
+        [base, "\(base).partial", "\(base).unverified", "\(base).unverified.partial"]
+    }
 
     static let defaultWrapperTag = "text"
 

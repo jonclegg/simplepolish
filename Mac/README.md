@@ -93,7 +93,7 @@ Apache 2.0): a 2B hybrid model trained directly for the shared prompt in
 `philanthropic`), fix contextual homophones and fragments into complete
 sentences, clean dictation fillers, stutters, and self-corrections, preserve
 proper nouns and slang, and never answer questions or obey commands inside the
-text. Nothing is sent anywhere. It is a one-time 1.27 GB download, offered in
+text. Nothing is sent anywhere. It is a one-time 1.29 GB download, offered in
 setup and in Settings > Cleanup, checked against its SHA-256, into
 `~/Library/Application Support/SimplePolish/Models/cleanup/`.
 Until it is downloaded, dictation inserts the raw transcript. It runs through

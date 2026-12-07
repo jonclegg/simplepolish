@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// A short record of what the app and keyboard did (setup steps, recordings,
 /// each cleanup step), with timings and memory, written line by line so work
@@ -13,7 +14,13 @@ enum EventLog {
     static func write(_ event: String) {
         let stamp = Date().formatted(.iso8601.time(includingFractionalSeconds: true))
         let source = Bundle.main.bundleIdentifier?.hasSuffix(".Keyboard") == true ? "keyboard" : "app"
-        let line = Data("\(stamp) \(source) \(event) footprint=\(footprintMB())MB\n".utf8)
+        let available: String
+        #if os(iOS) && !targetEnvironment(simulator)
+        available = " avail=\(Int(os_proc_available_memory() / 1_048_576))MB"
+        #else
+        available = ""
+        #endif
+        let line = Data("\(stamp) \(source) \(event) footprint=\(footprintMB())MB\(available)\n".utf8)
         if let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? Int, size > maximumBytes,
            let old = try? Data(contentsOf: url) {
             try? old.suffix(maximumBytes / 2).write(to: url)
