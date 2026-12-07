@@ -1,5 +1,36 @@
 # Release log
 
+## 2026-12-07 — SimplePolish 2B v3 cleanup model for thumb-typed posts and autocorrect errors
+
+- **For users:**
+  - **Far fewer wrong-word substitutions and missed thumb typos:** Polish and
+    dictation cleanup on iPhone and Mac now run **SimplePolish 2B v3** (freshly
+    fine-tuned Qwen3.5-2B, 4-bit Q4_K_M GGUF, 1.29 GB) trained on a clean-first
+    25,811-pair dataset covering real multi-paragraph posts (up to 1,443
+    characters), QWERTY adjacent-key real-word typos, iOS autocorrect
+    substitutions, tense preservation, and literal XML/code tags.
+  - On our 37-case held-out benchmark of Jon's real iPhone polish posts and
+    unseen edge cases, strict accuracy jumped from **19/37 (51.4%)** on v2
+    (**6/17** real iPhone posts) to **28/37 (75.7%)** on CUDA / **27/37
+    (73.0%)** on Apple Metal (**10/17** strict, **13/17** functionally clean on
+    real iPhone posts) with zero hallucinations and zero tense-flipping
+    regressions.
+  - **Stays on 2B for iPhone keyboard stability:** A live probe of
+    `Qwen3.5-4B-Q4_K_M` on iPhone Air hit `244–259 MB` peak RAM and was killed
+    by iOS Jetsam ~5 seconds into keyboard polish. SimplePolish 2B v3 keeps the
+    exact same `~64 MB` load delta as v2 and adds `avail=XXXMB` memory headroom
+    logging in `EventLog.swift` on physical iOS devices.
+- **Operator:** One-time training cost was ~$4.05 (~$2.26 OpenRouter dataset
+  generation + ~$1.79 AWS EC2 `g6.2xlarge` spot in `us-east-1`, terminated
+  after export and evaluation). **Before merging / shipping**, publish the
+  verified compat GGUF (`SHA-256: 95bd589d92e4428c0d8ddfc2ee00f02bc371af5452d77eea19e2b124f47579b4`,
+  `1,285,209,568` bytes) to
+  `s3://whisper-polish-models-423173602168/polish/simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf`
+  (CloudFront `https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf`,
+  a few cents/month). Existing iPhone installs download it automatically on
+  next launch and remove `simplepolish-qwen3.5-2b-v2-Q4_K_M.gguf` once SHA-256
+  verification passes; Mac users click Download once in Settings > Cleanup.
+
 ## 2026-12-06 — Fine-tuned SimplePolish 2B cleanup model and keyboard crash fix ([#13](https://github.com/jonclegg/simplepolish/pull/13))
 
 - **For users:**
