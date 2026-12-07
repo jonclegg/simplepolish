@@ -13,17 +13,16 @@ enum CleanupPrompt {
     static let remoteURL = URL(string:
         "https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf")!
 
-    /// Earlier cleanup model files removed after the new model is verified in place.
-    static let supersededFileNames = [
+    /// Earlier cleanup model files (including interrupted iOS `.partial` and Mac
+    /// `.unverified` / `.unverified.partial` transfers) removed after the new model is verified in place.
+    static let supersededFileNames: [String] = [
         "simplepolish-qwen3.5-2b-v2-Q4_K_M.gguf",
-        "simplepolish-qwen3.5-2b-v2-Q4_K_M.gguf.partial",
         "Qwen3.5-4B-Q4_K_M.gguf",
-        "Qwen3.5-4B-Q4_K_M.gguf.partial",
         "Qwen3.5-2B-Q4_K_M.gguf",
-        "Qwen3.5-2B-Q4_K_M.gguf.partial",
         "s1-mini-q4_k_m.gguf",
-        "s1-mini-q4_k_m.gguf.partial",
-    ]
+    ].flatMap { base in
+        [base, "\(base).partial", "\(base).unverified", "\(base).unverified.partial"]
+    }
 
     static let defaultWrapperTag = "text"
 

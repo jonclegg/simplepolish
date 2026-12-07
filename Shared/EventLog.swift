@@ -14,8 +14,12 @@ enum EventLog {
     static func write(_ event: String) {
         let stamp = Date().formatted(.iso8601.time(includingFractionalSeconds: true))
         let source = Bundle.main.bundleIdentifier?.hasSuffix(".Keyboard") == true ? "keyboard" : "app"
-        let availableBytes = os_proc_available_memory()
-        let available = availableBytes > 0 ? " avail=\(Int(availableBytes / 1_048_576))MB" : ""
+        let available: String
+        #if os(iOS) && !targetEnvironment(simulator)
+        available = " avail=\(Int(os_proc_available_memory() / 1_048_576))MB"
+        #else
+        available = ""
+        #endif
         let line = Data("\(stamp) \(source) \(event) footprint=\(footprintMB())MB\(available)\n".utf8)
         if let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? Int, size > maximumBytes,
            let old = try? Data(contentsOf: url) {

@@ -65,7 +65,8 @@ preservation, spoken stutters, and prompt-injection traps:
 | ------------------------------------ | --------- | -------------- |
 | Base Qwen3.5-4B (doesn't fit iPhone) | 18 / 37   | 7 / 17         |
 | SimplePolish 2B v2                   | 19 / 37   | 6 / 17         |
-| **SimplePolish 2B v3 (current)**     | **28 / 37** | **10 / 17**  |
+| **SimplePolish 2B v3 (Apple Metal)** | **27 / 37** | **9 / 17**   |
+| **SimplePolish 2B v3 (CUDA)**        | **28 / 37** | **10 / 17**  |
 
 Because the task is trained directly into the weights, the prompt shrinks from
 ~480 tokens (6 few-shot turns) to ~100 tokens, cutting prefill latency and

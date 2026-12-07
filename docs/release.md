@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-07 — SimplePolish 2B v3 cleanup model for thumb-typed posts and autocorrect errors
+## 2026-12-07 — SimplePolish 2B v3 cleanup model for thumb-typed posts and autocorrect errors ([#14](https://github.com/jonclegg/simplepolish/pull/14))
 
 - **For users:**
   - **Far fewer wrong-word substitutions and missed thumb typos:** Polish and
@@ -11,10 +11,9 @@
     substitutions, tense preservation, and literal XML/code tags.
   - On our 37-case held-out benchmark of Jon's real iPhone polish posts and
     unseen edge cases, strict accuracy jumped from **19/37 (51.4%)** on v2
-    (**6/17** real iPhone posts) to **28/37 (75.7%)** on CUDA / **27/37
-    (73.0%)** on Apple Metal (**10/17** strict, **13/17** functionally clean on
-    real iPhone posts) with zero hallucinations and zero tense-flipping
-    regressions.
+    (**6/17** real iPhone posts) to **27/37 (73.0%)** on Apple Metal (**9/17**
+    real iPhone strict) and **28/37 (75.7%)** on CUDA (**10/17** real iPhone
+    strict) with zero hallucinations and zero tense-flipping regressions.
   - **Stays on 2B for iPhone keyboard stability:** A live probe of
     `Qwen3.5-4B-Q4_K_M` on iPhone Air hit `244–259 MB` peak RAM and was killed
     by iOS Jetsam ~5 seconds into keyboard polish. SimplePolish 2B v3 keeps the
