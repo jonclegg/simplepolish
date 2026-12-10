@@ -88,16 +88,17 @@ final class AppModel {
     }
 
     private func installCleanupModel() async throws {
+        sweepStaleDownloads()
         if CleanupModel.isInstalled {
             CleanupModel.removeSupersededFiles()
             return
         }
-        sweepStaleDownloads()
         let started = Date()
         EventLog.write("cleanup download start")
-        // Checked under a temporary name, so the keyboard never sees a file that isn't verified.
-        let download = CleanupModel.fileURL.deletingLastPathComponent()
+        // Checked under a temporary name, so the keyboard never sees a bundle that isn't verified.
+        let download = CleanupModel.directoryURL
             .appendingPathComponent("\(UUID().uuidString).download")
+        defer { try? FileManager.default.removeItem(at: download) }
         try await FileDownload.fetch(CleanupModel.remoteURL, expectedBytes: CleanupModel.byteCount, to: download) { bytes in
             Task { @MainActor in
                 if case .downloading = self.cleanup { self.cleanup = .downloading(Double(bytes) / Double(CleanupModel.byteCount)) }
@@ -106,19 +107,16 @@ final class AppModel {
         cleanup = .checking
         let digest = try await Task.detached { try CleanupModel.fileSHA256(at: download) }.value
         guard digest == CleanupModel.sha256 else {
-            try? FileManager.default.removeItem(at: download)
             throw SetupError.checksum
         }
-        if CleanupModel.isInstalled {
-            // Another download finished first; keep that one.
-            try FileManager.default.removeItem(at: download)
-        } else {
-            // Clear any truncated or corrupt file at the destination before moving.
-            try? FileManager.default.removeItem(at: CleanupModel.fileURL)
-            try FileManager.default.moveItem(at: download, to: CleanupModel.fileURL)
+        cleanup = .preparing
+        if !CleanupModel.isInstalled {
+            try await Task.detached(priority: .userInitiated) {
+                try await CleanupModel.installVerifiedArchive(at: download)
+            }.value
         }
         CleanupModel.removeSupersededFiles()
-        EventLog.write(String(format: "cleanup download done %.1fs", Date().timeIntervalSince(started)))
+        EventLog.write(String(format: "cleanup install done %.1fs", Date().timeIntervalSince(started)))
     }
 
     private func sweepStaleDownloads() {
@@ -126,7 +124,7 @@ final class AppModel {
             at: CleanupModel.directoryURL,
             includingPropertiesForKeys: nil
         ) else { return }
-        for entry in entries where entry.pathExtension == "download" {
+        for entry in entries where entry.pathExtension == "download" || entry.lastPathComponent.hasPrefix("staging-") {
             try? FileManager.default.removeItem(at: entry)
         }
     }

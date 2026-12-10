@@ -1,5 +1,54 @@
 # Release log
 
+## 2026-12-10 — SimplePolish v6 iPhone CoreML Edit-Tagger + Noisy-Channel MLM + Phonetic/QWERTY Spelling Engine ([#16](https://github.com/jonclegg/simplepolish/pull/16))
+
+- **For users:**
+  - **7× better on unseen real iPhone posts, 10× faster, and well inside iOS keyboard RAM:**
+    iPhone cleanup switches from `SimplePolish 120M` (generative Gemma-3 on `llama.cpp`/Metal)
+    to **SimplePolish v6**, a 4-stage blended architecture running entirely on **Apple's Neural
+    Engine** via CoreML (zero Metal GPU, so cleanup runs faster and never hits iOS background GPU
+    restrictions):
+    1. **Layer 1 (`Shared/SpellingEngine.swift`):** combines `UITextChecker`, Double Metaphone
+       phonetic matching, QWERTY-weighted Damerau-Levenshtein distance, a 62k modern English
+       frequency lexicon (filtering out proper-noun noise while protecting modern terms like
+       `normies`, `backend`, `debugging`, `lidar`), and missing-apostrophe contraction repair
+       (`dont` → `don't`, `cant` → `can't`).
+    2. **Stage 1–2 (Noisy-Channel Bidirectional MLM):** uses a tiny 0.64M-parameter residual MLM
+       head KL-distilled from `roberta-base` onto the frozen `gector-roberta-base-5k` encoder,
+       with exact chain-rule multi-subword log-probability scoring via `vImage` + `vDSP` over the
+       memory-mapped (`mmap`) FP16 word embedding table to resolve severe spelling errors and
+       real-word confusables (`lessor` → `lesser`, `savor` → `savior`, `their`/`there`, `then`/`than`).
+    3. **Stage 3 (Iterative GECToR Edit-Tagging):** applies token-level grammar/tense/punctuation
+       edits (`will be get fired` → `will get fired`, `were made merged` → `were merged`,
+       `Elon build` → `Elon built`) using fixed-length 128-token ANE inference without ever
+       inventing new typos or hallucinating rewrites.
+    4. **Stage 4 (Post-polish):** standardizes unambiguous tech acronyms (`SVG`, `CLI`, `SQL`,
+       `REST API`, `UI`, `AGI`, `BTC`) and mixed-case brands (`iOS`, `GitHub`, `OpenAI`,
+       `Tesla's`), capitalizes sentence starts, and preserves exact paragraph/bullet breaks.
+  - **Measured benchmarks (compiled Swift + CoreML INT8 on Apple Neural Engine):**
+    - **Unseen Dec 9–10 real iPhone posts:** **7/8 (87.5%)** — up from **1/8 (12.5%)** on
+      `SimplePolish 120M v4` (and ahead of Mac `SimplePolish 4B`'s 4/8 strict / 5/8 functional).
+    - **60-case torture suite:** **45/60 (75.0%)** strict (**15/16** adversarial unseen,
+      **5/5** autocorrect, **5/5** QWERTY real-word, **4/4** faithful voice, **3/3** prompt
+      injection, **1/1** multi-paragraph bullets).
+    - **Memory & speed:** **+37.8 MB** load RAM / **+51.5 MB** peak `phys_footprint` delta
+      (**53.3 MB** total process peak — >120 MB below iOS's ~177 MB keyboard Jetsam limit),
+      **~200–300 ms** load, **94.4 ms/case** average latency across all 68 cases.
+  - **Smaller iOS app binary:** removes `llama.cpp` (`Packages/LlamaCpp` and `Shared/LlamaRunner.swift`)
+    from iOS; Mac stays on **SimplePolish 4B** (`2.49 GB` GGUF via `Mac/Packages/LlamaCpp`).
+- **Operator:**
+  - **Training & export cost:** ~$0.07 total one-time AWS EC2 GPU spend (`g6.2xlarge` spot +
+    `g6.xlarge` L4 in `us-east-1`, both terminated immediately after completion).
+  - **Verified artifact (ready for CloudFront `polish/` upload once approved):**
+    - `simplepolish-edittagger-v6.aar` (LZFSE Apple Archive containing INT8 `SimplePolishEditTagger.mlpackage`,
+      mmap-able FP16 embeddings, tokenizer, edit tags, compact verb table, and clean English lexicon):
+      `154,963,119` bytes (`148 MB`), `SHA-256: c05c3b0fa100349b0a4421a49cbee056c1a0eeebae1a648f21b7b48746d4332d`
+      → `https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v6.aar`
+  - **Ongoing cost:** A few cents/month in S3 storage + CloudFront transfer. On iPhone, existing
+    installs download `simplepolish-edittagger-v6.aar`, extract via native `AppleArchive`, compile
+    `SimplePolishEditTagger.mlmodelc` once for the device's Neural Engine, and delete the `.mlpackage`,
+    `.aar`, and superseded `simplepolish-gemma3-120m-v4-Q4_K_M.gguf`.
+
 ## 2026-12-09 — SimplePolish v4 Gemma-3 cleanup models: 88.5 MB on iPhone, 4B on Mac ([#15](https://github.com/jonclegg/simplepolish/pull/15))
 
 - **For users:**

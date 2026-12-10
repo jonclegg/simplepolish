@@ -19,8 +19,6 @@ packages:
   FluidAudio:
     url: https://github.com/FluidInference/FluidAudio
     exactVersion: 0.15.5
-  LlamaCpp:
-    path: Packages/LlamaCpp
 targets:
   SimplePolish:
     type: application
@@ -52,9 +50,6 @@ targets:
     dependencies:
       - package: FluidAudio
       - target: SimplePolishKeyboard
-      # The keyboard loads llama.cpp from the app's Frameworks.
-      - package: LlamaCpp
-        product: llama
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
@@ -85,10 +80,6 @@ targets:
       properties:
         com.apple.security.application-groups:
           - "$(APP_GROUP_ID)"
-    dependencies:
-      - package: LlamaCpp
-        product: llama
-        embed: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).Keyboard

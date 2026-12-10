@@ -104,10 +104,11 @@ final class CleanupPromptTests: XCTestCase {
     }
 
     func testModelMetadataAndPromptHints() {
-        XCTAssertEqual(CleanupModel.displayName, "SimplePolish 120M")
-        XCTAssertEqual(CleanupModel.fileName, "simplepolish-gemma3-120m-v4-Q4_K_M.gguf")
-        XCTAssertEqual(CleanupModel.byteCount, 88_534_240)
-        XCTAssertEqual(CleanupModel.sizeLabel, "88.5 MB")
+        XCTAssertEqual(CleanupModel.displayName, "SimplePolish v6")
+        XCTAssertEqual(CleanupModel.fileName, "simplepolish-edittagger-v6.aar")
+        XCTAssertEqual(CleanupModel.byteCount, 154_963_119)
+        XCTAssertEqual(CleanupModel.sizeLabel, "148 MB")
+        XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-gemma3-120m-v4-Q4_K_M.gguf"))
         XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf"))
         XCTAssertFalse(CleanupPrompt.supersededFileNames.contains(CleanupModel.fileName))
 
@@ -129,20 +130,40 @@ final class CleanupPromptTests: XCTestCase {
         XCTAssertFalse(hints.contains("Neon:"), hints)
     }
 
-    func testAlignCleanedLinesPreservesExactBreaksAndFallsBackOnMismatch() {
-        let original = "I doubt btc will go to zero.\n\n- line one\n- line two"
-        let blocks = CleanupModel.blocks(of: original)
-        let cleaned = "I doubt BTC will go to zero.\n- Line one.\n- Line two."
+    func testSpellingEngineAndTokenizerBasics() {
+        XCTAssertEqual(SpellingEngine.qwertyDamerauDistance("", "abc"), 2.7, accuracy: 0.01)
+        XCTAssertEqual(SpellingEngine.qwertyDamerauDistance("abc", ""), 2.55, accuracy: 0.01)
+        XCTAssertTrue(SpellingEngine.editDistanceWithin("", "ab", limit: 2))
+        XCTAssertFalse(SpellingEngine.editDistanceWithin("abc", "", limit: 2))
+        XCTAssertLessThan(
+            SpellingEngine.qwertyDamerauDistance("pritixtikn", "protection"),
+            SpellingEngine.qwertyDamerauDistance("pritixtikn", "completely")
+        )
+        XCTAssertEqual(SpellingEngine.phoneticKey("mirikle"), SpellingEngine.phoneticKey("miracle"))
         XCTAssertEqual(
-            CleanupModel.alignCleanedLines(cleaned, with: blocks),
-            "I doubt BTC will go to zero.\n\n- Line one.\n- Line two.")
-
-        let merged = "I doubt BTC will go to zero. Line one. Line two."
-        XCTAssertNil(CleanupModel.alignCleanedLines(merged, with: blocks))
-
-        let withBlankSpaces = CleanupModel.blocks(of: "first line\n   \nsecond line")
+            SpellingEngine.restoreMissingApostrophes(in: "I dont know if im ready, this lets us ship im.png"),
+            "I don't know if I'm ready, this lets us ship im.png"
+        )
         XCTAssertEqual(
-            CleanupModel.alignCleanedLines("First line.\nSecond line.", with: withBlankSpaces),
-            "First line.\nSecond line.")
+            SpellingEngine.postPolish("our cli hits the sql database via rest api on ios and github"),
+            "Our CLI hits the SQL database via REST API on iOS and GitHub"
+        )
+        XCTAssertEqual(
+            SpellingEngine.postPolish("ios 26 runs on iphone with https://github.com/app/index.html and config.yaml"),
+            "iOS 26 runs on iPhone with https://github.com/app/index.html and config.yaml"
+        )
+        XCTAssertEqual(
+            SpellingEngine.postPolish("No really. Stop overthinking it."),
+            "No, really. Stop overthinking it."
+        )
+
+        let line = "I don't use in-house v1.2 tools at 10:30 via https://example.com/foo - fast."
+        let tokens = RoBERTaTokenizer.tokenizeGECToRLine(line)
+        XCTAssertTrue(tokens.contains("do"))
+        XCTAssertTrue(tokens.contains("n't"))
+        XCTAssertTrue(tokens.contains("v1.2"))
+        XCTAssertTrue(tokens.contains("10:30"))
+        XCTAssertTrue(tokens.contains("https://example.com/foo"))
+        XCTAssertEqual(RoBERTaTokenizer.detokenizeGECToRLine(tokens), line)
     }
 }

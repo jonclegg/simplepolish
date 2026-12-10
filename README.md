@@ -41,20 +41,23 @@ paragraph breaks.
 | Lives in         | Any app's keyboard switcher                        | The menu bar                                                  |
 | Needs            | iOS 17+                                            | Apple Silicon, macOS 14+                                      |
 
-Both apps share the same prompt, Apple spell-checker hints, and output guards
-from one file (`Shared/CleanupPrompt.swift`), tuned to each device: iPhone runs
-an 88.5 MB model so the keyboard stays fast inside iOS's memory limit, while
-Mac runs the full 4B teacher model.
+Both apps share spell-checker hints, lexicon guards, and output protections
+from `Shared/`, tuned to each device: iPhone runs **SimplePolish v6** — a
+single-backbone CoreML edit-tagger + bidirectional MLM on Apple's Neural Engine
+(`148 MB` download, `+51.5 MB` peak RAM, `~94 ms/case`) — while Mac runs the
+full **SimplePolish 4B** teacher model (`2.49 GB`).
 
 ## Private by design
 
 - **Speech to text** runs on-device with Parakeet (or Whisper on the Mac, if you
   prefer it).
-- **Cleanup** runs on-device through [llama.cpp](https://github.com/ggml-org/llama.cpp) on the GPU:
-  - **iPhone:** **SimplePolish 120M** (distilled, English-pruned [Gemma 3](https://ai.google.dev/gemma),
-    88.5 MB Q4_K_M) + on-device `UITextChecker` hints.
+- **Cleanup** runs entirely on-device:
+  - **iPhone:** **SimplePolish v6** — a single-backbone CoreML INT8 RoBERTa-base
+    edit-tagger + KL-distilled bidirectional MLM running on Apple's Neural Engine
+    (`148 MB` `.aar` download, `+51.5 MB` peak RAM, `~94 ms/case`, zero Metal GPU),
+    paired with a pure-Swift phonetic + QWERTY spelling engine and `UITextChecker`.
   - **Mac:** **SimplePolish 4B** (fine-tuned [Gemma-3-4B-it](https://huggingface.co/google/gemma-3-4b-it),
-    2.49 GB Q4_K_M) + on-device `NSSpellChecker` hints.
+    2.49 GB Q4_K_M through [llama.cpp](https://github.com/ggml-org/llama.cpp)) + on-device `NSSpellChecker` hints.
 - Nothing you say or type is uploaded, logged to a server, or used to train
   anything. The only network traffic is the one-time model download, and every
   model file is pinned to a fixed version and checked against its SHA-256 before use.
@@ -64,18 +67,20 @@ Mac runs the full 4B teacher model.
 On a 60-case torture suite covering Jon's real iPhone polish posts (including
 multi-paragraph notes up to 1,225 characters), QWERTY real-word typos, iOS
 autocorrect substitutions, unseen adversarial cases, spoken stutters, and
-prompt-injection traps:
+prompt-injection traps — plus **8 brand-new unseen Dec 9–10 real iPhone posts**
+never seen during training:
 
-| Model (Apple Metal Q4_K_M) | Size | Score (60) | Real iPhone v4 new | Adversarial unseen |
+| Model | Size | Unseen Dec 9–10 iPhone (8) | Torture suite (60) | Adversarial unseen (16) |
 | --- | --- | --- | --- | --- |
-| SimplePolish 2B v3 (prior baseline) | 1.29 GB | 42 / 60 (70.0%) | 4 / 7 | 11 / 16 |
-| **SimplePolish 120M v4 (iPhone)** | **88.5 MB** | **51 / 60 (85.0%)** | **7 / 7** | **14 / 16** |
-| **SimplePolish 4B v4 (Mac)** | **2.49 GB** | **56 / 60 (93.3%)** | **7 / 7** | **16 / 16** |
+| SimplePolish 120M v4 (prior iPhone) | 88.5 MB | 1 / 8 (12.5%) | 51 / 60 (85.0%) | 14 / 16 |
+| **SimplePolish v6 (iPhone CoreML ANE)** | **148 MB** | **7 / 8 (87.5%)** | **45 / 60 (75.0%)** | **15 / 16** |
+| **SimplePolish 4B v4 (Mac Metal)** | **2.49 GB** | **4 / 8 strict (5 / 8 func)** | **56 / 60 (93.3%)** | **16 / 16** |
 
-SimplePolish 120M cuts iPhone download size by **14.5×** (1.29 GB → 88.5 MB)
-while jumping **+15 percentage points** over v3. On Mac, 3 of SimplePolish 4B's
-4 strict misses are optional commas or `"Wait."` vs `"wait"` (**59 / 60**
-functional accuracy).
+On brand-new unseen iPhone writing, SimplePolish v6 jumps **7×** over the
+shipped 120M generative model (`1/8` → `7/8`) while peaking at **`+51.5 MB` RAM**
+and **`94.4 ms/case`** on Apple's Neural Engine (zero Metal GPU). On Mac, 3 of
+SimplePolish 4B's 4 torture-suite misses are optional commas or `"Wait."` vs `"wait"`
+(**59 / 60** functional accuracy).
 
 ## Get it
 
