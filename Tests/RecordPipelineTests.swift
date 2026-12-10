@@ -2,7 +2,7 @@ import XCTest
 @testable import SimplePolish
 
 /// Runs Record's whole pipeline on a spoken clip (made with macOS `say`):
-/// Parakeet, then the cleanup model. Downloads the models on the first run (about 1.8 GB).
+/// Parakeet, then the cleanup model. Downloads the models on the first run (about 600 MB).
 final class RecordPipelineTests: XCTestCase {
     func testSpokenClipComesOutClean() async throws {
         // The app hosting this test downloads the models when it launches.

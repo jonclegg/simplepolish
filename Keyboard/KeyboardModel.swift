@@ -54,9 +54,9 @@ final class KeyboardModel {
     /// When the running Record or Polish is given up on. Polish moves it once it knows how long the text is.
     @ObservationIgnored private var deadline = ContinuousClock.now
 
-    /// A short SimplePolish 2B cleanup takes ~1–2 seconds on an iPhone Air; past this,
-    /// something is wrong. Long text is cleaned in pieces, so budget scales with
-    /// length and line count.
+    /// A short SimplePolish 120M cleanup takes well under a second on an iPhone;
+    /// past this, something is wrong. Long text is cleaned in pieces, so budget
+    /// scales with length and line count.
     private static func timeLimit(forCharacters count: Int, lines: Int = 1) -> Duration {
         .seconds(60) + .seconds(count / 25) + .seconds(max(0, lines - 1) * 2)
     }

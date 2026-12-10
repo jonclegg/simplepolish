@@ -31,8 +31,9 @@ actor LlamaRunner {
     /// cleaned answer of similar length.
     static let contextTokens: UInt32 = 4096
     /// Keeps llama.cpp's Metal compute scratch buffer compact for large-vocab
-    /// Qwen3.5 models while still prefilling quickly in chunks.
-    private static let batchTokens = 512
+    /// Gemma-3 models and keeps prefill chunks short enough that cancellation
+    /// stops promptly on long prompts.
+    private static let batchTokens = 256
 
     private let model: OpaquePointer
     private let context: OpaquePointer
