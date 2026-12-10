@@ -39,10 +39,16 @@ enum CleanupModel {
     }
 
     /// The prompt framing and spell-checker hints are shared with the iPhone app; see `CleanupPrompt`.
-    static func prompt(for text: String, hints: String? = nil) -> (segments: [LlamaRunner.Segment], tag: String) {
+    static func prompt(for text: String, hints: String = "") -> (segments: [LlamaRunner.Segment], tag: String) {
         let built = CleanupPrompt.promptSegments(for: text, hints: hints)
         return (
-            built.segments.map { LlamaRunner.Segment(text: $0.text, special: $0.special) },
+            built.segments.map {
+                LlamaRunner.Segment(
+                    text: $0.text,
+                    special: $0.special,
+                    countsTowardAnswerBudget: $0.countsTowardAnswerBudget
+                )
+            },
             built.tag
         )
     }

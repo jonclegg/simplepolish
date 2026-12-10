@@ -72,10 +72,10 @@ prompt-injection traps:
 | **SimplePolish 120M v4 (iPhone)** | **88.5 MB** | **51 / 60 (85.0%)** | **7 / 7** | **14 / 16** |
 | **SimplePolish 4B v4 (Mac)** | **2.49 GB** | **56 / 60 (93.3%)** | **7 / 7** | **16 / 16** |
 
-With the shared proper-noun guard in `CleanupPrompt.swift`, SimplePolish 120M
-reaches **52 / 60 (86.7%)** while cutting iPhone download size by **14.5×**
-(1.29 GB → 88.5 MB). On Mac, 3 of SimplePolish 4B's 4 strict misses are
-optional commas or `"Wait."` vs `"wait"` (**59 / 60** functional accuracy).
+SimplePolish 120M cuts iPhone download size by **14.5×** (1.29 GB → 88.5 MB)
+while jumping **+15 percentage points** over v3. On Mac, 3 of SimplePolish 4B's
+4 strict misses are optional commas or `"Wait."` vs `"wait"` (**59 / 60**
+functional accuracy).
 
 ## Get it
 

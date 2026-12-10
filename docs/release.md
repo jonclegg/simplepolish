@@ -1,30 +1,26 @@
 # Release log
 
-## 2026-12-09 — SimplePolish v4 Gemma-3 cleanup models: 88.5 MB on iPhone, 4B on Mac (PR TBD)
+## 2026-12-09 — SimplePolish v4 Gemma-3 cleanup models: 88.5 MB on iPhone, 4B on Mac ([#15](https://github.com/jonclegg/simplepolish/pull/15))
 
 - **For users:**
   - **Device-matched Gemma-3 cleanup models + Apple spell-checker hints:**
     SimplePolish switches from Qwen3.5-2B v3 (1.29 GB on both devices) to two
     purpose-built Gemma-3 v4 models sharing the same prompt, on-device Apple
     spell-checker `<hints>` (`UITextChecker` on iOS, `NSSpellChecker` on macOS),
-    and mid-sentence proper-noun guard in `Shared/CleanupPrompt.swift`:
+    and output guards in `Shared/CleanupPrompt.swift`:
     - **iPhone:** **SimplePolish 120M** (`88.5 MB`, Q4_K_M, distilled and
       English-pruned from our 4B teacher) — **14.5× smaller** than v3, keeping
       the keyboard extension fast and well inside iOS's memory limit while
-      jumping from **42/60 (70.0%)** to **51/60 (85.0%)** raw (**52/60** with
-      the proper-noun guard, **7/7** on Jon's new real iPhone failures). Uses
-      `Q8_0` KV cache + FlashAttention (~9 MiB at `ctx=1024`) to preserve full
-      accuracy on Gemma-3's single KV head.
+      jumping from **42/60 (70.0%)** to **51/60 (85.0%)** (**7/7** on Jon's new
+      real iPhone failures). Uses `Q8_0` KV cache + FlashAttention (~9 MiB at
+      `ctx=1024`) to preserve full accuracy on Gemma-3's single KV head, and
+      budgets `<hints>` tokens against the 1,024-token context limit.
     - **Mac:** **SimplePolish 4B** (`2.49 GB`, fine-tuned Gemma-3-4B-it,
       Q4_K_M) — reaches **56/60 (93.3%)** strict on Apple Metal (**59/60**
       functional; 3 of the 4 strict misses are optional commas or `"Wait."` vs
       `"wait"`), including **16/16** unseen adversarial cases, **5/5**
       autocorrect, and **7/7** real iPhone v4 new failures, at ~0.4–1.1s for
       typical sentences.
-  - **Proper-noun protection:** Mid-sentence capitalized proper nouns (product,
-    model, and street names) are restored if the model lowercases them or
-    introduces a 1-character typo, while sentence-start typos (like `Toy` → `You`)
-    still get fixed normally.
 - **Operator:**
   - **Training & export cost:** One-time AWS Spot GPU/CPU cost of ~$2.10 total
     across `g6.2xlarge` teacher LoRA fine-tuning, `120M` distillation +

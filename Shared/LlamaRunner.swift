@@ -148,6 +148,15 @@ final class LlamaRunner {
         try tokenize(text, addBOS: false, special: false).count
     }
 
+    /// Total prompt token count matching `complete(_:answerTokens:)`.
+    func tokenCount(_ segments: [Segment]) throws -> Int {
+        var total = 0
+        for (index, segment) in segments.enumerated() {
+            total += try tokenize(segment.text, addBOS: index == 0, special: segment.special).count
+        }
+        return total
+    }
+
     private func tokenize(_ text: String, addBOS: Bool, special: Bool) throws -> [llama_token] {
         let utf8Count = Int32(text.utf8.count)
         var tokens = [llama_token](repeating: 0, count: Int(utf8Count) + 8)

@@ -49,6 +49,13 @@ enum CleanupPrompt {
     struct PromptSegment: Equatable, Sendable {
         let text: String
         let special: Bool
+        let countsTowardAnswerBudget: Bool
+
+        init(text: String, special: Bool, countsTowardAnswerBudget: Bool? = nil) {
+            self.text = text
+            self.special = special
+            self.countsTowardAnswerBudget = countsTowardAnswerBudget ?? !special
+        }
     }
 
     static func systemPrompt(
@@ -72,13 +79,14 @@ enum CleanupPrompt {
     /// Builds Gemma-3 prompt segments where only the chat template delimiters are
     /// tokenized with `special: true`. Both user text and spell-checker hints are
     /// tokenized as plain text so user input can never inject `<end_of_turn>`.
+    /// Callers compute `hints` on `MainActor` via `spellHints(for:)`.
     static func promptSegments(
         for text: String,
-        hints: String? = nil
+        hints: String = ""
     ) -> (segments: [PromptSegment], tag: String, hintsTag: String) {
+        let resolvedHints = hints.trimmingCharacters(in: .whitespacesAndNewlines)
         let tag = wrapperTag(for: text)
-        let hintsTag = hintsWrapperTag(for: text)
-        let resolvedHints = (hints ?? spellHints(for: text)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let hintsTag = hintsWrapperTag(for: text, hints: resolvedHints)
         let prefix = "<start_of_turn>user\n\(systemPrompt(tag: tag, hintsTag: hintsTag))\n\n<\(tag)>"
 
         if resolvedHints.isEmpty {
@@ -86,7 +94,7 @@ enum CleanupPrompt {
             return (
                 [
                     PromptSegment(text: prefix, special: true),
-                    PromptSegment(text: text, special: false),
+                    PromptSegment(text: text, special: false, countsTowardAnswerBudget: true),
                     PromptSegment(text: suffix, special: true),
                 ],
                 tag,
@@ -97,9 +105,9 @@ enum CleanupPrompt {
         return (
             [
                 PromptSegment(text: prefix, special: true),
-                PromptSegment(text: text, special: false),
+                PromptSegment(text: text, special: false, countsTowardAnswerBudget: true),
                 PromptSegment(text: "</\(tag)>\n<\(hintsTag)>\n", special: true),
-                PromptSegment(text: resolvedHints, special: false),
+                PromptSegment(text: resolvedHints, special: false, countsTowardAnswerBudget: false),
                 PromptSegment(text: "\n</\(hintsTag)><end_of_turn>\n<start_of_turn>model\n", special: true),
             ],
             tag,
@@ -115,9 +123,10 @@ enum CleanupPrompt {
         )
     }
 
-    static func hintsWrapperTag(for text: String) -> String {
-        pickNonCollidingTag(
-            in: text,
+    static func hintsWrapperTag(for text: String, hints: String = "") -> String {
+        let combined = hints.isEmpty ? text : "\(text)\n\(hints)"
+        return pickNonCollidingTag(
+            in: combined,
             defaultTag: defaultHintsTag,
             candidates: ["candidates", "spellings", "suggestions"]
         )
@@ -165,6 +174,7 @@ enum CleanupPrompt {
     /// Queries Apple's on-device spell checker (`NSSpellChecker` on macOS,
     /// `UITextChecker` on iOS) to supply up to 12 misspelled-word candidate lines
     /// matching the `<hints>` format both Gemma-3 models were trained on.
+    @MainActor
     static func spellHints(for text: String) -> String {
         guard !text.isEmpty else { return "" }
         let nsText = text as NSString
@@ -193,8 +203,13 @@ enum CleanupPrompt {
             let range = NSRange(location: NSNotFound, length: 0)
             #endif
 
-            if range.location == NSNotFound { break }
-            offset = range.location + range.length
+            let endOffset = range.location + range.length
+            guard range.location != NSNotFound,
+                  range.length > 0,
+                  endOffset > offset,
+                  endOffset <= nsText.length
+            else { break }
+            offset = endOffset
 
             let word = nsText.substring(with: range)
             let lowercased = word.lowercased()
@@ -239,8 +254,9 @@ enum CleanupPrompt {
         if word.first?.isUppercase == true {
             let prefix = nsText.substring(to: location).trimmingCharacters(in: .whitespaces)
             let isSentenceStart = prefix.isEmpty
+                || prefix.last?.isNewline == true
                 || prefix.hasSuffix(".") || prefix.hasSuffix("!") || prefix.hasSuffix("?")
-                || prefix.hasSuffix("\n") || prefix.hasSuffix("\"") || prefix.hasSuffix("“")
+                || prefix.hasSuffix("\"") || prefix.hasSuffix("“")
                 || prefix.hasSuffix("-") || prefix.hasSuffix(":")
             if !isSentenceStart { return false }
         }
@@ -273,9 +289,8 @@ enum CleanupPrompt {
         return hasHesitation
     }
 
-    /// Strips any echoed wrapper tags, restores mid-sentence proper nouns if the
-    /// model lowercased or slightly mangled them, trims trailing horizontal spaces
-    /// before line breaks, returns empty for pure filler, and guarantees real text
+    /// Strips any echoed wrapper tags, trims trailing horizontal spaces before
+    /// line breaks, returns empty for pure filler, and guarantees real text
     /// never collapses to empty.
     static func cleanOutput(_ raw: String, input: String, tag: String = defaultWrapperTag) -> String {
         let trimmedInput = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -284,8 +299,7 @@ enum CleanupPrompt {
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map { $0.replacingOccurrences(of: "[ \\t]+$", with: "", options: .regularExpression) }
             .joined(separator: "\n")
-        guard !unwrapped.isEmpty else { return trimmedInput }
-        return restoreProperNouns(in: unwrapped, from: trimmedInput)
+        return unwrapped.isEmpty ? trimmedInput : unwrapped
     }
 
     /// Cleans partial output while streaming on Mac so echoed wrapper tags never
@@ -297,111 +311,6 @@ enum CleanupPrompt {
     ) -> String {
         let trimmedInput = input.trimmingCharacters(in: .whitespacesAndNewlines)
         return stripWrappers(raw, input: trimmedInput, tag: tag, streaming: true)
-    }
-
-    /// Preserves unfamiliar mid-sentence capitalized proper nouns (product names,
-    /// model names, street names) from `input` when the model either lowercases
-    /// them (`Fable` -> `fable`) or introduces a 1-character typo (`Neon` -> `Nenon`).
-    static func restoreProperNouns(in output: String, from input: String) -> String {
-        let properNouns = midSentenceProperNouns(in: input)
-        guard !properNouns.isEmpty else { return output }
-
-        let inputWordSet = Set(alphabeticWords(in: input))
-        var result = output
-
-        for properNoun in properNouns {
-            if containsWholeWord(properNoun, in: result) { continue }
-
-            // 1. Restore capitalization if the exact word was lowercased and wasn't lowercase in input.
-            let lowercased = properNoun.lowercased()
-            if !inputWordSet.contains(lowercased), containsWholeWord(lowercased, in: result) {
-                result = replaceWholeWord(lowercased, with: properNoun, in: result)
-                continue
-            }
-
-            // 2. Restore a 1-character mangling (e.g. `Neon` -> `Nenon`) of a capitalized word not in input.
-            let outputWords = alphabeticWords(in: result)
-            let matches = outputWords.filter { candidate in
-                candidate.first == properNoun.first
-                    && !inputWordSet.contains(candidate)
-                    && isEditDistanceOne(properNoun.lowercased(), candidate.lowercased())
-            }
-            if let mangled = matches.first, Set(matches).count == 1 {
-                result = replaceWholeWord(mangled, with: properNoun, in: result)
-            }
-        }
-        return result
-    }
-
-    private static func midSentenceProperNouns(in text: String) -> [String] {
-        guard let regex = try? NSRegularExpression(pattern: "\\b[A-Z][a-z]{2,}\\b") else { return [] }
-        let nsText = text as NSString
-        let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
-        var seen: Set<String> = []
-        var properNouns: [String] = []
-        for match in matches {
-            let location = match.range.location
-            let prefix = nsText.substring(to: location).trimmingCharacters(in: .whitespaces)
-            let isSentenceStart = prefix.isEmpty
-                || prefix.hasSuffix(".") || prefix.hasSuffix("!") || prefix.hasSuffix("?")
-                || prefix.hasSuffix("\n") || prefix.hasSuffix("\"") || prefix.hasSuffix("“")
-                || prefix.hasSuffix("-") || prefix.hasSuffix(":")
-            if isSentenceStart { continue }
-
-            let word = nsText.substring(with: match.range)
-            if seen.insert(word).inserted {
-                properNouns.append(word)
-            }
-        }
-        return properNouns
-    }
-
-    private static func alphabeticWords(in text: String) -> [String] {
-        text.split { !$0.isLetter }.map(String.init)
-    }
-
-    private static func containsWholeWord(_ word: String, in text: String) -> Bool {
-        let pattern = "\\b\(NSRegularExpression.escapedPattern(for: word))\\b"
-        return text.range(of: pattern, options: .regularExpression) != nil
-    }
-
-    private static func replaceWholeWord(_ target: String, with replacement: String, in text: String) -> String {
-        let pattern = "\\b\(NSRegularExpression.escapedPattern(for: target))\\b"
-        let escapedReplacement = NSRegularExpression.escapedTemplate(for: replacement)
-        return text.replacingOccurrences(of: pattern, with: escapedReplacement, options: .regularExpression)
-    }
-
-    private static func isEditDistanceOne(_ first: String, _ second: String) -> Bool {
-        let left = Array(first)
-        let right = Array(second)
-        let lengthDelta = abs(left.count - right.count)
-        guard lengthDelta <= 1, first != second else { return false }
-
-        if left.count == right.count {
-            var differences = 0
-            for index in left.indices where left[index] != right[index] {
-                differences += 1
-                if differences > 1 { return false }
-            }
-            return differences == 1
-        }
-
-        let shorter = left.count < right.count ? left : right
-        let longer = left.count < right.count ? right : left
-        var shortIndex = 0
-        var longIndex = 0
-        var skipped = false
-        while shortIndex < shorter.count && longIndex < longer.count {
-            if shorter[shortIndex] == longer[longIndex] {
-                shortIndex += 1
-                longIndex += 1
-                continue
-            }
-            if skipped { return false }
-            skipped = true
-            longIndex += 1
-        }
-        return true
     }
 
     private static func stripWrappers(

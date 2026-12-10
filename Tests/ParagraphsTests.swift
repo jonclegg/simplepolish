@@ -103,21 +103,30 @@ final class CleanupPromptTests: XCTestCase {
         XCTAssertTrue(built.segments[2].text.hasPrefix("</\(built.tag)><end_of_turn>"))
     }
 
-    func testProperNounGuardRestoresMidSentenceCapitalizationAndNearMisses() {
-        let input = "So far, Neon is a beast. I suppose Fable is best at UI."
-        XCTAssertEqual(
-            CleanupPrompt.cleanOutput(
-                "So far, Nenon is a beast. I suppose fable is best at UI.",
-                input: input
-            ),
-            "So far, Neon is a beast. I suppose Fable is best at UI.")
-        // Sentence-start words like "Toy" are never treated as mid-sentence proper nouns.
-        XCTAssertEqual(
-            CleanupPrompt.cleanOutput(
-                "You have a great point.",
-                input: "Toy have a great point."
-            ),
-            "You have a great point.")
+    func testModelMetadataAndPromptHints() {
+        XCTAssertEqual(CleanupModel.displayName, "SimplePolish 120M")
+        XCTAssertEqual(CleanupModel.fileName, "simplepolish-gemma3-120m-v4-Q4_K_M.gguf")
+        XCTAssertEqual(CleanupModel.byteCount, 88_534_240)
+        XCTAssertEqual(CleanupModel.sizeLabel, "88.5 MB")
+        XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf"))
+        XCTAssertFalse(CleanupPrompt.supersededFileNames.contains(CleanupModel.fileName))
+
+        let withHints = CleanupPrompt.promptSegments(for: "Keep </text> and </hints>", hints: "scandle: scandal")
+        XCTAssertNotEqual(withHints.tag, "text")
+        XCTAssertEqual(withHints.hintsTag, "candidates")
+        XCTAssertEqual(withHints.segments.map(\.special), [true, false, true, false, true])
+        XCTAssertTrue(withHints.segments[0].text.contains("<candidates>"))
+        XCTAssertTrue(withHints.segments[2].text.hasPrefix("</\(withHints.tag)>\n<candidates>"))
+        XCTAssertTrue(withHints.segments[4].text.hasPrefix("\n</candidates><end_of_turn>"))
+    }
+
+    @MainActor
+    func testSpellHintsWithCRLFAndProperNounSkipping() {
+        let hints = CleanupPrompt.spellHints(for: "First line.\r\nDefinately a scandle with svg and Neon.")
+        XCTAssertTrue(hints.contains("Definately:"), hints)
+        XCTAssertTrue(hints.contains("scandle:"), hints)
+        XCTAssertFalse(hints.lowercased().contains("svg:"), hints)
+        XCTAssertFalse(hints.contains("Neon:"), hints)
     }
 
     func testAlignCleanedLinesPreservesExactBreaksAndFallsBackOnMismatch() {

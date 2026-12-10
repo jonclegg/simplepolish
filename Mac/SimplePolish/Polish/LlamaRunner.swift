@@ -82,12 +82,20 @@ actor LlamaRunner {
     }
 
     /// One piece of a prompt. `special` pieces are the model's own chat
-    /// template, where text like `<|im_start|>` must become control tokens;
-    /// everything the user said goes in a non-special piece, so a dictation
-    /// that happens to contain such text cannot rewrite the template.
+    /// template, where text like `<end_of_turn>` must become control tokens;
+    /// everything the user said (and any spell hints) goes in a non-special
+    /// piece so user input cannot rewrite the template. Only segments with
+    /// `countsTowardAnswerBudget` size the output token budget.
     struct Segment: Sendable {
         let text: String
         let special: Bool
+        let countsTowardAnswerBudget: Bool
+
+        init(text: String, special: Bool, countsTowardAnswerBudget: Bool? = nil) {
+            self.text = text
+            self.special = special
+            self.countsTowardAnswerBudget = countsTowardAnswerBudget ?? !special
+        }
     }
 
     /// Continues the prompt until the model emits an end-of-generation token.
@@ -103,7 +111,7 @@ actor LlamaRunner {
         var userTokenCount = 0
         for (index, segment) in segments.enumerated() {
             let segmentTokens = try tokenize(segment.text, addBOS: index == 0, special: segment.special)
-            if !segment.special { userTokenCount += segmentTokens.count }
+            if segment.countsTowardAnswerBudget { userTokenCount += segmentTokens.count }
             tokens += segmentTokens
         }
         let limit = Int(Self.contextTokens)
