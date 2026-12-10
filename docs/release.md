@@ -26,7 +26,7 @@
     across `g6.2xlarge` teacher LoRA fine-tuning, `120M` distillation +
     English vocabulary pruning, and `m7i.4xlarge` `4B` GGUF export (3.6 min,
     ~$0.03); all instances terminated.
-  - **Verified artifacts (CloudFront publish requires operator OK):**
+  - **Verified artifacts (hosted on our CloudFront mirror):**
     - iPhone (`simplepolish-gemma3-120m-v4-Q4_K_M.gguf`): `88,534,240` bytes
       (`88.5 MB`), `SHA-256: 37b7583c861374e60808b91540cc88cafe5f381848f78689bbad97ca1101e5bc`
       → `https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-gemma3-120m-v4-Q4_K_M.gguf`
