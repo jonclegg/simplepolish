@@ -21,19 +21,20 @@ enum CleanupPrompt {
     static let remoteURL = URL(string:
         "https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-gemma3-4b-v4-Q4_K_M.gguf")!
     #else
-    static let displayName = "SimplePolish 120M"
-    static let fileName = "simplepolish-gemma3-120m-v4-Q4_K_M.gguf"
-    static let sizeLabel = "88.5 MB"
-    static let byteCount = 88_534_240
-    static let sha256 = "37b7583c861374e60808b91540cc88cafe5f381848f78689bbad97ca1101e5bc"
+    static let displayName = "SimplePolish v6"
+    static let fileName = "simplepolish-edittagger-v6.aar"
+    static let sizeLabel = "148 MB"
+    static let byteCount = 154_963_119
+    static let sha256 = "c05c3b0fa100349b0a4421a49cbee056c1a0eeebae1a648f21b7b48746d4332d"
     static let remoteURL = URL(string:
-        "https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-gemma3-120m-v4-Q4_K_M.gguf")!
+        "https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v6.aar")!
     #endif
 
     /// Earlier cleanup model files (including interrupted iOS `.partial` and Mac
     /// `.unverified` / `.unverified.partial` transfers) removed after the new model
     /// is verified in place.
     static let supersededFileNames: [String] = [
+        "simplepolish-gemma3-120m-v4-Q4_K_M.gguf",
         "simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf",
         "simplepolish-qwen3.5-2b-v2-Q4_K_M.gguf",
         "Qwen3.5-4B-Q4_K_M.gguf",
