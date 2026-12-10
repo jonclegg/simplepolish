@@ -2,8 +2,8 @@ import CryptoKit
 import Foundation
 import NaturalLanguage
 
-/// SimplePolish 2B (fine-tuned Qwen3.5-2B, Q4_K_M): the on-device cleanup model
-/// shared by the iPhone app, its keyboard, and the Mac app. The iPhone app
+/// SimplePolish 120M (distilled, English-pruned Gemma-3, Q4_K_M, 88.5 MB): the
+/// on-device cleanup model for the iPhone app and its keyboard. The iPhone app
 /// downloads it into the App Group; the keyboard memory-maps it from there.
 enum CleanupModel {
     static let displayName = CleanupPrompt.displayName
@@ -31,16 +31,12 @@ enum CleanupModel {
         }
     }
 
-    /// The words are shared with the Mac app; see `CleanupPrompt`.
-    static func prompt(for text: String) -> (segments: [LlamaRunner.Segment], tag: String) {
-        let parts = CleanupPrompt.promptParts(for: text)
+    /// The prompt framing and spell-checker hints are shared with the Mac app; see `CleanupPrompt`.
+    static func prompt(for text: String, hints: String = "") -> (segments: [LlamaRunner.Segment], tag: String) {
+        let built = CleanupPrompt.promptSegments(for: text, hints: hints)
         return (
-            [
-                .init(text: parts.before, special: true),
-                .init(text: text, special: false),
-                .init(text: parts.after, special: true),
-            ],
-            parts.tag
+            built.segments.map { LlamaRunner.Segment(text: $0.text, special: $0.special) },
+            built.tag
         )
     }
 
@@ -90,7 +86,7 @@ enum CleanupModel {
                 try Task.checkCancellation()
                 let runner = try LlamaRunner(modelPath: fileURL.path)
                 EventLog.write(String(format: "loaded %.2fs", Date().timeIntervalSince(started)))
-                let cleaned = try cleanCore(core, layout: layout, runner: runner)
+                let cleaned = try await cleanCore(core, layout: layout, runner: runner)
                 EventLog.write(String(format: "cleanup done out=%d total=%.2fs", cleaned.count, Date().timeIntervalSince(started)))
                 guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.empty }
                 return leading + cleaned + trailing
@@ -103,14 +99,14 @@ enum CleanupModel {
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
-    private nonisolated static func cleanCore(_ core: String, layout: Layout, runner: LlamaRunner) throws -> String {
+    private nonisolated static func cleanCore(_ core: String, layout: Layout, runner: LlamaRunner) async throws -> String {
         switch layout {
         case .makeParagraphs:
             return Paragraphs.split(
-                try cleanPieces(of: core, runner: runner).joined(separator: "\n\n"),
+                try await cleanPieces(of: core, runner: runner).joined(separator: "\n\n"),
                 maximumSentences: Paragraphs.dictationMaximumSentences)
         case .keepTheWriters:
-            return try cleanPreservingParagraphBreaks(core, runner: runner)
+            return try await cleanPreservingParagraphBreaks(core, runner: runner)
         }
     }
 
@@ -122,7 +118,7 @@ enum CleanupModel {
     private nonisolated static func cleanPreservingParagraphBreaks(
         _ core: String,
         runner: LlamaRunner
-    ) throws -> String {
+    ) async throws -> String {
         let originalBlocks = blocks(of: core)
         let filteredBlocks: [(text: String, isBreak: Bool)] = originalBlocks.map { block in
             guard !block.isBreak else { return block }
@@ -138,11 +134,16 @@ enum CleanupModel {
         if preparedLines.count > 1,
            let totalTokens = try? runner.tokenCount(prepared),
            totalTokens <= maximumPieceTokens {
-            let builtPrompt = prompt(for: prepared)
-            let raw = try runner.complete(builtPrompt.segments, answerTokens: totalTokens + totalTokens / 4 + 64)
-            let cleaned = CleanupPrompt.cleanOutput(raw, input: prepared, tag: builtPrompt.tag)
-            if let aligned = alignCleanedLines(cleaned, with: preparedBlocks) {
-                return aligned
+            let answerTokens = totalTokens + totalTokens / 4 + 64
+            let rawHints = await MainActor.run { CleanupPrompt.spellHints(for: prepared) }
+            if let builtPrompt = try? promptFittingContext(
+                for: prepared, hints: rawHints, answerTokens: answerTokens, runner: runner
+            ) {
+                let raw = try runner.complete(builtPrompt.segments, answerTokens: answerTokens)
+                let cleaned = CleanupPrompt.cleanOutput(raw, input: prepared, tag: builtPrompt.tag)
+                if let aligned = alignCleanedLines(cleaned, with: preparedBlocks) {
+                    return aligned
+                }
             }
         }
 
@@ -155,7 +156,7 @@ enum CleanupModel {
             }
             let line = block.text.trimmingCharacters(in: .whitespaces)
             let answer = line.isEmpty ? "" : Paragraphs.split(
-                try cleanPieces(of: line, runner: runner)
+                try await cleanPieces(of: line, runner: runner)
                     .map { $0.split(whereSeparator: \.isNewline).joined(separator: " ") }
                     .joined(separator: " "),
                 maximumSentences: Paragraphs.typedMaximumSentences)
@@ -245,25 +246,52 @@ enum CleanupModel {
     /// Cleans text in pieces, each with its own small context, so long text neither
     /// overflows the model nor the keyboard's memory. Returns each piece's answer;
     /// a piece that was only filler gives none.
-    nonisolated private static func cleanPieces(of text: String, runner: LlamaRunner) throws -> [String] {
+    nonisolated private static func cleanPieces(of text: String, runner: LlamaRunner) async throws -> [String] {
         var cleanedPieces: [String] = []
         for piece in try pieces(of: text, runner: runner) {
             try Task.checkCancellation()
             if CleanupPrompt.isPureFiller(piece.text) { continue }
             // A cleanup is about as long as what it cleans; a quarter more covers added punctuation.
-            let builtPrompt = prompt(for: piece.text)
-            let raw = try runner.complete(builtPrompt.segments, answerTokens: piece.tokens + piece.tokens / 4 + 64)
+            let answerTokens = piece.tokens + piece.tokens / 4 + 64
+            let rawHints = await MainActor.run { CleanupPrompt.spellHints(for: piece.text) }
+            let builtPrompt = try promptFittingContext(
+                for: piece.text, hints: rawHints, answerTokens: answerTokens, runner: runner
+            )
+            let raw = try runner.complete(builtPrompt.segments, answerTokens: answerTokens)
             let cleanedPiece = CleanupPrompt.cleanOutput(raw, input: piece.text, tag: builtPrompt.tag)
             if !cleanedPiece.isEmpty { cleanedPieces.append(cleanedPiece) }
         }
         return cleanedPieces
     }
 
-    /// The most tokens of text the model cleans in one go. With the fine-tuned
-    /// prompt framing (100 tokens, or up to 110 with a fallback wrapper tag) and
-    /// a matching answer (up to 501 tokens), that's at most ~977 tokens, safely
-    /// inside `LlamaRunner.maximumContextTokens` (1,024).
-    static let maximumPieceTokens = 350
+    /// Builds a prompt that is guaranteed to fit inside `LlamaRunner.maximumContextTokens`
+    /// by dropping trailing spell-checker hint lines if a typo-heavy piece would
+    /// otherwise exceed the context budget.
+    nonisolated private static func promptFittingContext(
+        for text: String,
+        hints: String,
+        answerTokens: Int,
+        runner: LlamaRunner
+    ) throws -> (segments: [LlamaRunner.Segment], tag: String) {
+        let maxPromptTokens = LlamaRunner.maximumContextTokens - answerTokens - 16
+        guard maxPromptTokens > 0 else { throw LlamaRunner.Failure.tooLong }
+
+        var hintLines = hints.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+        while true {
+            let candidate = prompt(for: text, hints: hintLines.joined(separator: "\n"))
+            let promptTokens = try runner.tokenCount(candidate.segments)
+            if promptTokens <= maxPromptTokens { return candidate }
+            guard !hintLines.isEmpty else { throw LlamaRunner.Failure.tooLong }
+            hintLines.removeLast()
+        }
+    }
+
+    /// The most tokens of text the model cleans in one go. With Gemma-3 framing
+    /// (~115 tokens), a 260-token piece, and a matching answer (389 tokens),
+    /// ~240 tokens remain inside `LlamaRunner.maximumContextTokens` (1,024) for
+    /// spell-checker `<hints>` (and `promptFittingContext` trims trailing hint
+    /// lines if a piece ever needs more).
+    static let maximumPieceTokens = 260
 
     /// Splits text into pieces of whole sentences, each at most `maximumPieceTokens`.
     /// A sentence longer than that (dictation can run on without a full stop) is split

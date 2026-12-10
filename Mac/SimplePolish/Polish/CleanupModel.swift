@@ -3,9 +3,10 @@ import Foundation
 import Observation
 import os
 
-/// SimplePolish 2B (fine-tuned Qwen3.5-2B, Q4_K_M): the on-device cleanup model
-/// shared with the iPhone app. It runs on this Mac through llama.cpp and is the
-/// app's only cleanup engine, so no dictated or selected text ever leaves the machine.
+/// SimplePolish 4B (fine-tuned Gemma-3-4B-it, Q4_K_M, 2.49 GB): the on-device cleanup model
+/// for the Mac app. It shares its prompt, spell-checker hints, and output guards
+/// with the iPhone app's 88.5 MB SimplePolish 120M model via `CleanupPrompt`, and
+/// runs locally through llama.cpp so no text ever leaves the machine.
 enum CleanupModel {
     static let displayName = CleanupPrompt.displayName
     static let sizeLabel = CleanupPrompt.sizeLabel
@@ -37,16 +38,18 @@ enum CleanupModel {
         try? FileManager.default.removeItem(at: stagingURL.appendingPathExtension("partial"))
     }
 
-    /// The words are shared with the iPhone app; see `CleanupPrompt`.
-    static func prompt(for text: String) -> (segments: [LlamaRunner.Segment], tag: String) {
-        let parts = CleanupPrompt.promptParts(for: text)
+    /// The prompt framing and spell-checker hints are shared with the iPhone app; see `CleanupPrompt`.
+    static func prompt(for text: String, hints: String = "") -> (segments: [LlamaRunner.Segment], tag: String) {
+        let built = CleanupPrompt.promptSegments(for: text, hints: hints)
         return (
-            [
-                .init(text: parts.before, special: true),
-                .init(text: text, special: false),
-                .init(text: parts.after, special: true),
-            ],
-            parts.tag
+            built.segments.map {
+                LlamaRunner.Segment(
+                    text: $0.text,
+                    special: $0.special,
+                    countsTowardAnswerBudget: $0.countsTowardAnswerBudget
+                )
+            },
+            built.tag
         )
     }
 
@@ -89,7 +92,8 @@ final class LocalCleaner: TextCleaning, TextFixing {
             throw CleanupError.emptyResponse
         }
         let runner = try await loader.runner()
-        let builtPrompt = CleanupModel.prompt(for: trimmed)
+        let hints = await MainActor.run { CleanupPrompt.spellHints(for: trimmed) }
+        let builtPrompt = CleanupModel.prompt(for: trimmed, hints: hints)
         let raw = try await runner.complete(builtPrompt.segments)
         let cleaned = CleanupPrompt.cleanOutput(raw, input: trimmed, tag: builtPrompt.tag)
         guard !cleaned.isEmpty else { throw CleanupError.emptyResponse }
@@ -104,7 +108,8 @@ final class LocalCleaner: TextCleaning, TextFixing {
             throw FixError.emptyResponse
         }
         let runner = try await loader.runner()
-        let builtPrompt = CleanupModel.prompt(for: trimmed)
+        let hints = await MainActor.run { CleanupPrompt.spellHints(for: trimmed) }
+        let builtPrompt = CleanupModel.prompt(for: trimmed, hints: hints)
         let tag = builtPrompt.tag
         let raw = try await runner.complete(builtPrompt.segments) { partial in
             onText(CleanupPrompt.cleanStreamingOutput(partial, input: trimmed, tag: tag))
@@ -152,7 +157,7 @@ final class LocalCleaner: TextCleaning, TextFixing {
                 // The first generation also compiles llama.cpp's Metal
                 // kernels, about a second on its own. Paying that here keeps
                 // it out of the first real dictation.
-                _ = try await runner.complete(CleanupModel.prompt(for: "um hello").segments)
+                _ = try await runner.complete(CleanupModel.prompt(for: "um hello", hints: "").segments)
                 return runner
             }
             loading = task

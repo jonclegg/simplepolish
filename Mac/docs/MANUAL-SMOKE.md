@@ -220,30 +220,30 @@ the same apps.
 - [ ] Focus never moves: the app you were typing in stays active (frontmost,
       cursor blinking) throughout every check above
 
-## 6. Cleanup (SimplePolish 2B, on this Mac)
+## 6. Cleanup (SimplePolish 4B, on this Mac)
 
 - [ ] Fresh setup (after `defaults delete com.jonclegg.SimplePolishMac` and
       deleting `~/Library/Application Support/SimplePolish/Models/cleanup/`):
       the setup window's "Cleanup (optional)" row offers Download, shows
       progress, then "Installed". "Start dictating" does not wait for it
-- [ ] Before SimplePolish 2B is downloaded, a dictation inserts the raw transcript
+- [ ] Before SimplePolish 4B is downloaded, a dictation inserts the raw transcript
       straight away: no "Polishing" stage, no error in the panel
-- [ ] Settings > Cleanup offers "Download (1.29 GB)", shows progress, then
+- [ ] Settings > Cleanup offers "Download (2.49 GB)", shows progress, then
       "Ready". Delete puts it back to "Not downloaded", and the next
       dictation inserts the raw transcript
-- [ ] With SimplePolish 2B downloaded and Wi-Fi off, a dictation with "um" and a
+- [ ] With SimplePolish 4B downloaded and Wi-Fi off, a dictation with "um" and a
       stutter inserts cleaned text, with no tags, quotes, or code fences
       around it
 - [ ] Dictate an instruction ("write a two paragraph reply to Bob saying
       we'll ship Friday"): the words are inserted, cleaned, never a written
       reply
-- [ ] Quit and relaunch with SimplePolish 2B downloaded: the very first dictation is
+- [ ] Quit and relaunch with SimplePolish 4B downloaded: the very first dictation is
       cleaned (the model loads at launch), not pasted raw after a timeout
 - [ ] Cleanup toggled off: raw transcript inserts immediately
-- [ ] Settings > Cleanup > Test is disabled until SimplePolish 2B is downloaded,
+- [ ] Settings > Cleanup > Test is disabled until SimplePolish 4B is downloaded,
       then returns a cleaned sample sentence
 - [ ] `nettop -p "$(pgrep -x 'SimplePolish')"` while dictating with
-      SimplePolish 2B downloaded: no network connection is opened
+      SimplePolish 4B downloaded: no network connection is opened
 
 ### Verbose diagnostics
 
@@ -273,7 +273,7 @@ their caret was.
 - [ ] ⌘⇧1 with nothing selected: it fixes the clipboard, and the button
       reads Copy to Clipboard
 - [ ] ⌘⇧1 in Slack or a browser text field: Replace lands there too
-- [ ] Quit from the menu bar with SimplePolish 2B downloaded: no crash report in
+- [ ] Quit from the menu bar with SimplePolish 4B downloaded: no crash report in
       ~/Library/Logs/DiagnosticReports
 
 ## 7. Models

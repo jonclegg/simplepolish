@@ -41,36 +41,41 @@ paragraph breaks.
 | Lives in         | Any app's keyboard switcher                        | The menu bar                                                  |
 | Needs            | iOS 17+                                            | Apple Silicon, macOS 14+                                      |
 
-Both apps send the same model the same instructions from one shared file
-(`Shared/CleanupPrompt.swift`), so the same sentence comes out the same on
-either device.
+Both apps share the same prompt, Apple spell-checker hints, and output guards
+from one file (`Shared/CleanupPrompt.swift`), tuned to each device: iPhone runs
+an 88.5 MB model so the keyboard stays fast inside iOS's memory limit, while
+Mac runs the full 4B teacher model.
 
 ## Private by design
 
 - **Speech to text** runs on-device with Parakeet (or Whisper on the Mac, if you
   prefer it).
-- **Cleanup** runs on-device with **SimplePolish 2B** (fine-tuned [Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B),
-  Apache 2.0, 1.29 GB Q4_K_M) through [llama.cpp](https://github.com/ggml-org/llama.cpp) on the GPU.
+- **Cleanup** runs on-device through [llama.cpp](https://github.com/ggml-org/llama.cpp) on the GPU:
+  - **iPhone:** **SimplePolish 120M** (distilled, English-pruned [Gemma 3](https://ai.google.dev/gemma),
+    88.5 MB Q4_K_M) + on-device `UITextChecker` hints.
+  - **Mac:** **SimplePolish 4B** (fine-tuned [Gemma-3-4B-it](https://huggingface.co/google/gemma-3-4b-it),
+    2.49 GB Q4_K_M) + on-device `NSSpellChecker` hints.
 - Nothing you say or type is uploaded, logged to a server, or used to train
   anything. The only network traffic is the one-time model download, and every
   model file is pinned to a fixed version and checked against its SHA-256 before use.
 
 ## How good is the cleanup?
 
-On a 37-case held-out benchmark of Jon's real iPhone polish posts (up to 1,225
-characters), QWERTY real-word typos, iOS autocorrect substitutions, tense
-preservation, spoken stutters, and prompt-injection traps:
+On a 60-case torture suite covering Jon's real iPhone polish posts (including
+multi-paragraph notes up to 1,225 characters), QWERTY real-word typos, iOS
+autocorrect substitutions, unseen adversarial cases, spoken stutters, and
+prompt-injection traps:
 
-| Model                                | Strict 37 | Real iPhone 17 |
-| ------------------------------------ | --------- | -------------- |
-| Base Qwen3.5-4B (doesn't fit iPhone) | 18 / 37   | 7 / 17         |
-| SimplePolish 2B v2                   | 19 / 37   | 6 / 17         |
-| **SimplePolish 2B v3 (Apple Metal)** | **27 / 37** | **9 / 17**   |
-| **SimplePolish 2B v3 (CUDA)**        | **28 / 37** | **10 / 17**  |
+| Model (Apple Metal Q4_K_M) | Size | Score (60) | Real iPhone v4 new | Adversarial unseen |
+| --- | --- | --- | --- | --- |
+| SimplePolish 2B v3 (prior baseline) | 1.29 GB | 42 / 60 (70.0%) | 4 / 7 | 11 / 16 |
+| **SimplePolish 120M v4 (iPhone)** | **88.5 MB** | **51 / 60 (85.0%)** | **7 / 7** | **14 / 16** |
+| **SimplePolish 4B v4 (Mac)** | **2.49 GB** | **56 / 60 (93.3%)** | **7 / 7** | **16 / 16** |
 
-Because the task is trained directly into the weights, the prompt shrinks from
-~480 tokens (6 few-shot turns) to ~100 tokens, cutting prefill latency and
-keeping peak keyboard memory well below iOS's ~177 MB Jetsam limit.
+SimplePolish 120M cuts iPhone download size by **14.5×** (1.29 GB → 88.5 MB)
+while jumping **+15 percentage points** over v3. On Mac, 3 of SimplePolish 4B's
+4 strict misses are optional commas or `"Wait."` vs `"wait"` (**59 / 60**
+functional accuracy).
 
 ## Get it
 
@@ -98,7 +103,7 @@ xcodegen generate && open SimplePolish.xcodeproj
 Set your team under Signing for the `SimplePolish` and `SimplePolishKeyboard`
 targets, then run it on your phone. Open the app once: it walks you through
 turning on the keyboard (with Allow Full Access, so the keyboard can use the
-models) and downloads about 1.8 GB of models.
+models) and downloads about 600 MB of models (Parakeet + 88.5 MB cleanup model).
 
 **Both at once**, onto this Mac and a paired iPhone:
 
@@ -121,7 +126,7 @@ Changes are logged in [docs/release.md](docs/release.md).
 
 ## Credits
 
-[Qwen3.5](https://huggingface.co/Qwen) by Alibaba (Apache 2.0) ·
+[Gemma 3](https://ai.google.dev/gemma) by Google ·
 [llama.cpp](https://github.com/ggml-org/llama.cpp) ·
 [FluidAudio](https://github.com/FluidInference/FluidAudio) (Parakeet) ·
 [WhisperKit](https://github.com/argmaxinc/WhisperKit) ·

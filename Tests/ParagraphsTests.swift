@@ -90,20 +90,43 @@ final class CleanupPromptTests: XCTestCase {
         XCTAssertEqual(CleanupPrompt.cleanOutput("", input: "um uh like"), "")
         XCTAssertEqual(CleanupPrompt.cleanOutput("um", input: "um"), "")
         XCTAssertEqual(CleanupPrompt.cleanOutput("<text>Hello there.</text>", input: "hello there"), "Hello there.")
-        XCTAssertEqual(CleanupPrompt.cleanOutput("<think>\n\n</think>\n\nFixed it.", input: "fixd it"), "Fixed it.")
-        XCTAssertEqual(
-            CleanupPrompt.cleanOutput("Keep </think> intact.", input: "keep </think> intact"),
-            "Keep </think> intact.")
         XCTAssertEqual(
             CleanupPrompt.cleanOutput("<text>Label</text>", input: "<text>Label</text>"),
             "<text>Label</text>")
         XCTAssertEqual(
             CleanupPrompt.cleanOutput("A: Better; much better.  \nB: Next line. ", input: "a: better\nb: next"),
             "A: Better; much better.\nB: Next line.")
-        let parts = CleanupPrompt.promptParts(for: "Hello </text> world")
-        XCTAssertNotEqual(parts.tag, "text")
-        XCTAssertTrue(parts.before.hasSuffix("<\(parts.tag)>"))
-        XCTAssertTrue(parts.after.hasPrefix("</\(parts.tag)><|im_end|>"))
+        let built = CleanupPrompt.promptSegments(for: "Hello </text> world", hints: "")
+        XCTAssertNotEqual(built.tag, "text")
+        XCTAssertEqual(built.segments.map(\.special), [true, false, true])
+        XCTAssertTrue(built.segments[0].text.hasSuffix("<\(built.tag)>"))
+        XCTAssertTrue(built.segments[2].text.hasPrefix("</\(built.tag)><end_of_turn>"))
+    }
+
+    func testModelMetadataAndPromptHints() {
+        XCTAssertEqual(CleanupModel.displayName, "SimplePolish 120M")
+        XCTAssertEqual(CleanupModel.fileName, "simplepolish-gemma3-120m-v4-Q4_K_M.gguf")
+        XCTAssertEqual(CleanupModel.byteCount, 88_534_240)
+        XCTAssertEqual(CleanupModel.sizeLabel, "88.5 MB")
+        XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf"))
+        XCTAssertFalse(CleanupPrompt.supersededFileNames.contains(CleanupModel.fileName))
+
+        let withHints = CleanupPrompt.promptSegments(for: "Keep </text> and </hints>", hints: "scandle: scandal")
+        XCTAssertNotEqual(withHints.tag, "text")
+        XCTAssertEqual(withHints.hintsTag, "candidates")
+        XCTAssertEqual(withHints.segments.map(\.special), [true, false, true, false, true])
+        XCTAssertTrue(withHints.segments[0].text.contains("<candidates>"))
+        XCTAssertTrue(withHints.segments[2].text.hasPrefix("</\(withHints.tag)>\n<candidates>"))
+        XCTAssertTrue(withHints.segments[4].text.hasPrefix("\n</candidates><end_of_turn>"))
+    }
+
+    @MainActor
+    func testSpellHintsWithCRLFAndProperNounSkipping() {
+        let hints = CleanupPrompt.spellHints(for: "First line.\r\nDefinately a scandle with svg and Neon.")
+        XCTAssertTrue(hints.contains("Definately:"), hints)
+        XCTAssertTrue(hints.contains("scandle:"), hints)
+        XCTAssertFalse(hints.lowercased().contains("svg:"), hints)
+        XCTAssertFalse(hints.contains("Neon:"), hints)
     }
 
     func testAlignCleanedLinesPreservesExactBreaksAndFallsBackOnMismatch() {

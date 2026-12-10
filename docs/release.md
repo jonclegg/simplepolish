@@ -1,5 +1,43 @@
 # Release log
 
+## 2026-12-09 — SimplePolish v4 Gemma-3 cleanup models: 88.5 MB on iPhone, 4B on Mac ([#15](https://github.com/jonclegg/simplepolish/pull/15))
+
+- **For users:**
+  - **Device-matched Gemma-3 cleanup models + Apple spell-checker hints:**
+    SimplePolish switches from Qwen3.5-2B v3 (1.29 GB on both devices) to two
+    purpose-built Gemma-3 v4 models sharing the same prompt, on-device Apple
+    spell-checker `<hints>` (`UITextChecker` on iOS, `NSSpellChecker` on macOS),
+    and output guards in `Shared/CleanupPrompt.swift`:
+    - **iPhone:** **SimplePolish 120M** (`88.5 MB`, Q4_K_M, distilled and
+      English-pruned from our 4B teacher) — **14.5× smaller** than v3, keeping
+      the keyboard extension fast and well inside iOS's memory limit while
+      jumping from **42/60 (70.0%)** to **51/60 (85.0%)** (**7/7** on Jon's new
+      real iPhone failures). Uses `Q8_0` KV cache + FlashAttention (~9 MiB at
+      `ctx=1024`) to preserve full accuracy on Gemma-3's single KV head, and
+      budgets `<hints>` tokens against the 1,024-token context limit.
+    - **Mac:** **SimplePolish 4B** (`2.49 GB`, fine-tuned Gemma-3-4B-it,
+      Q4_K_M) — reaches **56/60 (93.3%)** strict on Apple Metal (**59/60**
+      functional; 3 of the 4 strict misses are optional commas or `"Wait."` vs
+      `"wait"`), including **16/16** unseen adversarial cases, **5/5**
+      autocorrect, and **7/7** real iPhone v4 new failures, at ~0.4–1.1s for
+      typical sentences.
+- **Operator:**
+  - **Training & export cost:** One-time AWS Spot GPU/CPU cost of ~$2.10 total
+    across `g6.2xlarge` teacher LoRA fine-tuning, `120M` distillation +
+    English vocabulary pruning, and `m7i.4xlarge` `4B` GGUF export (3.6 min,
+    ~$0.03); all instances terminated.
+  - **Verified artifacts (hosted on our CloudFront mirror):**
+    - iPhone (`simplepolish-gemma3-120m-v4-Q4_K_M.gguf`): `88,534,240` bytes
+      (`88.5 MB`), `SHA-256: 37b7583c861374e60808b91540cc88cafe5f381848f78689bbad97ca1101e5bc`
+      → `https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-gemma3-120m-v4-Q4_K_M.gguf`
+    - Mac (`simplepolish-gemma3-4b-v4-Q4_K_M.gguf`): `2,489,893,760` bytes
+      (`2.49 GB`), `SHA-256: 4fd3a996ac9c612ccb3fe3ee3dc752f1ca8a20f43e2d925089ba8d6015ef3c93`
+      → `https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-gemma3-4b-v4-Q4_K_M.gguf`
+  - **Ongoing cost:** A few cents/month in S3 storage + CloudFront transfer.
+    Existing iPhone installs download `SimplePolish 120M` automatically on next
+    launch and remove `simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf` after SHA-256
+    verification; Mac users click Download once in Settings > Cleanup.
+
 ## 2026-12-07 — SimplePolish 2B v3 cleanup model for thumb-typed posts and autocorrect errors ([#14](https://github.com/jonclegg/simplepolish/pull/14))
 
 - **For users:**
