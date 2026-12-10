@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-10 — SimplePolish v6 iPhone CoreML Edit-Tagger + Noisy-Channel MLM + Phonetic/QWERTY Spelling Engine
+## 2026-12-10 — SimplePolish v6 iPhone CoreML Edit-Tagger + Noisy-Channel MLM + Phonetic/QWERTY Spelling Engine ([#16](https://github.com/jonclegg/simplepolish/pull/16))
 
 - **For users:**
   - **7× better on unseen real iPhone posts, 10× faster, and well inside iOS keyboard RAM:**
@@ -28,12 +28,12 @@
   - **Measured benchmarks (compiled Swift + CoreML INT8 on Apple Neural Engine):**
     - **Unseen Dec 9–10 real iPhone posts:** **7/8 (87.5%)** — up from **1/8 (12.5%)** on
       `SimplePolish 120M v4` (and ahead of Mac `SimplePolish 4B`'s 4/8 strict / 5/8 functional).
-    - **60-case torture suite:** **46/60 (76.7%)** strict (**15/16** adversarial unseen,
+    - **60-case torture suite:** **45/60 (75.0%)** strict (**15/16** adversarial unseen,
       **5/5** autocorrect, **5/5** QWERTY real-word, **4/4** faithful voice, **3/3** prompt
       injection, **1/1** multi-paragraph bullets).
-    - **Memory & speed:** **+35.6 MB** load RAM / **+48.5 MB** peak `phys_footprint` delta
-      (**50.4 MB** total process peak — >125 MB below iOS's ~177 MB keyboard Jetsam limit),
-      **175 ms** load, **98.5 ms/case** average latency across all 68 cases.
+    - **Memory & speed:** **+37.8 MB** load RAM / **+51.5 MB** peak `phys_footprint` delta
+      (**53.3 MB** total process peak — >120 MB below iOS's ~177 MB keyboard Jetsam limit),
+      **~200–300 ms** load, **94.4 ms/case** average latency across all 68 cases.
   - **Smaller iOS app binary:** removes `llama.cpp` (`Packages/LlamaCpp` and `Shared/LlamaRunner.swift`)
     from iOS; Mac stays on **SimplePolish 4B** (`2.49 GB` GGUF via `Mac/Packages/LlamaCpp`).
 - **Operator:**

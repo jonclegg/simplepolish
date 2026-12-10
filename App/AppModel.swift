@@ -88,11 +88,11 @@ final class AppModel {
     }
 
     private func installCleanupModel() async throws {
+        sweepStaleDownloads()
         if CleanupModel.isInstalled {
             CleanupModel.removeSupersededFiles()
             return
         }
-        sweepStaleDownloads()
         let started = Date()
         EventLog.write("cleanup download start")
         // Checked under a temporary name, so the keyboard never sees a bundle that isn't verified.
@@ -124,7 +124,7 @@ final class AppModel {
             at: CleanupModel.directoryURL,
             includingPropertiesForKeys: nil
         ) else { return }
-        for entry in entries where entry.pathExtension == "download" {
+        for entry in entries where entry.pathExtension == "download" || entry.lastPathComponent.hasPrefix("staging-") {
             try? FileManager.default.removeItem(at: entry)
         }
     }

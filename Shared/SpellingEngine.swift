@@ -12,12 +12,6 @@ import UIKit
 ///
 /// Pure Swift, ~4 MB RAM when indexed, <2 ms per paragraph, shared by iPhone and Mac.
 final class SpellingEngine: @unchecked Sendable {
-    struct Candidate: Equatable {
-        let word: String
-        let distance: Double
-        let zipf: Float
-    }
-
     private let frequencies: [String: Float]
     private let candidateWords: Set<String>
     private let byPhonetic: [String: [String]]
@@ -57,36 +51,8 @@ final class SpellingEngine: @unchecked Sendable {
         self.byLength = lengthBuckets
     }
 
-    /// Empty fallback initializer for unit tests that only exercise distance/phonetics/brands.
-    init(words: [(String, Float)] = []) {
-        var freqs: [String: Float] = [:]
-        var candidates = Set<String>()
-        var phonetic: [String: [String]] = [:]
-        var lengthBuckets: [Int: [String]] = [:]
-        for (word, zipf) in words {
-            let lower = word.lowercased()
-            freqs[lower] = zipf
-            candidates.insert(lower)
-            lengthBuckets[lower.count, default: []].append(lower)
-            let code = Self.phoneticKey(lower)
-            if !code.isEmpty {
-                phonetic[code, default: []].append(lower)
-            }
-        }
-        self.frequencies = freqs
-        self.candidateWords = candidates
-        self.byPhonetic = phonetic
-        self.byLength = lengthBuckets
-    }
-
     func zipfFrequency(_ word: String) -> Float {
         frequencies[word.lowercased()] ?? 0
-    }
-
-    func isKnownWord(_ word: String) -> Bool {
-        let lower = word.lowercased()
-        if Self.skippedLowercaseAcronyms.contains(lower) { return true }
-        return (frequencies[lower] ?? 0) >= 2.2
     }
 
     /// Suggests ranked replacement candidates for a misspelled word by blending
@@ -100,12 +66,14 @@ final class SpellingEngine: @unchecked Sendable {
         var appleCasing: [String: String] = [:]
         var appleRank: [String: Int] = [:]
         for (index, guess) in appleGuesses.enumerated() {
-            if guess.contains(" ") && guess.replacingOccurrences(of: " ", with: "").lowercased() != lower {
+            let trimmedGuess = guess.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedGuess.isEmpty else { continue }
+            if trimmedGuess.contains(" ") && trimmedGuess.replacingOccurrences(of: " ", with: "").lowercased() != lower {
                 continue
             }
-            let guessLower = guess.lowercased()
+            let guessLower = trimmedGuess.lowercased()
             pool.insert(guessLower)
-            if appleCasing[guessLower] == nil { appleCasing[guessLower] = guess }
+            if appleCasing[guessLower] == nil { appleCasing[guessLower] = trimmedGuess }
             if appleRank[guessLower] == nil { appleRank[guessLower] = index }
         }
 
@@ -180,12 +148,51 @@ final class SpellingEngine: @unchecked Sendable {
         return results
     }
 
-    /// Scans `text` for misspelled words (via Apple's spell-checker plus lexicon lookup
-    /// for severe typos Apple returns no guesses for) and returns `(word, candidates)` pairs.
-    @MainActor
-    func spellingCandidates(for text: String, maxWords: Int = 12) -> [(word: String, candidates: [String], appleCandidates: Set<String>)] {
+    /// Returns true if the match sits inside a URL, dotted filename (`llama.cpp`),
+    /// file path, identifier (`foo_bar`), handle (`@user`, `#tag`), or XML tag (`</text>`).
+    static func isEmbeddedIdentifier(range: NSRange, in nsText: NSString, excludeApostrophes: Bool = false) -> Bool {
+        if range.location > 0 {
+            let prev = nsText.substring(with: NSRange(location: range.location - 1, length: 1))
+            if prev == "." || prev == "/" || prev == "_" || prev == "<" || prev == "@" || prev == "#" {
+                return true
+            }
+            if excludeApostrophes && (prev == "'" || prev == "\u{2019}") {
+                return true
+            }
+        }
+        let afterLoc = range.location + range.length
+        if afterLoc < nsText.length {
+            let next = nsText.substring(with: NSRange(location: afterLoc, length: 1))
+            if next == "." && afterLoc + 1 < nsText.length {
+                let afterDot = nsText.substring(with: NSRange(location: afterLoc + 1, length: 1))
+                if afterDot.first?.isLetter == true || afterDot.first?.isNumber == true {
+                    return true
+                }
+            }
+            if next == "/" || next == "_" || next == ">" {
+                return true
+            }
+            if next == ":" && afterLoc + 2 < nsText.length
+                && nsText.substring(with: NSRange(location: afterLoc, length: 3)) == "://"
+            {
+                return true
+            }
+            if excludeApostrophes && (next == "'" || next == "\u{2019}") {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Scans `text` for misspelled words (combining pre-collected Apple spell-checker guesses
+    /// with lexicon lookup for severe typos Apple returns no guesses for) and returns ranked candidates.
+    /// Runs off the main actor so phonetic/QWERTY scoring never blocks the keyboard UI thread.
+    func spellingCandidates(
+        for text: String,
+        appleMap: [String: [String]],
+        maxWords: Int = 12
+    ) -> [(word: String, candidates: [String], appleCandidates: Set<String>)] {
         guard !text.isEmpty else { return [] }
-        let appleMap = Self.appleSpellGuesses(for: text)
         let nsText = text as NSString
         var results: [(word: String, candidates: [String], appleCandidates: Set<String>)] = []
         var seen = Set<String>()
@@ -194,25 +201,8 @@ final class SpellingEngine: @unchecked Sendable {
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
         for match in matches {
             if results.count >= maxWords { break }
-            // Skip words embedded inside URLs, dotted filenames (`llama.cpp`), XML tags (`</text>`), or identifiers
-            if match.range.location > 0 {
-                let prevChar = nsText.substring(with: NSRange(location: match.range.location - 1, length: 1))
-                if prevChar == "." || prevChar == "/" || prevChar == "_" || prevChar == "<" || prevChar == "@" || prevChar == "#" {
-                    continue
-                }
-            }
-            let afterLoc = match.range.location + match.range.length
-            if afterLoc < nsText.length {
-                let nextChar = nsText.substring(with: NSRange(location: afterLoc, length: 1))
-                if nextChar == "." && afterLoc + 1 < nsText.length {
-                    let afterDot = nsText.substring(with: NSRange(location: afterLoc + 1, length: 1))
-                    if afterDot.first?.isLetter == true || afterDot.first?.isNumber == true {
-                        continue
-                    }
-                }
-                if nextChar == "/" || nextChar == "_" || nextChar == ">" {
-                    continue
-                }
+            if Self.isEmbeddedIdentifier(range: match.range, in: nsText, excludeApostrophes: true) {
+                continue
             }
 
             let word = nsText.substring(with: match.range)
@@ -319,6 +309,7 @@ final class SpellingEngine: @unchecked Sendable {
         guard !matches.isEmpty else { return text }
         let mutable = NSMutableString(string: text)
         for match in matches.reversed() {
+            if isEmbeddedIdentifier(range: match.range, in: nsText, excludeApostrophes: true) { continue }
             let word = nsText.substring(with: match.range)
             if word == word.uppercased() && word.count >= 2 { continue }
             let lower = word.lowercased()
@@ -369,21 +360,26 @@ final class SpellingEngine: @unchecked Sendable {
         "whos": "who's",
         "heres": "here's",
         "wheres": "where's",
-        "lets": "let's",
         "aint": "ain't",
+    ]
+
+    private static let lowercaseLeadingBrands: Set<String> = [
+        "iOS", "iPhone", "iPad", "iPadOS", "macOS", "watchOS",
     ]
 
     /// Replaces unambiguous lowercase tech brand names (`ios` -> `iOS`, `github` -> `GitHub`),
     /// standard technical acronyms (`svg` -> `SVG`, `sql` -> `SQL`, `ui` -> `UI`), capitalizes
-    /// sentence starts, and adds the missing comma after leading `No`/`Yes` interjections.
+    /// sentence starts (preserving lowercase-leading brands like `iOS`/`iPhone`), and adds
+    /// the missing comma after leading `No`/`Yes` interjections.
     static func postPolish(_ text: String) -> String {
         var result = text
-        if let regex = try? NSRegularExpression(pattern: "\\b[a-z]{2,12}(?:'s)?\\b") {
+        if let regex = try? NSRegularExpression(pattern: "\\b[a-z][a-z0-9]{1,11}(?:'s)?\\b") {
             let nsText = result as NSString
             let matches = regex.matches(in: result, range: NSRange(location: 0, length: nsText.length))
             if !matches.isEmpty {
                 let mutable = NSMutableString(string: result)
                 for match in matches.reversed() {
+                    if isEmbeddedIdentifier(range: match.range, in: nsText) { continue }
                     let word = nsText.substring(with: match.range)
                     if let brand = mixedCaseBrands[word] {
                         mutable.replaceCharacters(in: match.range, with: brand)
@@ -411,7 +407,8 @@ final class SpellingEngine: @unchecked Sendable {
         )
         let lines = result.split(separator: "\n", omittingEmptySubsequences: false).map { rawLine -> String in
             var line = String(rawLine)
-            if let first = line.first, first.isLowercase {
+            let firstToken = String(line.prefix(while: { $0.isLetter || $0.isNumber }))
+            if let first = line.first, first.isLowercase, !lowercaseLeadingBrands.contains(firstToken) {
                 line = first.uppercased() + line.dropFirst()
             }
             if let interjectionRegex {
@@ -451,6 +448,8 @@ final class SpellingEngine: @unchecked Sendable {
         let b = Array(target)
         let countA = a.count
         let countB = b.count
+        if countA == 0 { return Double(countB) * 0.90 }
+        if countB == 0 { return Double(countA) * 0.85 }
         if Double(abs(countA - countB)) > maxCost + 1.0 { return maxCost + 1.0 }
 
         var dp = Array(repeating: Array(repeating: 0.0, count: countB + 1), count: countA + 1)
@@ -595,6 +594,8 @@ final class SpellingEngine: @unchecked Sendable {
     static func editDistanceWithin(_ first: String, _ second: String, limit: Int) -> Bool {
         let a = Array(first)
         let b = Array(second)
+        if a.isEmpty { return b.count <= limit }
+        if b.isEmpty { return a.count <= limit }
         if abs(a.count - b.count) > limit { return false }
         if a == b { return true }
         var prev = Array(0...b.count)
@@ -685,6 +686,7 @@ final class SpellingEngine: @unchecked Sendable {
             ["sole", "soul"],
             ["tail", "tale"],
             ["calender", "calendar"],
+            ["teslas", "tesla's"],
         ]
         var map: [String: Set<String>] = [:]
         for group in groups {
@@ -731,7 +733,7 @@ final class SpellingEngine: @unchecked Sendable {
         "android": "Android",
         "tesla": "Tesla",
         "tesla's": "Tesla's",
-        "teslas": "Tesla's",
+        "teslas": "Teslas",
         "waymo": "Waymo",
     ]
 

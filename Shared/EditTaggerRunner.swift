@@ -42,7 +42,7 @@ final class EditTaggerRunner: @unchecked Sendable {
     }
 
     private let model: MLModel
-    private let tokenizer: RoBERTaTokenizer
+    let tokenizer: RoBERTaTokenizer
     let spellingEngine: SpellingEngine
     private let wordEmbeddingsData: Data         // mmap'd 50266 * 768 * 2 bytes (FP16)
     private let positionEmbeddings: [Float16]    // 514 * 768
@@ -80,12 +80,22 @@ final class EditTaggerRunner: @unchecked Sendable {
         self.wordEmbeddingsData = mappedWords
 
         let posData = try Data(contentsOf: bundleDirectory.appendingPathComponent("position_embeddings.fp16"))
+        let rowBytesFP16 = Self.hiddenSize * MemoryLayout<Float16>.stride
+        guard posData.count >= 2 * rowBytesFP16 && posData.count % rowBytesFP16 == 0 else {
+            throw RunnerError.invalidEmbeddingTable
+        }
         self.positionEmbeddings = posData.withUnsafeBytes { Array($0.bindMemory(to: Float16.self)) }
 
         let typeData = try Data(contentsOf: bundleDirectory.appendingPathComponent("token_type_zero.fp16"))
+        guard typeData.count == rowBytesFP16 else {
+            throw RunnerError.invalidEmbeddingTable
+        }
         self.tokenTypeZero = typeData.withUnsafeBytes { Array($0.bindMemory(to: Float16.self)) }
 
         let biasData = try Data(contentsOf: bundleDirectory.appendingPathComponent("mlm_decoder_bias.fp32"))
+        guard biasData.count == 50_265 * MemoryLayout<Float>.stride else {
+            throw RunnerError.invalidEmbeddingTable
+        }
         self.mlmDecoderBias = biasData.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
 
         let tagsData = try Data(contentsOf: bundleDirectory.appendingPathComponent("edit_tags.json"))
@@ -99,6 +109,14 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     // MARK: - Full Blended Cleanup Pipeline
 
+    static func normalizeSmartPunctuation(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+            .replacingOccurrences(of: "\u{2018}", with: "'")
+            .replacingOccurrences(of: "\u{201C}", with: "\"")
+            .replacingOccurrences(of: "\u{201D}", with: "\"")
+    }
+
     /// Cleans a single paragraph line through all 4 blended stages:
     /// 1) Layer 1 + MLM Noisy-Channel spelling correction
     /// 2) MLM Noisy-Channel real-word confusable / QWERTY-slip resolution
@@ -108,7 +126,7 @@ final class EditTaggerRunner: @unchecked Sendable {
         _ line: String,
         spellingCandidates: [(word: String, candidates: [String], appleCandidates: Set<String>)]
     ) throws -> String {
-        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.normalizeSmartPunctuation(line).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
 
         var working = SpellingEngine.restoreMissingApostrophes(in: trimmed)
@@ -127,6 +145,7 @@ final class EditTaggerRunner: @unchecked Sendable {
     ) throws -> String {
         var current = text
         for item in candidates {
+            try Task.checkCancellation()
             let originalLower = item.word.lowercased()
             if SpellingEngine.uppercasedTechAcronyms.contains(originalLower)
                 || SpellingEngine.mixedCaseBrands[originalLower] != nil
@@ -135,52 +154,66 @@ final class EditTaggerRunner: @unchecked Sendable {
             }
             let escaped = NSRegularExpression.escapedPattern(for: item.word)
             guard let regex = try? NSRegularExpression(pattern: "\\b\(escaped)\\b") else { continue }
-            let nsCurrent = current as NSString
-            guard let match = regex.firstMatch(in: current, range: NSRange(location: 0, length: nsCurrent.length)) else {
-                continue
-            }
-            let prefix = nsCurrent.substring(to: match.range.location)
-            let suffix = nsCurrent.substring(from: match.range.location + match.range.length)
-            let prevWord = prefix
-                .split(whereSeparator: \.isWhitespace).last
-                .map { String($0).lowercased().trimmingCharacters(in: .punctuationCharacters) } ?? ""
 
-            let evalCandidates = [item.word] + item.candidates
-            let logProbs = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: evalCandidates)
-            guard !logProbs.isEmpty else { continue }
-
-            let originalPhonetic = SpellingEngine.phoneticKey(originalLower)
-            var bestCandidate = item.word
-            var bestScore = -Double.greatestFiniteMagnitude
-
-            for candidate in item.candidates {
-                guard let lmScore = logProbs[candidate] else { continue }
-                let candidateLower = candidate.lowercased()
-                let editDistance = SpellingEngine.qwertyDamerauDistance(originalLower, candidateLower, maxCost: 5.0)
-                let candPhonetic = SpellingEngine.phoneticKey(candidateLower)
-                let phoneticBonus = (!originalPhonetic.isEmpty && originalPhonetic == candPhonetic) ? 2.6 : 0.0
-                let appleBonus = item.appleCandidates.contains(candidateLower) ? 0.8 : 0.0
-                let firstBonus = candidateLower.first == originalLower.first ? 0.9 : 0.0
-                let repeatPenalty: Double = (
-                    prevWord.count >= 5 && candidateLower.count >= 5
-                    && prevWord.prefix(5) == candidateLower.prefix(5)
-                ) ? -5.5 : 0.0
-
-                let totalScore = lmScore - 3.8 * editDistance + phoneticBonus + appleBonus + firstBonus + repeatPenalty
-                if totalScore > bestScore {
-                    bestScore = totalScore
-                    bestCandidate = candidate
+            var searchStart = 0
+            while searchStart < (current as NSString).length {
+                try Task.checkCancellation()
+                let nsCurrent = current as NSString
+                let searchRange = NSRange(location: searchStart, length: nsCurrent.length - searchStart)
+                guard let match = regex.firstMatch(in: current, range: searchRange) else { break }
+                if SpellingEngine.isEmbeddedIdentifier(range: match.range, in: nsCurrent, excludeApostrophes: true) {
+                    searchStart = match.range.location + match.range.length
+                    continue
                 }
-            }
 
-            if spellingEngine.zipfFrequency(originalLower) >= 1.85, (logProbs[bestCandidate] ?? -20.0) < -7.5 {
-                bestCandidate = item.word
-            }
-            if bestCandidate != item.word {
-                if item.word.first?.isUppercase == true && bestCandidate.first?.isLowercase == true {
-                    bestCandidate = bestCandidate.prefix(1).uppercased() + bestCandidate.dropFirst()
+                let prefix = nsCurrent.substring(to: match.range.location)
+                let suffix = nsCurrent.substring(from: match.range.location + match.range.length)
+                let prevWord = prefix
+                    .split(whereSeparator: \.isWhitespace).last
+                    .map { String($0).lowercased().trimmingCharacters(in: .punctuationCharacters) } ?? ""
+
+                let logProbs = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: item.candidates)
+                guard !logProbs.isEmpty else {
+                    searchStart = match.range.location + match.range.length
+                    continue
                 }
-                current = prefix + bestCandidate + suffix
+
+                let originalPhonetic = SpellingEngine.phoneticKey(originalLower)
+                var bestCandidate = item.word
+                var bestScore = -Double.greatestFiniteMagnitude
+
+                for candidate in item.candidates {
+                    guard let lmScore = logProbs[candidate] else { continue }
+                    let candidateLower = candidate.lowercased()
+                    let editDistance = SpellingEngine.qwertyDamerauDistance(originalLower, candidateLower, maxCost: 5.0)
+                    let candPhonetic = SpellingEngine.phoneticKey(candidateLower)
+                    let phoneticBonus = (!originalPhonetic.isEmpty && originalPhonetic == candPhonetic) ? 2.6 : 0.0
+                    let appleBonus = item.appleCandidates.contains(candidateLower) ? 0.8 : 0.0
+                    let firstBonus = candidateLower.first == originalLower.first ? 0.9 : 0.0
+                    let repeatPenalty: Double = (
+                        prevWord.count >= 5 && candidateLower.count >= 5
+                        && prevWord.prefix(5) == candidateLower.prefix(5)
+                    ) ? -5.5 : 0.0
+
+                    let totalScore = lmScore - 3.8 * editDistance + phoneticBonus + appleBonus + firstBonus + repeatPenalty
+                    if totalScore > bestScore {
+                        bestScore = totalScore
+                        bestCandidate = candidate
+                    }
+                }
+
+                if spellingEngine.zipfFrequency(originalLower) >= 1.85, (logProbs[bestCandidate] ?? -20.0) < -7.5 {
+                    bestCandidate = item.word
+                }
+                if bestCandidate != item.word {
+                    if item.word.first?.isUppercase == true && bestCandidate.first?.isLowercase == true {
+                        bestCandidate = bestCandidate.prefix(1).uppercased() + bestCandidate.dropFirst()
+                    }
+                    current = prefix + bestCandidate + suffix
+                    searchStart = (prefix as NSString).length + (bestCandidate as NSString).length
+                } else {
+                    searchStart = match.range.location + match.range.length
+                }
             }
         }
         return current
@@ -203,13 +236,19 @@ final class EditTaggerRunner: @unchecked Sendable {
         var replacementsMade = 0
 
         while replacementsMade < 8 {
+            try Task.checkCancellation()
             let nsCurrent = current as NSString
             let matches = wordRegex.matches(in: current, range: NSRange(location: 0, length: nsCurrent.length))
             var changedThisPass = false
 
             for match in matches {
+                try Task.checkCancellation()
                 if checkedOffsets.contains(match.range.location) { continue }
+                if SpellingEngine.isEmbeddedIdentifier(range: match.range, in: nsCurrent) { continue }
                 let word = nsCurrent.substring(with: match.range)
+                if (word == word.uppercased() && word.count >= 2) || word.dropFirst().contains(where: \.isUppercase) {
+                    continue
+                }
                 let lower = word.lowercased()
                 guard let alternatives = SpellingEngine.confusableMap[lower], !alternatives.isEmpty else {
                     continue
@@ -218,7 +257,7 @@ final class EditTaggerRunner: @unchecked Sendable {
 
                 let prefix = nsCurrent.substring(to: match.range.location)
                 let suffix = nsCurrent.substring(from: match.range.location + match.range.length)
-                let isTitleCase = word.first?.isUppercase == true && word.dropFirst().allSatisfy(\.isLowercase)
+                let isTitleCase = word.first?.isUppercase == true && word.dropFirst().allSatisfy { !$0.isUppercase }
                 let displayAlts = alternatives.map { alt in
                     isTitleCase ? (alt.prefix(1).uppercased() + alt.dropFirst()) : alt
                 }
@@ -264,14 +303,16 @@ final class EditTaggerRunner: @unchecked Sendable {
         var words = RoBERTaTokenizer.tokenizeGECToRLine(text)
         guard !words.isEmpty else { return text }
 
+        var didEdit = false
         for _ in 0..<iterations {
+            try Task.checkCancellation()
             let inputWords = ["$START"] + words
             let encoded = tokenizer.encodeGECToRWords(inputWords, maxLength: Self.maxSequenceLength)
             guard encoded.wordStartIndices.count == inputWords.count else { break }
 
             let (shouldEdit, selectedTags): (Bool, [String]) = try autoreleasepool {
                 let output = try runForwardPass(tokenIds: encoded.tokenIds, maskIndex: 0)
-                return decodeEditTags(
+                return try decodeEditTags(
                     output: output,
                     wordStartIndices: encoded.wordStartIndices,
                     minErrorProbability: minErrorProbability,
@@ -282,11 +323,12 @@ final class EditTaggerRunner: @unchecked Sendable {
 
             let nextWords = applyTags(selectedTags, to: inputWords)
             if nextWords == words { break }
+            didEdit = true
             words = nextWords
             if words.isEmpty { break }
         }
 
-        return RoBERTaTokenizer.detokenizeGECToRLine(words)
+        return didEdit ? RoBERTaTokenizer.detokenizeGECToRLine(words) : text
     }
 
     private func decodeEditTags(
@@ -294,57 +336,80 @@ final class EditTaggerRunner: @unchecked Sendable {
         wordStartIndices: [Int],
         minErrorProbability: Float,
         keepBias: Float
-    ) -> (shouldEdit: Bool, tags: [String]) {
+    ) throws -> (shouldEdit: Bool, tags: [String]) {
         let labelCount = output.labelLogits.shape[2].intValue
         var maxErrorProbability: Float = 0.0
         var chosenTags: [String] = []
         chosenTags.reserveCapacity(wordStartIndices.count)
 
-        let detectPtr = output.detectLogits.dataPointer.bindMemory(to: Float16.self, capacity: output.detectLogits.count)
         let detectStrides = output.detectLogits.strides.map(\.intValue)
-        let labelPtr = output.labelLogits.dataPointer.bindMemory(to: Float16.self, capacity: output.labelLogits.count)
         let labelStrides = output.labelLogits.strides.map(\.intValue)
+        let detectType = output.detectLogits.dataType
+        let labelType = output.labelLogits.dataType
+        guard (detectType == .float16 || detectType == .float32),
+              (labelType == .float16 || labelType == .float32)
+        else {
+            throw RunnerError.predictionFailed("Unexpected CoreML output dataType")
+        }
 
         var anyChange = false
-        for tokenPos in wordStartIndices {
-            // Detection probability of `$INCORRECT` (class 1)
-            let dBase = tokenPos * detectStrides[1]
-            let d0 = Float(detectPtr[dBase])
-            let d1 = Float(detectPtr[dBase + detectStrides[2]])
-            let maxD = max(d0, d1)
-            let pIncorrect = exp(d1 - maxD) / (exp(d0 - maxD) + exp(d1 - maxD))
-            if pIncorrect > maxErrorProbability { maxErrorProbability = pIncorrect }
+        output.detectLogits.withUnsafeBytes { detectRaw in
+            output.labelLogits.withUnsafeBytes { labelRaw in
+                let d16 = detectType == .float16 ? detectRaw.bindMemory(to: Float16.self) : nil
+                let d32 = detectType == .float32 ? detectRaw.bindMemory(to: Float.self) : nil
+                let l16 = labelType == .float16 ? labelRaw.bindMemory(to: Float16.self) : nil
+                let l32 = labelType == .float32 ? labelRaw.bindMemory(to: Float.self) : nil
 
-            // Exact softmax over the 5,001 edit logits matching GECToR (`probs[keep] += keepBias`)
-            let lBase = tokenPos * labelStrides[1]
-            let stride2 = labelStrides[2]
-            var maxLogit: Float = -Float.greatestFiniteMagnitude
-            for tagIdx in 0..<labelCount {
-                let value = Float(labelPtr[lBase + tagIdx * stride2])
-                if value > maxLogit { maxLogit = value }
-            }
-            var sumExp: Float = 0.0
-            var bestIdx = Self.keepLabelId
-            var bestExp: Float = -1.0
-            for tagIdx in 0..<labelCount {
-                if tagIdx == Self.oovLabelId { continue }
-                let e = exp(Float(labelPtr[lBase + tagIdx * stride2]) - maxLogit)
-                sumExp += e
-                if tagIdx != Self.keepLabelId && e > bestExp {
-                    bestExp = e
-                    bestIdx = tagIdx
+                @inline(__always) func readDetect(_ offset: Int) -> Float {
+                    if let d16 { return Float(d16[offset]) }
+                    return d32![offset]
+                }
+                @inline(__always) func readLabel(_ offset: Int) -> Float {
+                    if let l16 { return Float(l16[offset]) }
+                    return l32![offset]
+                }
+
+                for tokenPos in wordStartIndices {
+                    // Detection probability of `$INCORRECT` (class 1)
+                    let dBase = tokenPos * detectStrides[1]
+                    let d0 = readDetect(dBase)
+                    let d1 = readDetect(dBase + detectStrides[2])
+                    let maxD = max(d0, d1)
+                    let pIncorrect = exp(d1 - maxD) / (exp(d0 - maxD) + exp(d1 - maxD))
+                    if pIncorrect > maxErrorProbability { maxErrorProbability = pIncorrect }
+
+                    // Exact softmax over the 5,001 edit logits matching GECToR (`probs[keep] += keepBias`)
+                    let lBase = tokenPos * labelStrides[1]
+                    let stride2 = labelStrides[2]
+                    var maxLogit: Float = -Float.greatestFiniteMagnitude
+                    for tagIdx in 0..<labelCount {
+                        let value = readLabel(lBase + tagIdx * stride2)
+                        if value > maxLogit { maxLogit = value }
+                    }
+                    var sumExp: Float = 0.0
+                    var bestIdx = Self.keepLabelId
+                    var bestExp: Float = -1.0
+                    for tagIdx in 0..<labelCount {
+                        if tagIdx == Self.oovLabelId { continue }
+                        let e = exp(readLabel(lBase + tagIdx * stride2) - maxLogit)
+                        sumExp += e
+                        if tagIdx != Self.keepLabelId && e > bestExp {
+                            bestExp = e
+                            bestIdx = tagIdx
+                        }
+                    }
+                    let keepExp = exp(readLabel(lBase + Self.keepLabelId * stride2) - maxLogit)
+                    let pKeep = (keepExp / max(sumExp, 1e-20)) + keepBias
+                    let pBest = bestExp / max(sumExp, 1e-20)
+                    if pKeep >= pBest {
+                        bestIdx = Self.keepLabelId
+                    }
+
+                    let tag = bestIdx < editTags.count ? editTags[bestIdx] : "$KEEP"
+                    if tag != "$KEEP" { anyChange = true }
+                    chosenTags.append(tag)
                 }
             }
-            let keepExp = exp(Float(labelPtr[lBase + Self.keepLabelId * stride2]) - maxLogit)
-            let pKeep = (keepExp / max(sumExp, 1e-20)) + keepBias
-            let pBest = bestExp / max(sumExp, 1e-20)
-            if pKeep >= pBest {
-                bestIdx = Self.keepLabelId
-            }
-
-            let tag = bestIdx < editTags.count ? editTags[bestIdx] : "$KEEP"
-            if tag != "$KEEP" { anyChange = true }
-            chosenTags.append(tag)
         }
 
         let shouldEdit = anyChange && maxErrorProbability >= minErrorProbability
@@ -360,7 +425,7 @@ final class EditTaggerRunner: @unchecked Sendable {
             let token = inputWords[index]
             let tag = index < tags.count ? tags[index] : "$KEEP"
 
-            if token == "$START" {
+            if index == 0 && token == "$START" {
                 if tag.hasPrefix("$APPEND_") {
                     result.append(String(tag.dropFirst("$APPEND_".count)))
                 }
@@ -374,6 +439,15 @@ final class EditTaggerRunner: @unchecked Sendable {
                 // drop token
             } else if tag.hasPrefix("$REPLACE_") {
                 result.append(String(tag.dropFirst("$REPLACE_".count)))
+            } else if tag == "$APPEND_-" {
+                if index + 1 < inputWords.count {
+                    result.append(token + "-" + inputWords[index + 1])
+                    index += 2
+                    continue
+                } else {
+                    result.append(token)
+                    result.append("-")
+                }
             } else if tag.hasPrefix("$APPEND_") {
                 result.append(token)
                 result.append(String(tag.dropFirst("$APPEND_".count)))
@@ -466,18 +540,43 @@ final class EditTaggerRunner: @unchecked Sendable {
     /// Computes exact RoBERTa MLM log-probabilities for every candidate (supporting both
     /// 1-subtoken and multi-subtoken words like `lessor` or `savor`) using the mmap'd
     /// FP16 word embeddings (`0 MB` extra dirty RAM) and exact `logSumExp` normalization.
+    private func encodeMaskedWindow(
+        prefix: String,
+        suffix: String,
+        maskCount: Int
+    ) -> (tokenIds: [Int], firstMaskIndex: Int)? {
+        let leadingSpace = !prefix.isEmpty && prefix.last == " "
+        let trailingSpace = suffix.first == " "
+        var leftSlice = Array(prefix.split(whereSeparator: \.isWhitespace).suffix(48))
+        var rightSlice = Array(suffix.split(whereSeparator: \.isWhitespace).prefix(48))
+
+        while true {
+            let leftJoined = leftSlice.joined(separator: " ")
+            let leftContext = (leadingSpace && !leftJoined.isEmpty) ? (leftJoined + " ") : leftJoined
+            let rightJoined = rightSlice.joined(separator: " ")
+            let rightContext = (trailingSpace && !rightJoined.isEmpty) ? (" " + rightJoined) : rightJoined
+
+            let encoded = tokenizer.encodeWithMasks(before: leftContext, maskCount: maskCount, after: rightContext)
+            if encoded.ids.count <= Self.maxSequenceLength {
+                return (encoded.ids, encoded.firstMaskIndex)
+            }
+            if leftSlice.isEmpty && rightSlice.isEmpty {
+                return nil
+            }
+            if leftSlice.count >= rightSlice.count && !leftSlice.isEmpty {
+                leftSlice.removeFirst()
+            } else if !rightSlice.isEmpty {
+                rightSlice.removeLast()
+            }
+        }
+    }
+
     private func scoreCandidatesInContext(
         prefix: String,
         suffix: String,
         candidates: [String],
         needsAbsoluteLogProb: Bool = true
     ) throws -> [String: Double] {
-        let leadingSpace = !prefix.isEmpty && prefix.last == " "
-        let leftWords = prefix.split(whereSeparator: \.isWhitespace).suffix(80).joined(separator: " ")
-        let leftContext = (leadingSpace && !leftWords.isEmpty) ? (leftWords + " ") : leftWords
-        let rightWords = suffix.split(whereSeparator: \.isWhitespace).prefix(80).joined(separator: " ")
-        let rightContext = (suffix.first == " " && !rightWords.isEmpty) ? (" " + rightWords) : rightWords
-
         var singleSubword: [(String, Int)] = []
         var multiSubword: [(String, [Int])] = []
         for candidate in candidates {
@@ -494,29 +593,27 @@ final class EditTaggerRunner: @unchecked Sendable {
         let canUseRawLogits = !needsAbsoluteLogProb && multiSubword.isEmpty
 
         var scores: [String: Double] = [:]
-        if !singleSubword.isEmpty {
-            let (tokenIds, maskIdx) = tokenizer.encodeWithMasks(before: leftContext, maskCount: 1, after: rightContext)
-            if tokenIds.count <= Self.maxSequenceLength {
-                let mlmVector = try runForwardPassMLMOnly(tokenIds: tokenIds, maskIndex: maskIdx)
-                let targetIds = singleSubword.map(\.1)
-                let logProbs = canUseRawLogits
-                    ? rawCandidateLogits(mlmVector: mlmVector, targetIds: targetIds)
-                    : exactLogSoftmax(mlmVector: mlmVector, targetIds: targetIds)
-                for (candidate, tokenId) in singleSubword {
-                    if let lp = logProbs[tokenId] {
-                        scores[candidate] = lp
-                    }
+        if !singleSubword.isEmpty,
+           let (tokenIds, maskIdx) = encodeMaskedWindow(prefix: prefix, suffix: suffix, maskCount: 1)
+        {
+            let mlmVector = try runForwardPassMLMOnly(tokenIds: tokenIds, maskIndex: maskIdx)
+            let targetIds = singleSubword.map(\.1)
+            let logProbs = canUseRawLogits
+                ? rawCandidateLogits(mlmVector: mlmVector, targetIds: targetIds)
+                : exactLogSoftmax(mlmVector: mlmVector, targetIds: targetIds)
+            for (candidate, tokenId) in singleSubword {
+                if let lp = logProbs[tokenId] {
+                    scores[candidate] = lp
                 }
             }
         }
 
         for (candidate, subtokens) in multiSubword {
-            let (baseIds, firstMaskIdx) = tokenizer.encodeWithMasks(
-                before: leftContext, maskCount: subtokens.count, after: rightContext
-            )
-            guard firstMaskIdx + subtokens.count <= baseIds.count,
-                  baseIds.count <= Self.maxSequenceLength
-            else { continue }
+            guard let (baseIds, firstMaskIdx) = encodeMaskedWindow(
+                prefix: prefix, suffix: suffix, maskCount: subtokens.count
+            ), firstMaskIdx + subtokens.count <= baseIds.count else {
+                continue
+            }
 
             // Chain-rule MLM scoring: P(t_0 | <mask>...) + P(t_1 | t_0, <mask>...) + ...
             var workingIds = baseIds
@@ -642,23 +739,26 @@ final class EditTaggerRunner: @unchecked Sendable {
         let maskIndexArray = try MLMultiArray(shape: [1], dataType: .int32)
         maskIndexArray[0] = NSNumber(value: Int32(min(maskIndex, fixedLen - 1)))
 
-        let embedDest = embedsArray.dataPointer.bindMemory(to: Float16.self, capacity: fixedLen * hidden)
-        let maskDest = maskArray.dataPointer.bindMemory(to: Float16.self, capacity: fixedLen)
+        embedsArray.withUnsafeMutableBytes { embedRaw, _ in
+            maskArray.withUnsafeMutableBytes { maskRaw, _ in
+                let embedDest = embedRaw.bindMemory(to: Float16.self)
+                let maskDest = maskRaw.bindMemory(to: Float16.self)
+                wordEmbeddingsData.withUnsafeBytes { rawWords in
+                    guard let wordBase = rawWords.baseAddress?.assumingMemoryBound(to: Float16.self) else { return }
+                    let padWordOffset = tokenizer.padTokenId * hidden
+                    for pos in 0..<fixedLen {
+                        let isReal = pos < seqLen
+                        maskDest[pos] = isReal ? Float16(1.0) : Float16(0.0)
+                        let tokenId = isReal ? min(max(tokenIds[pos], 0), Self.vocabularySize - 1) : tokenizer.padTokenId
+                        let wordOffset = isReal ? (tokenId * hidden) : padWordOffset
+                        let posId = isReal ? min(pos + Self.padPositionOffset, (positionEmbeddings.count / hidden) - 1) : 1
+                        let posOffset = posId * hidden
+                        let destOffset = pos * hidden
 
-        wordEmbeddingsData.withUnsafeBytes { rawWords in
-            guard let wordBase = rawWords.baseAddress?.assumingMemoryBound(to: Float16.self) else { return }
-            let padWordOffset = tokenizer.padTokenId * hidden
-            for pos in 0..<fixedLen {
-                let isReal = pos < seqLen
-                maskDest[pos] = isReal ? Float16(1.0) : Float16(0.0)
-                let tokenId = isReal ? min(max(tokenIds[pos], 0), Self.vocabularySize - 1) : tokenizer.padTokenId
-                let wordOffset = isReal ? (tokenId * hidden) : padWordOffset
-                let posId = isReal ? min(pos + Self.padPositionOffset, (positionEmbeddings.count / hidden) - 1) : 1
-                let posOffset = posId * hidden
-                let destOffset = pos * hidden
-
-                for d in 0..<hidden {
-                    embedDest[destOffset + d] = wordBase[wordOffset + d] + positionEmbeddings[posOffset + d] + tokenTypeZero[d]
+                        for d in 0..<hidden {
+                            embedDest[destOffset + d] = wordBase[wordOffset + d] + positionEmbeddings[posOffset + d] + tokenTypeZero[d]
+                        }
+                    }
                 }
             }
         }
@@ -678,19 +778,28 @@ final class EditTaggerRunner: @unchecked Sendable {
         }
 
         var mlmVec = [Float](repeating: 0, count: hidden)
-        if mlmArray.dataType == .float16 {
-            let ptr = mlmArray.dataPointer.bindMemory(to: Float16.self, capacity: hidden)
-            for i in 0..<hidden { mlmVec[i] = Float(ptr[i]) }
-        } else {
-            let ptr = mlmArray.dataPointer.bindMemory(to: Float.self, capacity: hidden)
-            for i in 0..<hidden { mlmVec[i] = ptr[i] }
+        switch mlmArray.dataType {
+        case .float16:
+            mlmArray.withUnsafeBytes { raw in
+                let ptr = raw.bindMemory(to: Float16.self)
+                for i in 0..<hidden { mlmVec[i] = Float(ptr[i]) }
+            }
+        case .float32:
+            mlmArray.withUnsafeBytes { raw in
+                let ptr = raw.bindMemory(to: Float.self)
+                for i in 0..<hidden { mlmVec[i] = ptr[i] }
+            }
+        default:
+            throw RunnerError.predictionFailed("Unexpected mlm_vec dataType")
         }
 
         return PassOutput(labelLogits: labelLogits, detectLogits: detectLogits, mlmVector: mlmVec)
     }
 
     private static func loadVerbForms(at url: URL) throws -> [String: String] {
-        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw RunnerError.missingAsset("verb_forms.tsv")
+        }
         let text = try String(contentsOf: url, encoding: .utf8)
         var map: [String: String] = [:]
         map.reserveCapacity(60_000)

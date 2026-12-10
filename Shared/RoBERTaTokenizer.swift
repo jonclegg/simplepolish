@@ -69,9 +69,9 @@ final class RoBERTaTokenizer: @unchecked Sendable {
         var tokenIds: [Int] = [bosTokenId]
         var wordStarts: [Int] = []
 
-        for word in words {
+        for (index, word) in words.enumerated() {
             let subtokens: [Int]
-            if word == "$START" {
+            if index == 0 && word == "$START" {
                 subtokens = [startTokenId]
             } else {
                 subtokens = encodeWordPiece(" " + word)
@@ -186,13 +186,15 @@ final class RoBERTaTokenizer: @unchecked Sendable {
     // MARK: - Dot-Preserving PTB Word Tokenization & Detokenization (for GECToR)
 
     private static let internalDotRegex = try! NSRegularExpression(pattern: "(?<=[A-Za-z0-9])\\.(?=[A-Za-z0-9])")
+    private static let internalColonRegex = try! NSRegularExpression(pattern: "(?<=[A-Za-z]):(?=//)|(?<=\\d):(?=\\d)")
     private static let ntSplitRegex = try! NSRegularExpression(pattern: "([A-Za-z])(n't)\\b", options: .caseInsensitive)
     private static let suffixSplitRegex = try! NSRegularExpression(pattern: "([A-Za-z])('(?:s|m|re|ve|ll|d))\\b", options: .caseInsensitive)
     private static let outerPunctRegex = try! NSRegularExpression(pattern: "([.,!?;:\"()\\[\\]])")
 
     /// Splits a paragraph line into GECToR tokens matching `tokenize_line_ptb` in Python:
-    /// preserves `%`, `<`, `>`, `/`, `100x`, `140ms`, `M5`, `v1`, `5-10`, URLs, and dotted
-    /// names (`llama.cpp`, `v1.2`), while splitting standard English contractions (`don't` -> `do`, `n't`).
+    /// preserves `%`, `<`, `>`, `/`, `100x`, `140ms`, `M5`, `v1`, `5-10`, URLs (`https://...`),
+    /// clock times (`10:30`), and dotted names (`llama.cpp`, `v1.2`), while splitting standard
+    /// English contractions (`don't` -> `do`, `n't`).
     static func tokenizeGECToRLine(_ text: String) -> [String] {
         var s = text
             .replacingOccurrences(of: "\u{2019}", with: "'")
@@ -200,14 +202,18 @@ final class RoBERTaTokenizer: @unchecked Sendable {
             .replacingOccurrences(of: "\u{201C}", with: "\"")
             .replacingOccurrences(of: "\u{201D}", with: "\"")
 
-        s = internalDotRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "§DOT§")
+        s = internalDotRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "\u{0001}")
+        s = internalColonRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "\u{0002}")
         s = ntSplitRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "$1 $2")
         s = suffixSplitRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "$1 $2")
         s = outerPunctRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: " $1 ")
 
         return s
             .split(whereSeparator: \.isWhitespace)
-            .map { $0.replacingOccurrences(of: "§DOT§", with: ".") }
+            .map {
+                $0.replacingOccurrences(of: "\u{0001}", with: ".")
+                  .replacingOccurrences(of: "\u{0002}", with: ":")
+            }
     }
 
     private static let detokBeforePunctRegex = try! NSRegularExpression(pattern: "\\s+([.,!?;:\\)\\]%])")
@@ -215,7 +221,6 @@ final class RoBERTaTokenizer: @unchecked Sendable {
     private static let detokQuotesRegex = try! NSRegularExpression(pattern: "\"\\s+([^\"]+?)\\s+\"")
     private static let detokSuffixRegex = try! NSRegularExpression(pattern: "\\s+('(?:s|m|re|ve|ll|d))\\b", options: .caseInsensitive)
     private static let detokNtRegex = try! NSRegularExpression(pattern: "\\s+(n't)\\b", options: .caseInsensitive)
-    private static let detokHyphenRegex = try! NSRegularExpression(pattern: "(?<=[A-Za-z0-9])\\s+-\\s+(?=[A-Za-z0-9])")
 
     /// Rejoins GECToR tokens back into clean prose matching `detokenize_ptb`.
     static func detokenizeGECToRLine(_ tokens: [String]) -> String {
@@ -226,7 +231,6 @@ final class RoBERTaTokenizer: @unchecked Sendable {
             (detokQuotesRegex, "\"$1\""),
             (detokSuffixRegex, "$1"),
             (detokNtRegex, "$1"),
-            (detokHyphenRegex, "-"),
         ]
         for (regex, template) in replacements {
             s = regex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: template)

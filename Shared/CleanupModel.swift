@@ -29,24 +29,22 @@ enum CleanupModel {
         directoryURL.appendingPathComponent(bundleFolderName, isDirectory: true)
     }
 
-    static var compiledModelURL: URL {
-        bundleDirectoryURL.appendingPathComponent("SimplePolishEditTagger.mlmodelc", isDirectory: true)
-    }
+    private static let requiredBundleFiles: [String] = [
+        "SimplePolishEditTagger.mlmodelc",
+        "word_embeddings.fp16",
+        "position_embeddings.fp16",
+        "token_type_zero.fp16",
+        "mlm_decoder_bias.fp32",
+        "vocab.json",
+        "merges.txt",
+        "edit_tags.json",
+        "verb_forms.tsv",
+        "lexicon.tsv",
+    ]
 
     static var isInstalled: Bool {
         let fm = FileManager.default
-        let required = [
-            "SimplePolishEditTagger.mlmodelc",
-            "word_embeddings.fp16",
-            "position_embeddings.fp16",
-            "token_type_zero.fp16",
-            "mlm_decoder_bias.fp32",
-            "vocab.json",
-            "merges.txt",
-            "edit_tags.json",
-            "lexicon.tsv",
-        ]
-        return required.allSatisfy {
+        return requiredBundleFiles.allSatisfy {
             fm.fileExists(atPath: bundleDirectoryURL.appendingPathComponent($0).path)
         }
     }
@@ -59,8 +57,8 @@ enum CleanupModel {
     }
 
     /// Extracts a verified `.aar` archive, compiles its `.mlpackage` once for this
-    /// device's Neural Engine, deletes the uncompiled `.mlpackage`, and moves the
-    /// ready bundle atomically into `bundleDirectoryURL`.
+    /// device's Neural Engine, deletes the uncompiled `.mlpackage`, validates all
+    /// required assets, and swaps the ready bundle atomically into `bundleDirectoryURL`.
     nonisolated static func installVerifiedArchive(at archiveURL: URL) async throws {
         let fm = FileManager.default
         try fm.createDirectory(at: directoryURL, withIntermediateDirectories: true)
@@ -74,15 +72,24 @@ enum CleanupModel {
             throw Failure.corruptBundle
         }
         let compiledTemp = try await MLModel.compileModel(at: packageURL)
+        defer { try? fm.removeItem(at: compiledTemp) }
+        try? fm.removeItem(at: packageURL)
+
         let compiledDest = staging.appendingPathComponent("SimplePolishEditTagger.mlmodelc", isDirectory: true)
         try? fm.removeItem(at: compiledDest)
         try fm.moveItem(at: compiledTemp, to: compiledDest)
-        try? fm.removeItem(at: packageURL)
+
+        for requiredFile in requiredBundleFiles {
+            guard fm.fileExists(atPath: staging.appendingPathComponent(requiredFile).path) else {
+                throw Failure.corruptBundle
+            }
+        }
 
         if fm.fileExists(atPath: bundleDirectoryURL.path) {
-            try fm.removeItem(at: bundleDirectoryURL)
+            _ = try fm.replaceItemAt(bundleDirectoryURL, withItemAt: staging)
+        } else {
+            try fm.moveItem(at: staging, to: bundleDirectoryURL)
         }
-        try fm.moveItem(at: staging, to: bundleDirectoryURL)
     }
 
     enum Failure: LocalizedError {
@@ -180,20 +187,25 @@ enum CleanupModel {
         return joinDroppingEmptyLines(cleanedBlocks)
     }
 
-    /// Cleans a line by splitting into sentence chunks of at most ~80 words so every
-    /// forward pass fits comfortably inside the fixed 128-token ANE window.
+    /// Cleans a line by splitting into sentence/token-bounded chunks that always fit
+    /// inside the fixed 128-token ANE window (leaving headroom for `$START`, `<s>`, `</s>`,
+    /// and GECToR `$APPEND` edits).
     private nonisolated static func cleanChunkedLine(_ line: String, runner: EditTaggerRunner) async throws -> String {
-        let chunks = sentenceChunks(of: line, maxWords: 80)
+        let chunks = sentenceChunks(of: line, tokenizer: runner.tokenizer, maxTokens: 108)
         var outputs: [String] = []
         outputs.reserveCapacity(chunks.count)
 
         for chunk in chunks {
             try Task.checkCancellation()
             if CleanupPrompt.isPureFiller(chunk) { continue }
-            let candidates = await MainActor.run {
-                runner.spellingEngine.spellingCandidates(for: chunk)
+            let normalized = SpellingEngine.restoreMissingApostrophes(
+                in: EditTaggerRunner.normalizeSmartPunctuation(chunk)
+            )
+            let appleMap = await MainActor.run {
+                SpellingEngine.appleSpellGuesses(for: normalized)
             }
-            let cleaned = try runner.cleanLine(chunk, spellingCandidates: candidates)
+            let candidates = runner.spellingEngine.spellingCandidates(for: normalized, appleMap: appleMap)
+            let cleaned = try runner.cleanLine(normalized, spellingCandidates: candidates)
             if !cleaned.isEmpty {
                 outputs.append(cleaned)
             }
@@ -211,31 +223,58 @@ enum CleanupModel {
         return (ns.substring(with: match.range(at: 1)), ns.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespaces))
     }
 
-    private nonisolated static func sentenceChunks(of text: String, maxWords: Int) -> [String] {
-        let wordCount = text.split(whereSeparator: \.isWhitespace).count
-        if wordCount <= maxWords { return [text] }
+    private nonisolated static func sentenceChunks(
+        of text: String,
+        tokenizer: RoBERTaTokenizer,
+        maxTokens: Int
+    ) -> [String] {
+        func tokenCount(_ candidate: String) -> Int {
+            let gectorWords = ["$START"] + RoBERTaTokenizer.tokenizeGECToRLine(candidate)
+            return tokenizer.encodeGECToRWords(gectorWords, maxLength: Int.max).tokenIds.count
+        }
 
-        let tokenizer = NLTokenizer(unit: .sentence)
-        tokenizer.string = text
+        if tokenCount(text) <= maxTokens { return [text] }
+
+        let nlTokenizer = NLTokenizer(unit: .sentence)
+        nlTokenizer.string = text
         var sentences: [String] = []
-        for range in tokenizer.tokens(for: text.startIndex..<text.endIndex) {
+        for range in nlTokenizer.tokens(for: text.startIndex..<text.endIndex) {
             let piece = text[range].trimmingCharacters(in: .whitespacesAndNewlines)
             if !piece.isEmpty { sentences.append(piece) }
         }
-        if sentences.isEmpty { return [text] }
+        if sentences.isEmpty { sentences = [text] }
+
+        // Further split any overlong single sentence (e.g., long unpunctuated dictation) by words.
+        var units: [String] = []
+        for sentence in sentences {
+            if tokenCount(sentence) <= maxTokens {
+                units.append(sentence)
+                continue
+            }
+            var pieceWords: [Substring] = []
+            for word in sentence.split(whereSeparator: \.isWhitespace) {
+                let candidate = (pieceWords + [word]).joined(separator: " ")
+                if !pieceWords.isEmpty && tokenCount(candidate) > maxTokens {
+                    units.append(pieceWords.joined(separator: " "))
+                    pieceWords = [word]
+                } else {
+                    pieceWords.append(word)
+                }
+            }
+            if !pieceWords.isEmpty {
+                units.append(pieceWords.joined(separator: " "))
+            }
+        }
 
         var chunks: [String] = []
         var current = ""
-        var currentWords = 0
-        for sentence in sentences {
-            let words = sentence.split(whereSeparator: \.isWhitespace).count
-            if currentWords > 0 && currentWords + words > maxWords {
+        for unit in units {
+            let merged = current.isEmpty ? unit : "\(current) \(unit)"
+            if !current.isEmpty && tokenCount(merged) > maxTokens {
                 chunks.append(current)
-                current = sentence
-                currentWords = words
+                current = unit
             } else {
-                current = current.isEmpty ? sentence : "\(current) \(sentence)"
-                currentWords += words
+                current = merged
             }
         }
         if !current.isEmpty { chunks.append(current) }

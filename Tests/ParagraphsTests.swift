@@ -131,27 +131,39 @@ final class CleanupPromptTests: XCTestCase {
     }
 
     func testSpellingEngineAndTokenizerBasics() {
+        XCTAssertEqual(SpellingEngine.qwertyDamerauDistance("", "abc"), 2.7, accuracy: 0.01)
+        XCTAssertEqual(SpellingEngine.qwertyDamerauDistance("abc", ""), 2.55, accuracy: 0.01)
+        XCTAssertTrue(SpellingEngine.editDistanceWithin("", "ab", limit: 2))
+        XCTAssertFalse(SpellingEngine.editDistanceWithin("abc", "", limit: 2))
         XCTAssertLessThan(
             SpellingEngine.qwertyDamerauDistance("pritixtikn", "protection"),
             SpellingEngine.qwertyDamerauDistance("pritixtikn", "completely")
         )
         XCTAssertEqual(SpellingEngine.phoneticKey("mirikle"), SpellingEngine.phoneticKey("miracle"))
         XCTAssertEqual(
+            SpellingEngine.restoreMissingApostrophes(in: "I dont know if im ready, this lets us ship im.png"),
+            "I don't know if I'm ready, this lets us ship im.png"
+        )
+        XCTAssertEqual(
             SpellingEngine.postPolish("our cli hits the sql database via rest api on ios and github"),
             "Our CLI hits the SQL database via REST API on iOS and GitHub"
+        )
+        XCTAssertEqual(
+            SpellingEngine.postPolish("ios 26 runs on iphone with https://github.com/app/index.html and config.yaml"),
+            "iOS 26 runs on iPhone with https://github.com/app/index.html and config.yaml"
         )
         XCTAssertEqual(
             SpellingEngine.postPolish("No really. Stop overthinking it."),
             "No, really. Stop overthinking it."
         )
 
-        let tokens = RoBERTaTokenizer.tokenizeGECToRLine("I don't use in-house v1.2 tools.")
+        let line = "I don't use in-house v1.2 tools at 10:30 via https://example.com/foo - fast."
+        let tokens = RoBERTaTokenizer.tokenizeGECToRLine(line)
         XCTAssertTrue(tokens.contains("do"))
         XCTAssertTrue(tokens.contains("n't"))
         XCTAssertTrue(tokens.contains("v1.2"))
-        XCTAssertEqual(
-            RoBERTaTokenizer.detokenizeGECToRLine(["I", "do", "n't", "use", "in", "-", "house", "v1.2", "tools", "."]),
-            "I don't use in-house v1.2 tools."
-        )
+        XCTAssertTrue(tokens.contains("10:30"))
+        XCTAssertTrue(tokens.contains("https://example.com/foo"))
+        XCTAssertEqual(RoBERTaTokenizer.detokenizeGECToRLine(tokens), line)
     }
 }
