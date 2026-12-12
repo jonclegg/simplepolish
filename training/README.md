@@ -40,6 +40,8 @@ mistaking a warm model for a memory or latency improvement.
 ```sh
 swiftc -O -whole-module-optimization Shared/*.swift training/*.swift training/tests/Boundaries.swift -o /tmp/boundaries
 /tmp/boundaries
+swiftc -O -whole-module-optimization Shared/*.swift training/*.swift training/tests/LongMessages.swift -o /tmp/long-messages
+/tmp/long-messages "$COMPILED_MODEL" "$CHECKPOINTS"
 swiftc -O -whole-module-optimization Shared/*.swift training/*.swift scripts/evaluate-english.swift -o /tmp/english
 for cases in scripts/english-development.json training/intent-development.json; do
     /tmp/english "$COMPILED_MODEL" "$cases"
@@ -53,8 +55,14 @@ name or a grouped number behind. Eight further `boundary` messages in
 `intent-development.json` test the whole pipeline. The baseline adds commas
 to two of them, so a failed exact match need not imply a deletion.
 
-Use short, single-line examples with straight quotes and apostrophes. An
-unsupported token alignment or overflow of the 128-token window is an error.
+The candidate scores each piece after the keyboard masks literals and splits
+the message. It does not match corrections across pieces. When the line
+continues, the replacement needs two following tokens in the same piece to
+check for a partial name or amount. Unsupported token alignment or a single
+word exceeding the 128-token window is an error. `LongMessages.swift` checks
+the complete output for a multi-window note and a list of 20 distinct URLs
+with a correction after the final paragraph break.
+
 The evaluator measures exact full-message matches, separates unchanged messages
 from repairs, and prints warm latency and sampled process footprint. These
 samples do not measure the peak footprint of a live iOS keyboard.

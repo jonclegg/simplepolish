@@ -18,6 +18,9 @@ struct Boundaries {
         ] {
             precondition(replacement(text, score: 100) == text, text)
         }
+        for prefix in ["Send it to Priya, I mean Jane", "Bring six, actually eight", "Bring 600, sorry, 1,"] {
+            precondition(replacement(prefix, score: 100, lineContinues: true) == prefix, prefix)
+        }
         for (input, expected) in [
             ("Send it to Priya, I mean Jane.", "Send it to Jane."),
             ("Bring six, actually eight chairs.", "Bring eight chairs."),
@@ -29,10 +32,10 @@ struct Boundaries {
         print("Revision boundaries passed")
     }
 
-    static func replacement(_ text: String, score: Float) -> String {
+    static func replacement(_ text: String, score: Float, lineContinues: Bool = false) -> String {
         var words = RoBERTaTokenizer.tokenizeGECToRLine(text)
         let scores = Array(repeating: Intent.Score(name: 0, preserve: 0, restart: score), count: words.count)
-        guard let range = Revision.range(in: words, scores: scores) else { return text }
+        guard let range = Revision.range(in: words, scores: scores, lineContinues: lineContinues) else { return text }
         words.removeSubrange(range)
         return RoBERTaTokenizer.detokenizeGECToRLine(words)
     }

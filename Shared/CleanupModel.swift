@@ -141,6 +141,18 @@ enum CleanupModel {
     }
 
     nonisolated static func cleanCore(_ core: String, layout: Layout, runner: EditTaggerRunner) async throws -> String {
+        try await cleanCore(core, layout: layout, tokenizer: runner.tokenizer) { chunk, _ in
+            try await cleanChunk(chunk, runner: runner)
+        }
+    }
+
+    // A word at the edge of a model window may be part of a longer name or number.
+    typealias ChunkCleaner = (_ normalized: String, _ lineContinues: Bool) async throws -> String
+
+    nonisolated static func cleanCore(
+        _ core: String, layout: Layout, tokenizer: RoBERTaTokenizer,
+        cleanChunk: ChunkCleaner
+    ) async throws -> String {
         // The paragraph splitter also treats a URL's question mark as a
         // sentence boundary. Restore literals only after applying the layout.
         let literals = PolishLiterals(core)
@@ -149,17 +161,18 @@ enum CleanupModel {
         let cleaned: String
         switch layout {
         case .makeParagraphs:
-            let joined = try await cleanChunkedLine(literals.masked, runner: runner)
+            let joined = try await cleanChunkedLine(literals.masked, tokenizer: tokenizer, cleanChunk: cleanChunk)
             cleaned = Paragraphs.split(joined, maximumSentences: Paragraphs.dictationMaximumSentences)
         case .keepTheWriters:
-            cleaned = try await cleanPreservingParagraphBreaks(literals.masked, runner: runner)
+            cleaned = try await cleanPreservingParagraphBreaks(literals.masked, tokenizer: tokenizer, cleanChunk: cleanChunk)
         }
         return try literals.restored(in: cleaned)
     }
 
     private nonisolated static func cleanPreservingParagraphBreaks(
         _ core: String,
-        runner: EditTaggerRunner
+        tokenizer: RoBERTaTokenizer,
+        cleanChunk: ChunkCleaner
     ) async throws -> String {
         let originalBlocks = blocks(of: core)
         var cleanedBlocks: [(text: String, isBreak: Bool)] = []
@@ -182,7 +195,7 @@ enum CleanupModel {
                 cleanedBlocks.append(("", false))
                 continue
             }
-            let cleanedBody = try await cleanChunkedLine(body, runner: runner)
+            let cleanedBody = try await cleanChunkedLine(body, tokenizer: tokenizer, cleanChunk: cleanChunk)
             if cleanedBody.isEmpty {
                 cleanedBlocks.append(("", false))
             } else {
@@ -196,28 +209,35 @@ enum CleanupModel {
     /// Cleans a line by splitting into sentence/token-bounded chunks that always fit
     /// inside the fixed 128-token ANE window (leaving headroom for `$START`, `<s>`, `</s>`,
     /// and GECToR `$APPEND` edits).
-    private nonisolated static func cleanChunkedLine(_ line: String, runner: EditTaggerRunner) async throws -> String {
+    private nonisolated static func cleanChunkedLine(
+        _ line: String, tokenizer: RoBERTaTokenizer,
+        cleanChunk: ChunkCleaner
+    ) async throws -> String {
         let prose = SpellingEngine.removingHesitations(in: line)
-        let chunks = sentenceChunks(of: prose, tokenizer: runner.tokenizer, maxTokens: 108)
+        let chunks = sentenceChunks(of: prose, tokenizer: tokenizer, maxTokens: 108)
         var outputs: [String] = []
         outputs.reserveCapacity(chunks.count)
 
-        for chunk in chunks {
+        for (index, chunk) in chunks.enumerated() {
             try Task.checkCancellation()
             if CleanupPrompt.isPureFiller(chunk) { continue }
             let normalized = SpellingEngine.restoreMissingApostrophes(
                 in: EditTaggerRunner.normalizeSmartPunctuation(chunk)
             )
-            let appleMap = await MainActor.run {
-                SpellingEngine.appleSpellGuesses(for: normalized)
-            }
-            let candidates = runner.spellingEngine.spellingCandidates(for: normalized, appleMap: appleMap)
-            let cleaned = try runner.cleanLine(normalized, spellingCandidates: candidates)
+            let cleaned = try await cleanChunk(normalized, index + 1 < chunks.count)
             if !cleaned.isEmpty {
                 outputs.append(cleaned)
             }
         }
         return outputs.joined(separator: " ")
+    }
+
+    nonisolated static func cleanChunk(_ normalized: String, runner: EditTaggerRunner) async throws -> String {
+        let appleMap = await MainActor.run {
+            SpellingEngine.appleSpellGuesses(for: normalized)
+        }
+        let candidates = runner.spellingEngine.spellingCandidates(for: normalized, appleMap: appleMap)
+        return try runner.cleanLine(normalized, spellingCandidates: candidates)
     }
 
     private nonisolated static func splitBulletPrefix(_ line: String) -> (prefix: String, body: String) {

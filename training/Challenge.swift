@@ -34,7 +34,7 @@ enum Revision {
         return true
     }
 
-    static func range(in words: [String], scores: [Intent.Score]) -> Range<Int>? {
+    static func range(in words: [String], scores: [Intent.Score], lineContinues: Bool) -> Range<Int>? {
         let lower = words.map { $0.lowercased() }
         for index in words.indices.dropFirst() where scores[index].restart > 0 {
             var start = index + 1
@@ -43,6 +43,7 @@ enum Revision {
             guard let cue = cues.first(where: { lower[start...].starts(with: $0) }) else { continue }
             var end = start + cue.count
             if end < words.count && words[end] == "," { end += 1 }
+            if lineContinues && end + 2 >= words.count { continue }
             guard end < words.count, lower[index] != lower[end],
                   completeValues(words, first: index, second: end) else { continue }
             let first = lower[index]
@@ -103,11 +104,15 @@ extension Intent {
     }
 
     func clean(_ text: String, runner: EditTaggerRunner) async throws -> String {
-        let literals = PolishLiterals(text)
-        let normalized = EditTaggerRunner.normalizeSmartPunctuation(literals.masked)
+        try await CleanupModel.cleanCore(text, layout: .keepTheWriters, tokenizer: runner.tokenizer) { chunk, lineContinues in
+            try await cleanChunk(chunk, lineContinues: lineContinues, runner: runner)
+        }
+    }
+
+    private func cleanChunk(_ normalized: String, lineContinues: Bool, runner: EditTaggerRunner) async throws -> String {
         let words = RoBERTaTokenizer.tokenizeGECToRLine(normalized)
         let predictions = try scores(words, runner: runner)
-        let revision = Revision.range(in: words, scores: predictions)
+        let revision = Revision.range(in: words, scores: predictions, lineContinues: lineContinues)
         let modified = NSMutableString(string: normalized)
         let ranges = try ranges(of: words, in: normalized)
         for index in words.indices.reversed() {
@@ -123,8 +128,7 @@ extension Intent {
                                           runner: runner) else { continue }
             modified.replaceCharacters(in: ranges[index], with: word.capitalized)
         }
-        let prepared = try literals.restored(in: modified as String)
-        let result = try await CleanupModel.cleanCore(prepared, layout: .keepTheWriters, runner: runner)
+        let result = try await CleanupModel.cleanChunk(modified as String, runner: runner)
         let retained = words.indices.filter { !(revision?.contains($0) ?? false) }
         return try preservingWords(in: result, originals: retained.map { words[$0] },
                                    scores: retained.map { predictions[$0] }, runner: runner)
@@ -132,10 +136,9 @@ extension Intent {
 
     private func preservingWords(in result: String, originals: [String], scores: [Score],
                                  runner: EditTaggerRunner) throws -> String {
-        let literals = PolishLiterals(result)
-        let cleaned = RoBERTaTokenizer.tokenizeGECToRLine(literals.masked)
-        let ranges = try ranges(of: cleaned, in: literals.masked)
-        let output = NSMutableString(string: literals.masked)
+        let cleaned = RoBERTaTokenizer.tokenizeGECToRLine(result)
+        let ranges = try ranges(of: cleaned, in: result)
+        let output = NSMutableString(string: result)
         let words = originals.map { $0.lowercased() }
         let after = cleaned.map { $0.lowercased() }
         let changes = after.difference(from: words)
@@ -177,6 +180,6 @@ extension Intent {
         for (index, word) in replacements.sorted(by: { $0.key > $1.key }) {
             output.replaceCharacters(in: ranges[index], with: word)
         }
-        return try literals.restored(in: output as String)
+        return output as String
     }
 }
