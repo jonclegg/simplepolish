@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboarding: OnboardingWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard NSClassFromString("XCTestCase") == nil else { return }
         let panel = DictationPanelController()
         self.panel = panel
 
@@ -107,23 +108,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Warmed even with dictation cleanup switched off, because ⌘⇧1
             // uses it too.
             if CleanupModel.isInstalled {
-                CleanupModel.removeSupersededFiles()
-                Task { await cleanupModel.cleaner.prewarm() }
+                Task { await cleanupModel.prepare() }
             }
         } else {
             showOnboarding()
         }
-    }
-
-    /// llama.cpp's Metal backend aborts in its exit-time teardown if a model
-    /// is still loaded, so Quit would end in a crash report. The cleanup model
-    /// stays loaded for ⌘⇧1, so it is freed first.
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        Task {
-            await cleanupModel.cleaner.unload()
-            sender.reply(toApplicationShouldTerminate: true)
-        }
-        return .terminateLater
     }
 
     private func showOnboarding() {

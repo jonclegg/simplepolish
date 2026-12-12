@@ -12,8 +12,6 @@ packages:
   WhisperKit:
     url: https://github.com/argmaxinc/WhisperKit
     from: 0.18.0
-  LlamaCpp:
-    path: Packages/LlamaCpp
 
 targets:
   SimplePolish:
@@ -21,13 +19,11 @@ targets:
     platform: macOS
     sources:
       - path: SimplePolish
-      # Shared with the iPhone app, so both ask the cleanup model the same way.
-      - path: ../Shared/CleanupPrompt.swift
+      - path: ../Shared
+        excludes: [AppGroup.swift, EventLog.swift, History.swift]
     dependencies:
       - package: FluidAudio
       - package: WhisperKit
-      - package: LlamaCpp
-        product: llama
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jonclegg.SimplePolishMac
@@ -82,6 +78,10 @@ targets:
     sources:
       - path: Tests
       - path: Tests/Fixtures
+        buildPhase: resources
+      - path: ../scripts/sentence-endings.json
+        buildPhase: resources
+      - path: ../scripts/english-development.json
         buildPhase: resources
     dependencies:
       - target: SimplePolish

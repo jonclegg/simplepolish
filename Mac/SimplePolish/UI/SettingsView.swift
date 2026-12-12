@@ -173,6 +173,10 @@ private struct CleanupSettingsTab: View {
                     Text("Downloading…")
                     Spacer()
                     ProgressView(value: fraction).frame(width: 120)
+                case .preparing:
+                    Text("Preparing model…")
+                case .deleting:
+                    Text("Deleting…")
                 case .installed:
                     Text("Ready")
                     Spacer()
@@ -196,8 +200,6 @@ private struct CleanupSettingsTab: View {
             do {
                 testResult = try await cleanupModel.cleaner.clean(sample)
             } catch {
-                // `CleanupError` and `LlamaError` describe themselves without
-                // the text they were given, so this is safe to put on screen.
                 testResult = error.localizedDescription
             }
             isTesting = false

@@ -13,7 +13,6 @@ final class FixPanelSnapshotTests: XCTestCase {
         defer { panel.hide() }
 
         panel.showLoading(title: "Fixing selected text…", subtitle: "Running \(CleanupModel.displayName) on this Mac")
-        panel.updateStreaming(text: "I agree with you, we should")
         try snapshot(panel, "loading")
 
         panel.showResult(
@@ -75,7 +74,7 @@ final class FixEndToEndTests: XCTestCase {
         defer { window.orderOut(nil) }
 
         let cleaner = LocalCleaner()
-        await cleaner.prewarm()
+        try await cleaner.prewarm()
         let panel = SpyPresenter()
         let controller = FixController(
             selection: PasteboardSelection(inserter: PasteboardTextInserter()),
@@ -156,7 +155,6 @@ private final class SpyPresenter: FixPresenting {
     }
 
     func showLoading(title: String, subtitle: String) { panel.showLoading(title: title, subtitle: subtitle) }
-    func updateStreaming(text: String) { panel.updateStreaming(text: text) }
     func showResult(original: String, fixed: String, acceptTitle: String) {
         shownResult = (original, fixed, acceptTitle)
         panel.showResult(original: original, fixed: fixed, acceptTitle: acceptTitle)

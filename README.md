@@ -41,23 +41,17 @@ paragraph breaks.
 | Lives in         | Any app's keyboard switcher                        | The menu bar                                                  |
 | Needs            | iOS 17+                                            | Apple Silicon, macOS 14+                                      |
 
-Both apps share spell-checker hints, lexicon guards, and output protections
-from `Shared/`, tuned to each device: iPhone runs **SimplePolish v6** — a
-single-backbone CoreML edit-tagger + bidirectional MLM on Apple's Neural Engine
-(`148 MB` download, `+51.5 MB` peak RAM, `~94 ms/case`) — while Mac runs the
-full **SimplePolish 4B** teacher model (`2.49 GB`).
+Both apps run **SimplePolish v6** (148 MB) with the same spelling, grammar,
+punctuation and paragraph rules. Mac users upgrading from 4B need to download
+v6 once in Settings > Cleanup. The old model is removed after v6 loads.
 
 ## Private by design
 
 - **Speech to text** runs on-device with Parakeet (or Whisper on the Mac, if you
   prefer it).
-- **Cleanup** runs entirely on-device:
-  - **iPhone:** **SimplePolish v6** — a single-backbone CoreML INT8 RoBERTa-base
-    edit-tagger + KL-distilled bidirectional MLM running on Apple's Neural Engine
-    (`148 MB` `.aar` download, `+51.5 MB` peak RAM, `~94 ms/case`, zero Metal GPU),
-    paired with a pure-Swift phonetic + QWERTY spelling engine and `UITextChecker`.
-  - **Mac:** **SimplePolish 4B** (fine-tuned [Gemma-3-4B-it](https://huggingface.co/google/gemma-3-4b-it),
-    2.49 GB Q4_K_M through [llama.cpp](https://github.com/ggml-org/llama.cpp)) + on-device `NSSpellChecker` hints.
+- **Cleanup** runs entirely on-device. Core ML scores edits using the same
+  model on both platforms. Spelling suggestions can differ because iPhone uses
+  `UITextChecker` and Mac uses `NSSpellChecker`.
 - Nothing you say or type is uploaded, logged to a server, or used to train
   anything. The only network traffic is the one-time model download, and every
   model file is pinned to a fixed version and checked against its SHA-256 before use.
@@ -74,7 +68,7 @@ never seen during training:
 | --- | --- | --- | --- | --- |
 | SimplePolish 120M v4 (prior iPhone) | 88.5 MB | 1 / 8 (12.5%) | 51 / 60 (85.0%) | 14 / 16 |
 | **SimplePolish v6 (iPhone CoreML ANE)** | **148 MB** | **7 / 8 (87.5%)** | **45 / 60 (75.0%)** | **15 / 16** |
-| **SimplePolish 4B v4 (Mac Metal)** | **2.49 GB** | **4 / 8 strict (5 / 8 func)** | **56 / 60 (93.3%)** | **16 / 16** |
+| SimplePolish 4B v4 (prior Mac) | 2.49 GB | 4 / 8 strict (5 / 8 func) | 56 / 60 (93.3%) | 16 / 16 |
 
 On brand-new unseen iPhone writing, SimplePolish v6 jumps **7×** over the
 shipped 120M generative model (`1/8` → `7/8`) while peaking at **`+51.5 MB` RAM**
@@ -108,7 +102,7 @@ xcodegen generate && open SimplePolish.xcodeproj
 Set your team under Signing for the `SimplePolish` and `SimplePolishKeyboard`
 targets, then run it on your phone. Open the app once: it walks you through
 turning on the keyboard (with Allow Full Access, so the keyboard can use the
-models) and downloads about 600 MB of models (Parakeet + 88.5 MB cleanup model).
+models) and downloads about 600 MB of models (Parakeet + 148 MB cleanup model).
 
 **Both at once**, onto this Mac and a paired iPhone:
 
@@ -121,7 +115,7 @@ models) and downloads about 600 MB of models (Parakeet + 88.5 MB cleanup model).
 ```
 App/          iPhone app: setup, recording, history
 Keyboard/     the keyboard extension: Record, Polish, Undo
-Shared/       cleanup model, prompt and paragraph logic shared by both iPhone targets
+Shared/       Core ML cleanup, spelling and paragraph logic for iPhone and Mac
 Mac/          the Mac menu bar app (its own Xcode project)
 docs/         release log
 ```
@@ -131,8 +125,7 @@ Changes are logged in [docs/release.md](docs/release.md).
 
 ## Credits
 
-[Gemma 3](https://ai.google.dev/gemma) by Google ·
-[llama.cpp](https://github.com/ggml-org/llama.cpp) ·
+[GECToR](https://huggingface.co/gotutiyan/gector-roberta-base-5k) ·
 [FluidAudio](https://github.com/FluidInference/FluidAudio) (Parakeet) ·
 [WhisperKit](https://github.com/argmaxinc/WhisperKit) ·
 the ⌘⇧1 fix panel follows [Fixit](https://github.com/ivanrvpereira/fixit) (MIT).

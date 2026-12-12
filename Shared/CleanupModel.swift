@@ -5,7 +5,7 @@ import NaturalLanguage
 
 /// SimplePolish v6 (Single-Backbone RoBERTa-base CoreML Edit-Tagger + KL-Distilled
 /// MLM + Double Metaphone/QWERTY Spelling Engine): the on-device cleanup engine for
-/// the iPhone app and its keyboard.
+/// the Mac app, iPhone app and keyboard.
 ///
 /// The iPhone app downloads the single `.aar` bundle into the App Group, extracts it,
 /// and compiles `SimplePolishEditTagger.mlpackage` into `SimplePolishEditTagger.mlmodelc`
@@ -22,7 +22,11 @@ enum CleanupModel {
     static let bundleFolderName = "simplepolish-edittagger-v6"
 
     static var directoryURL: URL {
+        #if os(macOS)
+        URL.applicationSupportDirectory.appendingPathComponent("SimplePolish/Models/cleanup", isDirectory: true)
+        #else
         AppGroup.container.appendingPathComponent("cleanup-model", isDirectory: true)
+        #endif
     }
 
     static var bundleDirectoryURL: URL {
@@ -43,9 +47,13 @@ enum CleanupModel {
     ]
 
     static var isInstalled: Bool {
+        isInstalled(at: bundleDirectoryURL)
+    }
+
+    static func isInstalled(at directory: URL) -> Bool {
         let fm = FileManager.default
         return requiredBundleFiles.allSatisfy {
-            fm.fileExists(atPath: bundleDirectoryURL.appendingPathComponent($0).path)
+            fm.fileExists(atPath: directory.appendingPathComponent($0).path)
         }
     }
 
@@ -59,8 +67,11 @@ enum CleanupModel {
     /// Extracts a verified `.aar` archive, compiles its `.mlpackage` once for this
     /// device's Neural Engine, deletes the uncompiled `.mlpackage`, validates all
     /// required assets, and swaps the ready bundle atomically into `bundleDirectoryURL`.
-    nonisolated static func installVerifiedArchive(at archiveURL: URL) async throws {
+    nonisolated static func installVerifiedArchive(
+        at archiveURL: URL, into destination: URL = CleanupModel.bundleDirectoryURL
+    ) async throws {
         let fm = FileManager.default
+        let directoryURL = destination.deletingLastPathComponent()
         try fm.createDirectory(at: directoryURL, withIntermediateDirectories: true)
         let staging = directoryURL.appendingPathComponent("staging-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: staging) }
@@ -79,16 +90,13 @@ enum CleanupModel {
         try? fm.removeItem(at: compiledDest)
         try fm.moveItem(at: compiledTemp, to: compiledDest)
 
-        for requiredFile in requiredBundleFiles {
-            guard fm.fileExists(atPath: staging.appendingPathComponent(requiredFile).path) else {
-                throw Failure.corruptBundle
-            }
-        }
+        guard isInstalled(at: staging) else { throw Failure.corruptBundle }
+        try Task.checkCancellation()
 
-        if fm.fileExists(atPath: bundleDirectoryURL.path) {
-            _ = try fm.replaceItemAt(bundleDirectoryURL, withItemAt: staging)
+        if fm.fileExists(atPath: destination.path) {
+            _ = try fm.replaceItemAt(destination, withItemAt: staging)
         } else {
-            try fm.moveItem(at: staging, to: bundleDirectoryURL)
+            try fm.moveItem(at: staging, to: destination)
         }
     }
 
@@ -106,6 +114,7 @@ enum CleanupModel {
         }
     }
 
+    #if os(iOS)
     /// Cleans `text` on Apple's Neural Engine, loading the CoreML runner for this call
     /// and releasing it afterward so the keyboard carries zero idle memory.
     ///
@@ -139,6 +148,10 @@ enum CleanupModel {
         running = work
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
+
+    /// The latest cleanup, which the next one waits for.
+    @MainActor private static var running: Task<String, Error>?
+    #endif
 
     nonisolated static func cleanCore(_ core: String, layout: Layout, runner: EditTaggerRunner) async throws -> String {
         // The paragraph splitter also treats a URL's question mark as a
@@ -331,9 +344,6 @@ enum CleanupModel {
         while kept.last?.isBreak == true { kept.removeLast() }
         return kept.map(\.text).joined()
     }
-
-    /// The latest cleanup, which the next one waits for.
-    @MainActor private static var running: Task<String, Error>?
 
     static func fileSHA256(at url: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
