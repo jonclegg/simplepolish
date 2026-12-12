@@ -3,7 +3,6 @@ import AppKit
 enum FixError: LocalizedError, Equatable {
     case noSelection
     case accessibilityRequired
-    case emptyResponse
     case pasteFailed
 
     var errorDescription: String? {
@@ -12,8 +11,6 @@ enum FixError: LocalizedError, Equatable {
             return "No text to fix. Select text (or copy it to the clipboard) and try again."
         case .accessibilityRequired:
             return "Accessibility permission required. Open System Settings → Privacy & Security → Accessibility."
-        case .emptyResponse:
-            return "\(CleanupModel.displayName) returned no corrected text."
         case .pasteFailed:
             return "The app you were in lost focus or is in a password field, so the fix was copied to the clipboard instead."
         }
@@ -41,7 +38,7 @@ struct FixTarget: Equatable {
 }
 
 protocol TextFixing: Sendable {
-    func fix(_ text: String, onText: @escaping @Sendable (String) -> Void) async throws -> String
+    func fix(_ text: String) async throws -> String
 }
 
 @MainActor
@@ -61,7 +58,6 @@ protocol FixPresenting: AnyObject {
     var onDismiss: (() -> Void)? { get set }
     var onCancel: (() -> Void)? { get set }
     func showLoading(title: String, subtitle: String)
-    func updateStreaming(text: String)
     func showResult(original: String, fixed: String, acceptTitle: String)
     func showError(_ message: String)
     func hide()
@@ -127,10 +123,7 @@ final class FixController {
             subtitle: "Running \(CleanupModel.displayName) on this Mac")
         let task = Task { @MainActor in
             do {
-                let presenter = self.presenter
-                let fixed = try await fixer.fix(target.originalText) { text in
-                    Task { @MainActor in presenter.updateStreaming(text: text) }
-                }
+                let fixed = try await fixer.fix(target.originalText)
                 try Task.checkCancellation()
                 showResult(target.restoringSurroundingWhitespace(fixed), for: target)
             } catch is CancellationError {

@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboarding: OnboardingWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard NSClassFromString("XCTestCase") == nil else { return }
         let panel = DictationPanelController()
         self.panel = panel
 
@@ -46,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // No cleaner until the cleanup model is downloaded, so dictation
             // inserts the raw transcript rather than failing cleanup every time.
             cleanerProvider: { [weak self] in
-                guard let self, self.cleanupModel.state == .installed else { return nil }
+                guard let self, self.cleanupModel.state.canClean else { return nil }
                 return self.cleanupModel.cleaner
             },
             presenter: panel,
@@ -86,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             selection: PasteboardSelection(inserter: inserter),
             fixer: cleanupModel.cleaner,
             presenter: FixOverlayPanel(),
-            isModelInstalled: { [weak self] in self?.cleanupModel.state == .installed })
+            isModelInstalled: { [weak self] in self?.cleanupModel.state.canClean == true })
         self.fixController = fixController
         monitor.onFixShortcut = { MainActor.assumeIsolated { fixController.trigger() } }
         self.monitor = monitor
@@ -107,23 +108,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Warmed even with dictation cleanup switched off, because ⌘⇧1
             // uses it too.
             if CleanupModel.isInstalled {
-                CleanupModel.removeSupersededFiles()
-                Task { await cleanupModel.cleaner.prewarm() }
+                Task { await cleanupModel.prepare() }
             }
         } else {
             showOnboarding()
         }
-    }
-
-    /// llama.cpp's Metal backend aborts in its exit-time teardown if a model
-    /// is still loaded, so Quit would end in a crash report. The cleanup model
-    /// stays loaded for ⌘⇧1, so it is freed first.
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        Task {
-            await cleanupModel.cleaner.unload()
-            sender.reply(toApplicationShouldTerminate: true)
-        }
-        return .terminateLater
     }
 
     private func showOnboarding() {
