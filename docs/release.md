@@ -1,5 +1,14 @@
 # Release log
 
+## 2026-12-12 — Missing sentence endings ([#19](https://github.com/jonclegg/simplepolish/pull/19))
+
+- **For users:** Polish and Record can add a missing period or question mark
+  at the end of English prose. The check runs after long text is reassembled
+  and skips bullet items, protected links and existing punctuation.
+- **Operator:** Regenerate with `xcodegen generate` to include the new tests.
+  Rebuild the app and keyboard together. No new model, download, service cost
+  or migration.
+
 ## 2026-12-12 — Preserve names and meaning in English keyboard cleanup ([#17](https://github.com/jonclegg/simplepolish/pull/17))
 
 - **For users:** Polish and Record on iPhone are less likely to replace unfamiliar

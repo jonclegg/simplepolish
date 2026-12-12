@@ -60,13 +60,15 @@ final class PolishFidelityTests: XCTestCase {
             let expected: String
         }
         try XCTSkipUnless(CleanupModel.isInstalled, "Requires the downloaded keyboard model")
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "english-development", withExtension: "json"))
-        let examples = try JSONDecoder().decode([Example].self, from: Data(contentsOf: url))
-        XCTAssertFalse(examples.isEmpty)
         let runner = try EditTaggerRunner(bundleDirectory: CleanupModel.bundleDirectoryURL)
-        for example in examples {
-            let result = try await CleanupModel.cleanCore(example.input, layout: .keepTheWriters, runner: runner)
-            XCTAssertEqual(result, example.expected, example.input)
+        for suite in ["english-development", "sentence-endings"] {
+            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: suite, withExtension: "json"))
+            let examples = try JSONDecoder().decode([Example].self, from: Data(contentsOf: url))
+            XCTAssertFalse(examples.isEmpty)
+            for example in examples {
+                let result = try await CleanupModel.cleanCore(example.input, layout: .keepTheWriters, runner: runner)
+                XCTAssertEqual(result, example.expected, example.input)
+            }
         }
     }
     #endif

@@ -1097,3 +1097,86 @@ final class EditTaggerRunner: @unchecked Sendable {
         return map
     }
 }
+
+// Only add missing punctuation after the model's pieces have been reassembled.
+// Reuse its verb table rather than loading another language model in the keyboard.
+extension EditTaggerRunner {
+    private static let auxiliaries = present.union(past).union([
+        "can", "could", "will", "would", "should", "shall", "may", "might", "must",
+    ])
+    private static let subjects: Set<String> = ["i", "we", "you", "he", "she", "they", "it"]
+    private static let determiners: Set<String> = ["a", "an", "the", "my", "our", "your", "her", "his", "their", "its"]
+    private static let demonstratives: Set<String> = ["this", "that", "these", "those", "there"]
+    private static let questionWords: Set<String> = ["how", "what", "when", "where", "which", "who", "why", "whose"]
+
+    func finishingSentence(in text: String) -> String {
+        guard let last = text.last, last.isLetter || last.isNumber,
+              text.first?.isLetter == true, !PolishLiterals.endsInLiteral(text),
+              let sentence = Paragraphs.sentencesOf(text).last else { return text }
+        let tokens = RoBERTaTokenizer.tokenizeGECToRLine(sentence)
+        let words = tokens.map { $0.lowercased() }
+        guard words.count >= 3, words[0].first?.isLetter == true, let end = words.last,
+              !words.contains(":"), !words.contains("=") else { return text }
+        guard !["and", "or", "the", "a", "an", "my", "your", "our", "because", "if", "to", "for", "with", "right"].contains(end),
+              !end.contains("/"), !end.hasPrefix("#"), !end.hasPrefix("@") else { return text }
+        if let comma = words.lastIndex(of: ","), comma + 1 < words.count {
+            let tail = words[(comma + 1)...]
+            if tail.count == 1 && ["eh", "hey", "yeah", "no", "yes"].contains(end) { return text }
+            if let start = tail.first, Self.questionWords.contains(start) || Self.auxiliaries.contains(start) {
+                return text
+            }
+        }
+        let first = words[0]
+        if Self.questionWords.contains(first) {
+            // "How do we start" is a question. "How we start" may be a heading.
+            if Self.auxiliaries.contains(words[1]) { return text + "?" }
+            guard words.count >= 4, ["how", "which", "what", "whose"].contains(first),
+                  !Self.subjects.contains(words[1]), !Self.determiners.contains(words[1]),
+                  Self.auxiliaries.contains(words[2]) else { return text }
+            return text + "?"
+        }
+        if Self.auxiliaries.contains(first) {
+            let index = words[1] == "n't" ? 2 : 1
+            guard index + 1 < words.count else { return text }
+            let subject = words[index]
+            if Self.subjects.contains(subject) || Self.demonstratives.contains(subject) { return text + "?" }
+            // "Do the dishes" and "Have a nice day" are not inverted questions.
+            if Self.determiners.contains(subject) {
+                guard !["do", "have"].contains(first), index + 2 < words.count else { return text }
+                return text + "?"
+            }
+            // Don't turn names like "Will Smith" or "May Chen" into questions.
+            if tokens[index].first?.isUppercase == true && !["may", "will"].contains(first) { return text + "?" }
+            return text
+        }
+        return hasPredicate(words) ? text + "." : text
+    }
+
+    private func hasPredicate(_ words: [String]) -> Bool {
+        let first = words[0]
+        if first == "please" { return verbForms["\(words[1])_VB_VBZ"] != nil || ["have", "do", "be"].contains(words[1]) }
+        if Self.demonstratives.contains(first) && words[1] == "'s" { return true }
+        if ["if", "unless", "while", "before", "after", "until", "because", "although"].contains(first) { return false }
+        var position = Self.determiners.contains(first) ? 2 : 1
+        while position < words.count && ["just", "really", "already", "still", "also", "never"].contains(words[position]) {
+            position += 1
+        }
+        guard position < words.count else { return false }
+        let verb = words[position]
+        if Self.subjects.contains(first) {
+            // The verb table covers inflections, not every verb (e.g. "I left").
+            if ["'ll", "'d", "'m", "'re", "'ve", "'s"].contains(verb) { return position + 1 < words.count }
+            return verb.first?.isLetter == true && !["and", "or", "to", "in", "on", "with", "for", "at"].contains(verb)
+        }
+        // Avoid treating a name or month (Will, May) as a verb anywhere in a heading.
+        if words.dropFirst().dropLast().contains(where: { ["is", "are", "was", "were", "has", "had"].contains($0) }) {
+            return true
+        }
+        if position + 1 < words.count && Self.auxiliaries.contains(verb) && verb != "'s" &&
+            !["will", "may"].contains(verb) { return true }
+        if verbForms["\(verb)_VBD_VB"] != nil { return true }
+        // A final plural noun can look like a verb in headings such as "My weekend plans".
+        return position + 1 < words.count && Self.determiners.contains(first) &&
+            !["for", "of", "from"].contains(words[position + 1]) && verbForms["\(verb)_VBZ_VB"] != nil
+    }
+}
