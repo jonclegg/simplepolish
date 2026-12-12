@@ -26,6 +26,14 @@ final class PolishFidelityTests: XCTestCase {
         XCTAssertEqual(SpellingEngine.postPolish("We sailed to Ios."), "We sailed to Ios.")
     }
 
+    func testHesitationsAndUnits() {
+        XCTAssertEqual(SpellingEngine.removingHesitations(in: "Um, we uh need umm more time."), "we need more time.")
+        let text = "Uh huh. Uh oh. Uh-huh. UM won. 10 um thick. Um? Um Kulthum sang."
+        XCTAssertEqual(SpellingEngine.removingHesitations(in: text), text)
+        XCTAssertEqual(SpellingEngine.postPolish("A ram drank 200 ml of water."), "A ram drank 200 ml of water.")
+        XCTAssertEqual(SpellingEngine.postPolish("The laptop has 8 GB of ram."), "The laptop has 8 GB of RAM.")
+    }
+
     func testParagraphBreakAfterLink() throws {
         let literals = PolishLiterals("Visit https://example.org. Also, call me.")
         let formatted = Paragraphs.split(literals.masked, maximumSentences: 4)
@@ -40,6 +48,24 @@ final class PolishFidelityTests: XCTestCase {
         XCTAssertThrowsError(try literals.restored(in: "SP0Text"))
         XCTAssertThrowsError(try literals.restored(in: literals.masked + " SP0Text"))
     }
+
+    #if os(iOS)
+    func testEnglishDevelopmentSet() async throws {
+        struct Example: Decodable {
+            let input: String
+            let expected: String
+        }
+        try XCTSkipUnless(CleanupModel.isInstalled, "Requires the downloaded keyboard model")
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "english-development", withExtension: "json"))
+        let examples = try JSONDecoder().decode([Example].self, from: Data(contentsOf: url))
+        XCTAssertFalse(examples.isEmpty)
+        let runner = try EditTaggerRunner(bundleDirectory: CleanupModel.bundleDirectoryURL)
+        for example in examples {
+            let result = try await CleanupModel.cleanCore(example.input, layout: .keepTheWriters, runner: runner)
+            XCTAssertEqual(result, example.expected, example.input)
+        }
+    }
+    #endif
 
     func testEnglishFidelityWithInstalledModel() async throws {
         try XCTSkipUnless(CleanupModel.isInstalled, "Requires the downloaded keyboard model")
@@ -63,6 +89,12 @@ final class PolishFidelityTests: XCTestCase {
         ("I have two dogs at home.", ["two dogs at home"]),
         ("We use a cargo bike for the school run.", ["cargo bike", "school run"]),
         ("I plugged in the charger but it isn't charging.", ["plugged in", "isn't charging"]),
+        ("We should of gone to summer camp.", ["should have gone", "summer camp"]),
+        ("They work in real estate and public health.", ["real estate and public health"]),
+        ("Our train stops in long beach.", ["stops in Long Beach"]),
+        ("They moved to salt lake city last year.", ["to Salt Lake City"]),
+        ("We need more than two people, not fewer.", ["more than two people", "not fewer"]),
+        ("The guide will lead us to the old lead mine.", ["will lead us", "lead mine"]),
         ("We were there. They're going to their school.", ["We were there", "They're going to their school"]),
         ("I just tell the team to go home. It works everytime!", ["I just tell", "every time"]),
         ("She wanted two tickets, not four.", ["two tickets", "not four"]),

@@ -126,12 +126,13 @@ final class EditTaggerRunner: @unchecked Sendable {
         _ line: String,
         spellingCandidates: [(word: String, candidates: [String], appleCandidates: Set<String>)]
     ) throws -> String {
-        let trimmed = Self.normalizeSmartPunctuation(line).trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
 
-        var working = SpellingEngine.restoreMissingApostrophes(in: trimmed)
-        working = restoreNameCasing(in: working)
+        var working = restoreNameCasing(in: trimmed)
         working = try applyNoisyChannelSpelling(working, candidates: spellingCandidates)
+        working = repairModalVerbs(in: working)
+        working = try capitalizePlaceNames(in: working)
         working = try applyConfusableResolution(working)
         working = try applyGECToREdits(working, iterations: 4, minErrorProbability: 0.30, keepBias: 0.10)
         working = SpellingEngine.postPolish(working)
@@ -174,6 +175,70 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     private func hasNameSpelling(_ lower: String) -> Bool {
         tokenizer.encodeCandidate(lower).count > 1 && tokenizer.encodeCandidate(lower.capitalized).count == 1
+    }
+
+    private static let placePattern = try! NSRegularExpression(
+        pattern: #"\b(?i:in|at|to|near|from|around|outside|through|towards?|visiting|visit|into|on|and) ([A-Za-z][a-z]{2,}) ([A-Za-z][a-z]{2,})\b(?=(?: ([a-z]{3,})\b)?)"#
+    )
+
+    private static let locationPrepositions: Set<String> = ["in", "on", "at", "from", "to"]
+
+    /// Ordinary nouns can form a proper name together. Check each half with
+    /// the other capitalized, without shipping a gazetteer. Limit the number
+    /// of extra model passes even for a long list of places.
+    private func capitalizePlaceNames(in text: String) throws -> String {
+        let source = text as NSString
+        let matches = Self.placePattern.matches(in: text, range: NSRange(location: 0, length: source.length))
+        guard !matches.isEmpty else { return text }
+        let result = NSMutableString(string: text)
+        var remaining = 4
+        for match in matches {
+            if remaining == 0 { break }
+            let firstRange = match.range(at: 1)
+            let secondRange = match.range(at: 2)
+            let first = source.substring(with: firstRange)
+            let second = source.substring(with: secondRange)
+            guard !SpellingEngine.isEmbeddedIdentifier(range: secondRange, in: source),
+                  isPlaceCandidate(first, allowSplit: true), isPlaceCandidate(second) else { continue }
+            try Task.checkCancellation()
+            remaining -= 1
+            let prefix = result.substring(to: firstRange.location)
+            let suffix = source.substring(from: NSMaxRange(secondRange))
+            let right = try capitalizationMargin(second, before: prefix + first.capitalized + " ", after: suffix)
+            guard right >= 1.5 else { continue }
+            let left = try capitalizationMargin(first, before: prefix, after: " " + second.capitalized + suffix)
+            guard left >= 1.5, left + right >= 9.5 else { continue }
+            result.replaceCharacters(in: firstRange, with: first.capitalized)
+            result.replaceCharacters(in: secondRange, with: second.capitalized)
+            let thirdRange = match.range(at: 3)
+            guard thirdRange.location != NSNotFound, !SpellingEngine.isEmbeddedIdentifier(range: thirdRange, in: source) else { continue }
+            let third = source.substring(with: thirdRange)
+            guard isPlaceCandidate(third) else { continue }
+            let margin = try capitalizationMargin(third, before: result.substring(to: thirdRange.location),
+                                                  after: source.substring(from: NSMaxRange(thirdRange)))
+            if margin >= 5 { result.replaceCharacters(in: thirdRange, with: third.capitalized) }
+        }
+        return result as String
+    }
+
+    private func isPlaceCandidate(_ word: String, allowSplit: Bool = false) -> Bool {
+        let lower = word.lowercased()
+        guard !Self.highFrequencyFunctionWords.contains(lower), !Self.grammarWords.contains(lower),
+              !Self.people.contains(lower), !Self.fixedMeaning.contains(lower),
+              !SpellingEngine.uppercasedTechAcronyms.contains(lower),
+              tokenizer.encodeCandidate(word.capitalized).count == 1 else { return false }
+        return word == word.capitalized || tokenizer.encodeCandidate(lower).count <= (allowSplit ? 2 : 1)
+    }
+
+    private func capitalizationMargin(_ word: String, before: String, after: String) throws -> Double {
+        if word == word.capitalized {
+            return tokenizer.encodeCandidate(word.lowercased()).count > 1 ? 8 : 5
+        }
+        let scores = try scoreCandidatesInContext(
+            prefix: before, suffix: after, candidates: [word, word.capitalized], needsAbsoluteLogProb: false
+        )
+        guard let title = scores[word.capitalized], let lower = scores[word] else { return 0 }
+        return title - lower
     }
 
     private func possessiveName(_ lower: String) -> String? {
@@ -284,6 +349,22 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     // MARK: - Stage 2: Noisy-Channel Real-Word Confusable Resolution
 
+    private static let modalPattern = try! NSRegularExpression(
+        pattern: #"\b(?:could|would|should|might|must)(?:n't)?\s+(of)\s+([a-z]+)\b"#, options: .caseInsensitive
+    )
+
+    private func repairModalVerbs(in text: String) -> String {
+        let source = text as NSString
+        let matches = Self.modalPattern.matches(in: text, range: NSRange(location: 0, length: source.length))
+        let result = NSMutableString(string: text)
+        for match in matches.reversed() {
+            let verb = source.substring(with: match.range(at: 2)).lowercased()
+            guard verb == "been" || verbForms["\(verb)_VBN_VB"] != nil else { continue }
+            result.replaceCharacters(in: match.range(at: 1), with: "have")
+        }
+        return result as String
+    }
+
     private static let highFrequencyFunctionWords: Set<String> = [
         "of", "or", "off", "for", "an", "and", "in", "on", "it", "is", "if",
         "the", "they", "them", "then", "that", "to", "too", "two", "no", "know",
@@ -303,7 +384,7 @@ final class EditTaggerRunner: @unchecked Sendable {
         switch word {
         case "or": return alternative == "of"
         case "and": return alternative == "an"
-        case "it", "if": return false
+        case "it", "if", "fewer": return false
         default: return true
         }
     }
@@ -339,6 +420,8 @@ final class EditTaggerRunner: @unchecked Sendable {
                 let prefix = nsCurrent.substring(to: match.range.location)
                 if word.first?.isUppercase == true && !SpellingEngine.isSentenceStart(prefix) && possessive == nil { continue }
                 let suffix = nsCurrent.substring(from: match.range.location + match.range.length)
+                if Self.locationPrepositions.contains(lower),
+                   suffix.range(of: #"^\s+[A-Z]\p{L}+\s+[A-Z]\p{L}+"#, options: .regularExpression) != nil { continue }
                 if possessive != nil {
                     guard suffix.first?.isWhitespace == true, suffix.first(where: { !$0.isWhitespace })?.isLowercase == true else { continue }
                     if let prior = prefix.split(whereSeparator: \.isWhitespace).last,
@@ -360,8 +443,13 @@ final class EditTaggerRunner: @unchecked Sendable {
 
                 for alt in displayAlts {
                     guard let altLM = logProbs[alt] else { continue }
-                    let margin = altLM - originalLM
+                    // A multi-piece spelling pays several log probabilities
+                    // against one for its rival. Require extra evidence before
+                    // replacing a real, less frequent word with a shorter one.
+                    let extraPieces = tokenizer.encodeCandidate(word).count - tokenizer.encodeCandidate(alt).count
+                    let margin = altLM - originalLM - 2 * Double(max(0, extraPieces))
                     if margin > bestMargin {
+                        if Self.echoesContrast(alt, in: prefix) { continue }
                         bestMargin = margin
                         bestReplacement = alt
                     }
@@ -377,6 +465,14 @@ final class EditTaggerRunner: @unchecked Sendable {
             if !changedThisPass { break }
         }
         return current
+    }
+
+    private static func echoesContrast(_ alternative: String, in prefix: String) -> Bool {
+        guard alternative.count >= 5 else { return false }
+        let recent = prefix.lowercased().split(whereSeparator: { !$0.isLetter }).suffix(7)
+        guard recent.contains("not") || recent.contains("rather") || recent.contains("versus") else { return false }
+        let stem = alternative.lowercased().dropLast(alternative.hasSuffix("s") ? 1 : 0)
+        return recent.contains(stem) || recent.contains(Substring(stem + "s"))
     }
 
     // MARK: - Stage 3: Iterative GECToR Edit-Tagging
@@ -524,6 +620,7 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     private static func allowsReplacement(of word: String, with replacement: String) -> Bool {
         if word == replacement { return true }
+        if irregularPlurals[word] == replacement { return true }
         if fixedMeaning.contains(replacement) || replacement.contains(where: \.isNumber) { return false }
         if people.contains(word) && people.contains(replacement) { return false }
         if present.contains(word) { return present.contains(replacement) }
@@ -536,6 +633,11 @@ final class EditTaggerRunner: @unchecked Sendable {
         return SpellingEngine.qwertyDamerauDistance(word, replacement) <= 1
     }
 
+    private static let irregularPlurals = [
+        "childs": "children", "mans": "men", "womans": "women", "foots": "feet",
+        "tooths": "teeth", "mouses": "mice", "gooses": "geese", "sheeps": "sheep",
+    ]
+
     /// Recheck each pass, including both sides of a merge. Punctuation can
     /// follow a protected word without giving the tagger permission to edit it.
     private func safeTag(_ tag: String, at index: Int, in words: [String]) -> String {
@@ -543,9 +645,14 @@ final class EditTaggerRunner: @unchecked Sendable {
         let token = words[index]
         let lower = token.lowercased()
         let previous = index > 0 ? words[index - 1] : ""
+        if Self.locationPrepositions.contains(lower), index + 2 < words.count,
+           words[index + 1].first?.isUppercase == true, words[index + 2].first?.isUppercase == true {
+            return "$KEEP"
+        }
         if tag.hasPrefix("$MERGE_") || tag == "$APPEND_-" {
             guard index + 1 < words.count, !isProtected(words[index + 1], after: token),
                   !isProtected(token, after: previous) else { return "$KEEP" }
+            if tag == "$MERGE_SPACE", !spellingEngine.isCommonWord(lower + words[index + 1].lowercased()) { return "$KEEP" }
             return tag
         }
         if tag.hasPrefix("$APPEND_") {

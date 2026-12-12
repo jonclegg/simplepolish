@@ -4,9 +4,11 @@
 
 - **For users:** Polish and Record on iPhone are less likely to replace unfamiliar
   names, change who did something, or change a present-tense statement to past tense.
-  Links, email addresses, inline code and quoted terms stay intact. When spelling
-  evidence is weak, the keyboard may leave a typo for you to correct.
-- **Operator:** Rebuild the iPhone app and keyboard together. No migration, new model
+  It checks multiword place names together, repairs common missing spaces and
+  removes spoken hesitations. Links, email addresses, inline code and quoted terms
+  stay intact. When spelling evidence is weak, it may leave a typo for you to correct.
+- **Operator:** Regenerate with `xcodegen generate` for the English test data and
+  rebuild the iPhone app and keyboard together. No migration, new model
   download, training, or added service cost. Processing stays on the device.
 
 ## 2026-12-10 — SimplePolish v6 iPhone CoreML Edit-Tagger + Noisy-Channel MLM + Phonetic/QWERTY Spelling Engine ([#16](https://github.com/jonclegg/simplepolish/pull/16))

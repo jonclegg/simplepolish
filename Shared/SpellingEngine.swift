@@ -218,7 +218,11 @@ final class SpellingEngine: @unchecked Sendable {
             else { continue }
             guard let appleGuesses = appleMap[word],
                   !word.dropFirst().contains(where: \.isUppercase) else { continue }
-            if word == lower, let name = appleGuesses.first(where: { $0.lowercased() == lower && $0 != word }) {
+            let wordZipf = frequencies[lower] ?? 0
+            // A last name often appears near the end of a suggestion list
+            // for an ordinary word. Don't promote it above the common spelling.
+            if word == lower, !candidateWords.contains(lower) || appleGuesses.first?.lowercased() == lower,
+               let name = appleGuesses.first(where: { $0.lowercased() == lower && $0 != word }) {
                 seen.insert(lower)
                 results.append((word, [name], [lower]))
                 continue
@@ -226,7 +230,6 @@ final class SpellingEngine: @unchecked Sendable {
             // Protect known modern English words (`normies`, `backend`, `debugging`, `codebase`, `lidar`, `handover`),
             // while still catching frequent internet misspellings flagged by Apple (`independant`, `calender`)
             // that are NOT in our clean candidate dictionary and have a very close Apple correction.
-            let wordZipf = frequencies[lower] ?? 0
             if candidateWords.contains(lower) && wordZipf >= 2.2 { continue }
             // Prefer a missing space to a different word, but don't split
             // unfamiliar names and compounds just because a split is possible.
@@ -249,8 +252,8 @@ final class SpellingEngine: @unchecked Sendable {
                 // first suggestion that's a common word, not a different name.
                 guard Self.isSentenceStart(nsText.substring(to: match.range.location)),
                       let first = appleGuesses.first?.lowercased(), candidateWords.contains(first),
-                      zipfFrequency(first) >= 4, Self.qwertyDamerauDistance(lower, first) <= 0.9,
-                      wordZipf > 0 || lower.sorted() == first.sorted() else { continue }
+                      zipfFrequency(first) >= 4,
+                      isLikelyTypingSlip(lower, correction: first) else { continue }
                 results.append((word, [first], [first]))
                 seen.insert(lower)
                 continue
@@ -264,6 +267,17 @@ final class SpellingEngine: @unchecked Sendable {
             results.append((word, ranked, Set(appleGuesses.map { $0.lowercased() })))
         }
         return results
+    }
+
+    private func isLikelyTypingSlip(_ original: String, correction: String) -> Bool {
+        let distance = Self.qwertyDamerauDistance(original, correction)
+        if distance <= 0.9 && (frequencies[original] != nil || original.sorted() == correction.sorted()) { return true }
+        // Doubled or missing consonants preserve the rest of the spelling.
+        guard original.count >= 6, distance <= 1.8 else { return false }
+        func collapsed(_ word: String) -> String {
+            word.reduce(into: "") { if $0.last != $1 { $0.append($1) } }
+        }
+        return collapsed(original) == collapsed(correction)
     }
 
     /// Context favors ordinary words over names. Require independent evidence
@@ -338,8 +352,18 @@ final class SpellingEngine: @unchecked Sendable {
         return output
     }
 
-    /// Restores missing apostrophes in unambiguous English contractions commonly
-    /// thumb-typed without punctuation (`dont` -> `don't`, `cant` -> `can't`, `im` -> `I'm`).
+    // Never strip an acronym, measurement, "uh oh", "uh huh", or a hesitation
+    // used as a standalone reply. Quoted terms are already masked here.
+    private static let hesitation = try! NSRegularExpression(
+        pattern: #"(?<!\S)(?<!\d\h{1,8})(?:[Uu]m+|[Uu]h+)(?:,\h+(?=\p{L})|\h+(?=\p{Ll}|I\b))(?!(?i:oh|huh)\b)"#
+    )
+
+    static func removingHesitations(in text: String) -> String {
+        hesitation.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+    }
+
+    /// Restore unambiguous missing word boundaries before asking the model
+    /// to choose between similarly spelled words.
     static func restoreMissingApostrophes(in text: String) -> String {
         guard let regex = try? NSRegularExpression(pattern: "\\b[A-Za-z]{2,9}\\b") else { return text }
         let nsText = text as NSString
@@ -351,7 +375,9 @@ final class SpellingEngine: @unchecked Sendable {
             let word = nsText.substring(with: match.range)
             if word.dropFirst().contains(where: \.isUppercase) { continue }
             let lower = word.lowercased()
-            guard let fixed = missingApostropheContractions[lower] else { continue }
+            guard let fixed = missingApostropheContractions[lower] ?? joinedWords[lower] else { continue }
+            if fixed.contains(" "), word.first?.isUppercase == true,
+               !isSentenceStart(nsText.substring(to: match.range.location)) { continue }
             if fixed.hasPrefix("I'"), word.first?.isUppercase == true {
                 let prefix = nsText.substring(to: match.range.location)
                 if let previous = prefix.split(whereSeparator: \.isWhitespace).last,
@@ -375,6 +401,12 @@ final class SpellingEngine: @unchecked Sendable {
         "if", "when", "while", "unless", "since", "because", "although", "though", "whether",
         "and", "but", "or", "so", "now", "then", "that", "what", "where", "why", "how",
         "maybe", "sometimes", "usually", "yes", "no", "well", "sorry", "think", "guess",
+    ]
+
+    private static let joinedWords = [
+        "everytime": "every time", "alot": "a lot", "atleast": "at least",
+        "aswell": "as well", "infront": "in front", "ofcourse": "of course",
+        "alittle": "a little", "eachother": "each other",
     ]
 
     static let missingApostropheContractions: [String: String] = [
@@ -434,6 +466,11 @@ final class SpellingEngine: @unchecked Sendable {
                         continue
                     }
                     if uppercasedTechAcronyms.contains(word) {
+                        if word == "ml" || word == "ram" {
+                            let before = nsText.substring(to: match.range.location)
+                            if word == "ml", before.last(where: { !$0.isWhitespace })?.isNumber == true { continue }
+                            if word == "ram" && !hasMemoryContext(result) { continue }
+                        }
                         if word == "rest" {
                             let tailStart = match.range.location + match.range.length
                             let tailLen = min(10, nsText.length - tailStart)
@@ -466,6 +503,11 @@ final class SpellingEngine: @unchecked Sendable {
             return line
         }
         return lines.joined(separator: "\n")
+    }
+
+    private static func hasMemoryContext(_ text: String) -> Bool {
+        text.range(of: #"(?i)\b(?:memory|computer|laptop|desktop|processor|upgrade|cpu|gpu|\d*\s*[gmt]b)\b"#,
+                   options: .regularExpression) != nil
     }
 
     // MARK: - QWERTY-Weighted Damerau-Levenshtein
