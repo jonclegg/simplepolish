@@ -9,6 +9,12 @@ struct PolishLiterals {
     // A single trailing capital looks like an initial to NLTokenizer and
     // prevents a following period from ending the sentence.
     private static let marker = try! NSRegularExpression(pattern: #"SP\d+Text"#)
+
+    static func endsInLiteral(_ masked: String) -> Bool {
+        let range = NSRange(masked.startIndex..., in: masked)
+        return marker.matches(in: masked, range: range).last.map { NSMaxRange($0.range) == range.length } ?? false
+    }
+
     private static let pattern = try! NSRegularExpression(
         pattern: [
             #"(?:https?://|www\.)[^\s<>"“”]*[^\s<>"“”.,!?;:]"#,
