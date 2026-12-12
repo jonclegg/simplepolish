@@ -2,6 +2,37 @@ import XCTest
 @testable import SimplePolish
 
 final class CleanupModelTests: XCTestCase {
+    func testReadinessDuringWarmup() {
+        XCTAssertTrue(CleanupModelStore.State.preparing.canClean)
+        XCTAssertTrue(CleanupModelStore.State.installed.canClean)
+        XCTAssertFalse(CleanupModelStore.State.downloading(1).canClean)
+        XCTAssertFalse(CleanupModelStore.State.deleting.canClean)
+        XCTAssertFalse(CleanupModelStore.State.notInstalled.canClean)
+    }
+
+    func testRetryRemovesOnlyAbandonedStaging() throws {
+        let files = FileManager.default
+        let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: directory) }
+        let staging = directory.appendingPathComponent("staging-\(UUID().uuidString)")
+        try files.createDirectory(at: staging, withIntermediateDirectories: true)
+        let kept = ["staging-notes", CleanupModel.bundleFolderName, CleanupModel.fileName + ".unverified.partial"]
+        for name in kept {
+            try Data("keep".utf8).write(to: directory.appendingPathComponent(name))
+        }
+        try CleanupModelStore.removeAbandonedStaging(in: directory)
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: directory.path).sorted(), kept.sorted())
+    }
+
+    func testSpokenWeekdayCorrectionsRequireADateCue() {
+        XCTAssertEqual(SpellingEngine.resolvingSpokenWeekdayCorrections(in: "Next Friday, no, wait, Monday at noon"),
+                       "Next Monday at noon")
+        for text in ["Tell Tuesday no wait Wednesday", "On Friday no wait is expected.", "By May no wait June",
+                     "On Friday. No wait Monday.", "On Friday no wait for Sunday."] {
+            XCTAssertEqual(SpellingEngine.resolvingSpokenWeekdayCorrections(in: text), text)
+        }
+    }
+
     func testSharedModelMetadata() {
         XCTAssertEqual(CleanupModel.displayName, "SimplePolish v6")
         XCTAssertEqual(CleanupModel.fileName, "simplepolish-edittagger-v6.aar")
@@ -56,6 +87,8 @@ final class CleanupModelIntegrationTests: XCTestCase {
         XCTAssertTrue(CleanupModel.isInstalled(at: directory))
         let cleaner = LocalCleaner(directory: directory)
         try await cleaner.prewarm()
+        let corrected = try await cleaner.clean("let's meet on tuesday no wait wednesday at three")
+        XCTAssertEqual(corrected, "Let's meet on Wednesday at three.")
         try await checkExamples("sentence-endings", with: cleaner)
         try await checkExamples("english-development", with: cleaner)
         let reply = try await cleaner.clean("Uh uh.")

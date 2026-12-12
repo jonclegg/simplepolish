@@ -11,6 +11,10 @@ final class CleanupModelStore {
         case preparing
         case deleting
         case installed
+
+        // The bundle is already installed while LocalCleaner loads it.
+        // Its actor queues early requests behind prewarm.
+        var canClean: Bool { self == .installed || self == .preparing }
     }
 
     private(set) var state: State = CleanupModel.isInstalled ? .installed : .notInstalled
@@ -25,6 +29,7 @@ final class CleanupModelStore {
         let archive = CleanupModel.directoryURL.appendingPathComponent(file.path + ".unverified")
         defer { try? FileManager.default.removeItem(at: archive) }
         do {
+            try Self.removeAbandonedStaging(in: CleanupModel.directoryURL)
             let lastStep = OSAllocatedUnfairLock(initialState: -1)
             try await ModelMirror.downloadFile(file, from: CleanupModel.remoteURL, to: archive) { bytes in
                 let step = bytes * 200 / file.size
@@ -41,6 +46,17 @@ final class CleanupModelStore {
             await prepare()
         } catch {
             reportFailure(error)
+        }
+    }
+
+    nonisolated static func removeAbandonedStaging(in directory: URL) throws {
+        let files = FileManager.default
+        guard files.fileExists(atPath: directory.path) else { return }
+        let prefix = "staging-"
+        for item in try files.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+            let name = item.lastPathComponent
+            guard name.hasPrefix(prefix), UUID(uuidString: String(name.dropFirst(prefix.count))) != nil else { continue }
+            try files.removeItem(at: item)
         }
     }
 

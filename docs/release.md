@@ -6,8 +6,10 @@
   and sentence-ending rules. Selected text appears as one completed edit.
   Download v6 (148 MB) once in Settings > Cleanup, even if you had 4B.
   Dictation inserts raw text until then. After v6 loads successfully, the app
-  removes the old 2.49 GB model. Speech recognition is unchanged.
-- **Operator:** Regenerate `Mac/project.yml` with XcodeGen and rebuild. No
+  removes the old 2.49 GB model. Speech recognition is unchanged. On both
+  platforms, dictation keeps the corrected day in phrases such as
+  “on Tuesday, no wait, Wednesday.”
+- **Operator:** Run `xcodegen generate` in `Mac/` and the repo root, then rebuild. No
   new hosted model, service or training cost. Each Mac downloads the existing
   v6 archive and compiles it locally.
 

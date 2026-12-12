@@ -162,7 +162,8 @@ enum CleanupModel {
         let cleaned: String
         switch layout {
         case .makeParagraphs:
-            let joined = try await cleanChunkedLine(literals.masked, runner: runner)
+            let dictated = SpellingEngine.resolvingSpokenWeekdayCorrections(in: literals.masked)
+            let joined = try await cleanChunkedLine(dictated, runner: runner)
             cleaned = Paragraphs.split(runner.finishingSentence(in: joined), maximumSentences: Paragraphs.dictationMaximumSentences)
         case .keepTheWriters:
             cleaned = try await cleanPreservingParagraphBreaks(literals.masked, runner: runner)
