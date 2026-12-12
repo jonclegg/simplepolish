@@ -141,14 +141,19 @@ enum CleanupModel {
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
-    private nonisolated static func cleanCore(_ core: String, layout: Layout, runner: EditTaggerRunner) async throws -> String {
+    nonisolated static func cleanCore(_ core: String, layout: Layout, runner: EditTaggerRunner) async throws -> String {
+        // The paragraph splitter also treats a URL's question mark as a
+        // sentence boundary. Restore literals only after applying the layout.
+        let literals = PolishLiterals(core)
+        let cleaned: String
         switch layout {
         case .makeParagraphs:
-            let joined = try await cleanChunkedLine(core, runner: runner)
-            return Paragraphs.split(joined, maximumSentences: Paragraphs.dictationMaximumSentences)
+            let joined = try await cleanChunkedLine(literals.masked, runner: runner)
+            cleaned = Paragraphs.split(joined, maximumSentences: Paragraphs.dictationMaximumSentences)
         case .keepTheWriters:
-            return try await cleanPreservingParagraphBreaks(core, runner: runner)
+            cleaned = try await cleanPreservingParagraphBreaks(literals.masked, runner: runner)
         }
+        return try literals.restored(in: cleaned)
     }
 
     private nonisolated static func cleanPreservingParagraphBreaks(
