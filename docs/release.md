@@ -1,5 +1,19 @@
 # Release log
 
+## 2026-12-12 — English training and comparison tools ([#18](https://github.com/jonclegg/simplepolish/pull/18))
+
+- **For users:** No change to the installed app or keyboard. The experiment
+  tests name capitalization, spoken corrections and preservation of valid English,
+  including long notes and lists. On rebuild, the app and keyboard will count
+  restored contractions before splitting long text so each piece fits the model.
+  The shipping keyboard does not load the experimental weights.
+- **Operator:** No rollout or migration. See `training/README.md` to reproduce
+  the experiment using a temporary AWS worker and the existing v6 keyboard model.
+  The two CPU runs plus an aborted GPU startup cost an estimated under $0.20
+  at observed Spot rates, including shutdown time. Training creates three
+  private weight files totaling 60,024 bytes per run. No new service, user
+  history upload or additional keyboard download.
+
 ## 2026-12-12 — Preserve names and meaning in English keyboard cleanup ([#17](https://github.com/jonclegg/simplepolish/pull/17))
 
 - **For users:** Polish and Record on iPhone are less likely to replace unfamiliar

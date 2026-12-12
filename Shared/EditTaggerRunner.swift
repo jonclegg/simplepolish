@@ -1015,7 +1015,7 @@ final class EditTaggerRunner: @unchecked Sendable {
         }
     }
 
-    private func runForwardPass(tokenIds: [Int], maskIndex: Int) throws -> PassOutput {
+    func runForwardPass(tokenIds: [Int], maskIndex: Int) throws -> PassOutput {
         let fixedLen = Self.maxSequenceLength
         let seqLen = min(tokenIds.count, fixedLen)
         let hidden = Self.hiddenSize
