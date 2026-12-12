@@ -38,12 +38,20 @@ checkpoint directory. Run the same inputs in separate processes to avoid
 mistaking a warm model for a memory or latency improvement.
 
 ```sh
+swiftc -O -whole-module-optimization Shared/*.swift training/*.swift training/tests/Boundaries.swift -o /tmp/boundaries
+/tmp/boundaries
 swiftc -O -whole-module-optimization Shared/*.swift training/*.swift scripts/evaluate-english.swift -o /tmp/english
 for cases in scripts/english-development.json training/intent-development.json; do
     /tmp/english "$COMPILED_MODEL" "$cases"
     /tmp/english "$COMPILED_MODEL" "$cases" "$CHECKPOINTS"
 done
 ```
+
+`Boundaries.swift` forces positive and negative predictions independent of
+training. It checks that an apparent restart cannot leave half of a multiword
+name or a grouped number behind. Eight further `boundary` messages in
+`intent-development.json` test the whole pipeline. The baseline adds commas
+to two of them, so a failed exact match need not imply a deletion.
 
 Use short, single-line examples with straight quotes and apostrophes. An
 unsupported token alignment or overflow of the 128-token window is an error.

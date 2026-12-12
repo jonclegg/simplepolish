@@ -4,6 +4,20 @@ from examples import examples
 
 
 class ExampleTests(unittest.TestCase):
+    def test_correction_cues_have_hard_counterexamples(self):
+        for validation in (False, True):
+            rows = [row for row in examples(validation) if row.decision == "restart"]
+            cues = {True: set(), False: set()}
+            for row in rows:
+                other = row.words[row.position + 1:]
+                if other[:1] == (",",):
+                    other = other[1:]
+                if other[:2] == ("I", "mean") and len(other) > 2:
+                    cues[row.positive].add(row.words[row.position])
+                if row.positive:
+                    self.assertNotIn("rather", other)
+            self.assertGreater(len(cues[True] & cues[False]), 10)
+
     def test_splits_have_no_shared_sentences(self):
         training = {row.words for row in examples(False)}
         validation = {row.words for row in examples(True)}

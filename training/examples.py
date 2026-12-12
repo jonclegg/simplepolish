@@ -53,7 +53,9 @@ def names(validation):
         places = (
             "turkey china jordan wales georgia reading nice manchester bristol portland leeds "
             "dover austin hull rome paris denver sydney leicester washington springfield "
-            "tokyo toronto cape durham liverpool kingston phoenix delhi cork lagos cardiff"
+            "tokyo toronto durham liverpool kingston phoenix delhi cork lagos cardiff "
+            "newark bend derby boulder hope concord providence "
+            "marathon savannah independence gulfport fairfield buffalo lincoln stockton"
         ).split()
         trips = [
             "They live in @ .", "We flew from @ to Rome .", "I went to @ last week .",
@@ -61,6 +63,8 @@ def names(validation):
             "We drove through @ .", "They are moving to @ next year .", "Can we meet in @ on Friday ?",
             "We took the train from @ .", "He grew up near @ .", "We flew from Paris to @ .",
             "It is the best place in @ .", "Is the weather good in @ ?", "I am visiting @ this month .",
+            "We flew from @ to berlin .", "We flew from cork to @ .", "I stopped in @ for lunch .",
+            "We went from @ to paris .", "They travelled from bristol to @ .",
         ]
     for frame, person in product(frames, people):
         yield example(frame, person, "name", True)
@@ -118,13 +122,16 @@ def restarts(validation, random):
         ("Take the @ exit .", "first second third fourth"),
         ("Turn @ at the light .", "left right"),
     ]
-    cues = ["sorry", "no wait", "I mean", "actually", "rather", "no , I mean"]
+    cues = ["sorry", "no wait", "I mean", "actually", "no , I mean"]
     for frame, choices in groups:
         for first, second, cue in product(choices.split(), choices.split(), cues):
             if first == second:
                 continue
             for separator in (" , ", " "):
-                yield example(frame, separator.join((first, cue, second)), "restart", True)
+                if cue != "actually" or (separator == " , " and not first.istitle()):
+                    yield example(frame, separator.join((first, cue, second)), "restart", True)
+            if cue != "actually" or not first.istitle():
+                yield example(frame, f"{first} , {cue} {second}", "restart", True)
             yield example(frame, random.choice([f"{first} or {second}", f"{first} and {second}"]), "restart", False)
             yield example(frame, first, "restart", False)
     negatives = [
@@ -142,6 +149,21 @@ def restarts(validation, random):
         if validation:
             frame = "Yesterday , " + frame
         yield example(frame, word, "restart", False)
+    # Both alternatives match the same type, but these are comparisons or
+    # definitions, not requests to drop a previous value.
+    definitions = [
+        "Here by @ I mean {other} on your calendar .",
+        "Whenever I say @ , I mean {other} for you .",
+        "Was @ actually {other} in this example ?",
+    ] if validation else [
+        "By @ I mean {other} where you live .", "When I say @ , I mean {other} in the example .",
+        "Does @ actually mean {other} ?", "Is @ actually {other} in this story ?",
+        "By @ , I mean {other} on your clock .", "When I write @ I mean {other} here .",
+    ]
+    for _, choices in groups:
+        for first, second, frame in product(choices.split(), choices.split(), definitions):
+            if first != second:
+                yield example(frame.format(other=second), first, "restart", False)
 
 
 def preservation(validation, random):
@@ -197,8 +219,10 @@ def examples(validation):
     rows.extend(preservation(validation, random))
     # Sample ordinary words in varied positions, not only the marked slot.
     for row in list(rows):
-        if row.decision == "preserve" and row.positive:
+        if row.decision == "preserve":
             rows.append(Example(row.words, row.position, "name", False))
+        if row.decision == "name" and row.positive:
+            continue
         candidates = [index for index, word in enumerate(row.words)
                       if index != row.position and word.isalpha() and word.islower()]
         if candidates:

@@ -44,5 +44,13 @@
   {"group":"regional","input":"The new water tank cost nearly a lakh of rupees.","expected":"The new water tank cost nearly a lakh of rupees."},
   {"group":"regional","input":"The neighbours brought sweetcorn to the braai.","expected":"The neighbours brought sweetcorn to the braai."},
   {"group":"regional","input":"The tailor's shop is opposite the trotro station.","expected":"The tailor's shop is opposite the trotro station."},
-  {"group":"regional","input":"Can we prepone the meeting to Tuesday?","expected":"Can we prepone the meeting to Tuesday?"}
+  {"group":"regional","input":"Can we prepone the meeting to Tuesday?","expected":"Can we prepone the meeting to Tuesday?"},
+  {"group":"boundary","input":"By Monday I mean Tuesday in your time zone.","expected":"By Monday I mean Tuesday in your time zone."},
+  {"group":"boundary","input":"When I say left I mean right from your perspective.","expected":"When I say left I mean right from your perspective."},
+  {"group":"boundary","input":"By green I mean blue in this diagram.","expected":"By green I mean blue in this diagram."},
+  {"group":"boundary","input":"When I say two I mean three including me.","expected":"When I say two I mean three including me."},
+  {"group":"boundary","input":"Is Sam actually Harry in disguise?","expected":"Is Sam actually Harry in disguise?"},
+  {"group":"boundary","input":"Is Monday actually Tuesday across the date line?","expected":"Is Monday actually Tuesday across the date line?"},
+  {"group":"boundary","input":"Send it to Mary Smith, sorry, John Jones.","expected":"Send it to Mary Smith, sorry, John Jones."},
+  {"group":"boundary","input":"It cost 1,200, sorry, 900 dollars.","expected":"It cost 1,200, sorry, 900 dollars."}
 ]
