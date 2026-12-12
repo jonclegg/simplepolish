@@ -5,6 +5,11 @@ options:
     macOS: "14.0"
   createIntermediateGroups: true
 
+settings:
+  base:
+    # The v6 runner uses Swift Float16, unavailable on Intel Macs.
+    ARCHS: arm64
+
 packages:
   FluidAudio:
     url: https://github.com/FluidInference/FluidAudio
