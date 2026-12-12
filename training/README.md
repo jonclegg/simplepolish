@@ -55,13 +55,14 @@ name or a grouped number behind. Eight further `boundary` messages in
 `intent-development.json` test the whole pipeline. The baseline adds commas
 to two of them, so a failed exact match need not imply a deletion.
 
-The candidate scores each piece after the keyboard masks literals and splits
-the message. It does not match corrections across pieces. When the line
-continues, the replacement needs two following tokens in the same piece to
+The candidate scores each piece after the keyboard masks literals, restores
+apostrophes and splits the message. It does not match corrections across pieces.
+If more text follows, even on a new line, the replacement needs two following tokens in the same piece to
 check for a partial name or amount. Unsupported token alignment or a single
 word exceeding the 128-token window is an error. `LongMessages.swift` checks
 the complete output for a multi-window note and a list of 20 distinct URLs
-with a correction after the final paragraph break.
+with a correction after the final paragraph break. It also checks expansion of
+contractions before splitting and a surname spanning two lines.
 
 The evaluator measures exact full-message matches, separates unchanged messages
 from repairs, and prints warm latency and sampled process footprint. These

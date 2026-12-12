@@ -4,8 +4,9 @@
 
 - **For users:** No change to the installed app or keyboard. The experiment
   tests name capitalization, spoken corrections and preservation of valid English,
-  including long notes and lists. It uses the keyboard's existing text splitting
-  and link protection. The shipping keyboard does not load the experimental weights.
+  including long notes and lists. On rebuild, the app and keyboard will count
+  restored contractions before splitting long text so each piece fits the model.
+  The shipping keyboard does not load the experimental weights.
 - **Operator:** No rollout or migration. See `training/README.md` to reproduce
   the experiment using a temporary AWS worker and the existing v6 keyboard model.
   The two CPU runs plus an aborted GPU startup cost an estimated under $0.20

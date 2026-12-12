@@ -147,7 +147,7 @@ enum CleanupModel {
     }
 
     // A word at the edge of a model window may be part of a longer name or number.
-    typealias ChunkCleaner = (_ normalized: String, _ lineContinues: Bool) async throws -> String
+    typealias ChunkCleaner = (_ normalized: String, _ moreTextFollows: Bool) async throws -> String
 
     nonisolated static func cleanCore(
         _ core: String, layout: Layout, tokenizer: RoBERTaTokenizer,
@@ -178,7 +178,7 @@ enum CleanupModel {
         var cleanedBlocks: [(text: String, isBreak: Bool)] = []
         cleanedBlocks.reserveCapacity(originalBlocks.count)
 
-        for block in originalBlocks {
+        for (index, block) in originalBlocks.enumerated() {
             try Task.checkCancellation()
             guard !block.isBreak else {
                 cleanedBlocks.append(block)
@@ -195,7 +195,9 @@ enum CleanupModel {
                 cleanedBlocks.append(("", false))
                 continue
             }
-            let cleanedBody = try await cleanChunkedLine(body, tokenizer: tokenizer, cleanChunk: cleanChunk)
+            let cleanedBody = try await cleanChunkedLine(body, tokenizer: tokenizer) { chunk, lineContinues in
+                try await cleanChunk(chunk, lineContinues || index + 1 < originalBlocks.count)
+            }
             if cleanedBody.isEmpty {
                 cleanedBlocks.append(("", false))
             } else {
@@ -214,17 +216,18 @@ enum CleanupModel {
         cleanChunk: ChunkCleaner
     ) async throws -> String {
         let prose = SpellingEngine.removingHesitations(in: line)
-        let chunks = sentenceChunks(of: prose, tokenizer: tokenizer, maxTokens: 108)
+        // Contractions and joined words can expand, so count the tokens the model will see.
+        let normalized = SpellingEngine.restoreMissingApostrophes(
+            in: EditTaggerRunner.normalizeSmartPunctuation(prose)
+        )
+        let chunks = sentenceChunks(of: normalized, tokenizer: tokenizer, maxTokens: 108)
         var outputs: [String] = []
         outputs.reserveCapacity(chunks.count)
 
         for (index, chunk) in chunks.enumerated() {
             try Task.checkCancellation()
             if CleanupPrompt.isPureFiller(chunk) { continue }
-            let normalized = SpellingEngine.restoreMissingApostrophes(
-                in: EditTaggerRunner.normalizeSmartPunctuation(chunk)
-            )
-            let cleaned = try await cleanChunk(normalized, index + 1 < chunks.count)
+            let cleaned = try await cleanChunk(chunk, index + 1 < chunks.count)
             if !cleaned.isEmpty {
                 outputs.append(cleaned)
             }

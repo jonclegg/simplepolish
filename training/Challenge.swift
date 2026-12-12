@@ -34,7 +34,7 @@ enum Revision {
         return true
     }
 
-    static func range(in words: [String], scores: [Intent.Score], lineContinues: Bool) -> Range<Int>? {
+    static func range(in words: [String], scores: [Intent.Score], moreTextFollows: Bool) -> Range<Int>? {
         let lower = words.map { $0.lowercased() }
         for index in words.indices.dropFirst() where scores[index].restart > 0 {
             var start = index + 1
@@ -43,7 +43,7 @@ enum Revision {
             guard let cue = cues.first(where: { lower[start...].starts(with: $0) }) else { continue }
             var end = start + cue.count
             if end < words.count && words[end] == "," { end += 1 }
-            if lineContinues && end + 2 >= words.count { continue }
+            if moreTextFollows && end + 2 >= words.count { continue }
             guard end < words.count, lower[index] != lower[end],
                   completeValues(words, first: index, second: end) else { continue }
             let first = lower[index]
@@ -104,15 +104,15 @@ extension Intent {
     }
 
     func clean(_ text: String, runner: EditTaggerRunner) async throws -> String {
-        try await CleanupModel.cleanCore(text, layout: .keepTheWriters, tokenizer: runner.tokenizer) { chunk, lineContinues in
-            try await cleanChunk(chunk, lineContinues: lineContinues, runner: runner)
+        try await CleanupModel.cleanCore(text, layout: .keepTheWriters, tokenizer: runner.tokenizer) { chunk, moreTextFollows in
+            try await cleanChunk(chunk, moreTextFollows: moreTextFollows, runner: runner)
         }
     }
 
-    private func cleanChunk(_ normalized: String, lineContinues: Bool, runner: EditTaggerRunner) async throws -> String {
+    private func cleanChunk(_ normalized: String, moreTextFollows: Bool, runner: EditTaggerRunner) async throws -> String {
         let words = RoBERTaTokenizer.tokenizeGECToRLine(normalized)
         let predictions = try scores(words, runner: runner)
-        let revision = Revision.range(in: words, scores: predictions, lineContinues: lineContinues)
+        let revision = Revision.range(in: words, scores: predictions, moreTextFollows: moreTextFollows)
         let modified = NSMutableString(string: normalized)
         let ranges = try ranges(of: words, in: normalized)
         for index in words.indices.reversed() {

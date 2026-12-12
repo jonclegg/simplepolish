@@ -35,7 +35,7 @@ struct Boundaries {
     static func replacement(_ text: String, score: Float, lineContinues: Bool = false) -> String {
         var words = RoBERTaTokenizer.tokenizeGECToRLine(text)
         let scores = Array(repeating: Intent.Score(name: 0, preserve: 0, restart: score), count: words.count)
-        guard let range = Revision.range(in: words, scores: scores, lineContinues: lineContinues) else { return text }
+        guard let range = Revision.range(in: words, scores: scores, moreTextFollows: lineContinues) else { return text }
         words.removeSubrange(range)
         return RoBERTaTokenizer.detokenizeGECToRLine(words)
     }
