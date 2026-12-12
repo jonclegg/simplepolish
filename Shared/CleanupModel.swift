@@ -115,7 +115,6 @@ enum CleanupModel {
         guard isInstalled else { throw Failure.notInstalled }
         let core = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let coreRange = text.range(of: core), !core.isEmpty else { throw Failure.empty }
-        guard !CleanupPrompt.isPureFiller(core) else { throw Failure.empty }
         let leading = String(text[..<coreRange.lowerBound])
         let trailing = String(text[coreRange.upperBound...])
 
@@ -145,6 +144,8 @@ enum CleanupModel {
         // The paragraph splitter also treats a URL's question mark as a
         // sentence boundary. Restore literals only after applying the layout.
         let literals = PolishLiterals(core)
+        // Detect filler after masking: “uh uh” is an answer, not empty audio.
+        if CleanupPrompt.isPureFiller(literals.masked) { return "" }
         let cleaned: String
         switch layout {
         case .makeParagraphs:

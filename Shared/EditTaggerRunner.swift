@@ -181,7 +181,9 @@ final class EditTaggerRunner: @unchecked Sendable {
         pattern: #"\b(?i:in|at|to|near|from|around|outside|through|towards?|visiting|visit|into|on|and) ([A-Za-z][a-z]{2,}) ([A-Za-z][a-z]{2,})\b(?=(?: ([a-z]{3,})\b)?)"#
     )
 
-    private static let locationPrepositions: Set<String> = ["in", "on", "at", "from", "to"]
+    // Keep "in Long Beach" from turning into "on Long Beach". An existing
+    // "on" can still be corrected to "in" before a city name.
+    private static let locationPrepositions: Set<String> = ["in", "from", "to"]
 
     /// Ordinary nouns can form a proper name together. Check each half with
     /// the other capitalized, without shipping a gazetteer. Limit the number
@@ -191,9 +193,9 @@ final class EditTaggerRunner: @unchecked Sendable {
         let matches = Self.placePattern.matches(in: text, range: NSRange(location: 0, length: source.length))
         guard !matches.isEmpty else { return text }
         let result = NSMutableString(string: text)
-        var remaining = 4
+        var remainingPasses = 10
         for match in matches {
-            if remaining == 0 { break }
+            if remainingPasses == 0 { break }
             let firstRange = match.range(at: 1)
             let secondRange = match.range(at: 2)
             let first = source.substring(with: firstRange)
@@ -201,12 +203,13 @@ final class EditTaggerRunner: @unchecked Sendable {
             guard !SpellingEngine.isEmbeddedIdentifier(range: secondRange, in: source),
                   isPlaceCandidate(first, allowSplit: true), isPlaceCandidate(second) else { continue }
             try Task.checkCancellation()
-            remaining -= 1
             let prefix = result.substring(to: firstRange.location)
             let suffix = source.substring(from: NSMaxRange(secondRange))
-            let right = try capitalizationMargin(second, before: prefix + first.capitalized + " ", after: suffix)
+            let right = try capitalizationMargin(second, before: prefix + first.capitalized + " ", after: suffix,
+                                                 remainingPasses: &remainingPasses)
             guard right >= 1.5 else { continue }
-            let left = try capitalizationMargin(first, before: prefix, after: " " + second.capitalized + suffix)
+            let left = try capitalizationMargin(first, before: prefix, after: " " + second.capitalized + suffix,
+                                                remainingPasses: &remainingPasses)
             guard left >= 1.5, left + right >= 9.5 else { continue }
             result.replaceCharacters(in: firstRange, with: first.capitalized)
             result.replaceCharacters(in: secondRange, with: second.capitalized)
@@ -215,7 +218,8 @@ final class EditTaggerRunner: @unchecked Sendable {
             let third = source.substring(with: thirdRange)
             guard isPlaceCandidate(third) else { continue }
             let margin = try capitalizationMargin(third, before: result.substring(to: thirdRange.location),
-                                                  after: source.substring(from: NSMaxRange(thirdRange)))
+                                                  after: source.substring(from: NSMaxRange(thirdRange)),
+                                                  remainingPasses: &remainingPasses)
             if margin >= 5 { result.replaceCharacters(in: thirdRange, with: third.capitalized) }
         }
         return result as String
@@ -227,13 +231,19 @@ final class EditTaggerRunner: @unchecked Sendable {
               !Self.people.contains(lower), !Self.fixedMeaning.contains(lower),
               !SpellingEngine.uppercasedTechAcronyms.contains(lower),
               tokenizer.encodeCandidate(word.capitalized).count == 1 else { return false }
-        return word == word.capitalized || tokenizer.encodeCandidate(lower).count <= (allowSplit ? 2 : 1)
+        return word == word.capitalized || tokenizer.encodeCandidate(lower).count <= (allowSplit ? 4 : 1)
     }
 
-    private func capitalizationMargin(_ word: String, before: String, after: String) throws -> Double {
+    private func capitalizationMargin(_ word: String, before: String, after: String, remainingPasses: inout Int) throws -> Double {
         if word == word.capitalized {
             return tokenizer.encodeCandidate(word.lowercased()).count > 1 ? 8 : 5
         }
+        // One pass compares single-token variants; a split lowercase word
+        // needs one additional prediction for each of its pieces.
+        let pieces = tokenizer.encodeCandidate(word).count
+        let passes = pieces == 1 ? 1 : 1 + pieces
+        guard passes <= remainingPasses else { return 0 }
+        remainingPasses -= passes
         let scores = try scoreCandidatesInContext(
             prefix: before, suffix: after, candidates: [word, word.capitalized], needsAbsoluteLogProb: false
         )
@@ -664,7 +674,7 @@ final class EditTaggerRunner: @unchecked Sendable {
         if isProtected(token, after: previous) { return "$KEEP" }
         if tag == "$DELETE" {
             if token == previous || !token.contains(where: \.isLetter) { return tag }
-            let removable = ["a", "an", "the", "be", "to", "of", "in", "on", "um", "uh", "er"]
+            let removable = ["a", "an", "the", "be", "to", "of", "in", "on", "er"]
             // Two competing participles after an auxiliary can be a spoken restart.
             if index + 1 < words.count, Self.past.contains(previous.lowercased()),
                verbForms["\(lower)_VBN_VB"] != nil, verbForms["\(words[index + 1])_VBN_VB"] != nil { return tag }

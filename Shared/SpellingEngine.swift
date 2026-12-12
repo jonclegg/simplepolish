@@ -352,10 +352,10 @@ final class SpellingEngine: @unchecked Sendable {
         return output
     }
 
-    // Never strip an acronym, measurement, "uh oh", "uh huh", or a hesitation
-    // used as a standalone reply. Quoted terms are already masked here.
+    // Preserve measurements and mid-sentence names such as Professor Um.
+    // Replies like "uh uh" and quoted terms are already masked here.
     private static let hesitation = try! NSRegularExpression(
-        pattern: #"(?<!\S)(?<!\d\h{1,8})(?:[Uu]m+|[Uu]h+)(?:,\h+(?=\p{L})|\h+(?=\p{Ll}|I\b))(?!(?i:oh|huh)\b)"#
+        pattern: #"(?<!\S)(?<!\d\h{1,8})(?:u|^U)(?:m+|h+)(?:,\h+(?=\p{L})|\h+(?=\p{Ll}|I\b))(?!(?i:oh|huh|uh)\b)"#
     )
 
     static func removingHesitations(in text: String) -> String {
