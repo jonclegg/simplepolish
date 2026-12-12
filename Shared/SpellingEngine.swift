@@ -355,7 +355,8 @@ final class SpellingEngine: @unchecked Sendable {
             if fixed.hasPrefix("I'"), word.first?.isUppercase == true {
                 let prefix = nsText.substring(to: match.range.location)
                 if let previous = prefix.split(whereSeparator: \.isWhitespace).last,
-                   previous.count > 1, previous.first?.isUppercase == true && previous.last?.isLetter == true { continue }
+                   previous.count > 1, previous.first?.isUppercase == true, previous.last?.isLetter == true,
+                   !contractionOpeners.contains(previous.lowercased()) { continue }
             }
             let replacement: String
             if fixed.hasPrefix("I'") {
@@ -369,6 +370,12 @@ final class SpellingEngine: @unchecked Sendable {
         }
         return mutable as String
     }
+
+    private static let contractionOpeners: Set<String> = [
+        "if", "when", "while", "unless", "since", "because", "although", "though", "whether",
+        "and", "but", "or", "so", "now", "then", "that", "what", "where", "why", "how",
+        "maybe", "sometimes", "usually", "yes", "no", "well", "sorry", "think", "guess",
+    ]
 
     static let missingApostropheContractions: [String: String] = [
         "dont": "don't",
@@ -420,7 +427,9 @@ final class SpellingEngine: @unchecked Sendable {
                 for match in matches.reversed() {
                     if isEmbeddedIdentifier(range: match.range, in: nsText) { continue }
                     let word = nsText.substring(with: match.range)
-                    if let brand = mixedCaseBrands[word.lowercased()] {
+                    // Short title-case names can also be acronyms (e.g. Ios).
+                    if word.count > 3 || word.first?.isLowercase == true,
+                       let brand = mixedCaseBrands[word.lowercased()] {
                         mutable.replaceCharacters(in: match.range, with: brand)
                         continue
                     }

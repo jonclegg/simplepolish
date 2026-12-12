@@ -6,10 +6,19 @@ import Foundation
 struct PolishLiterals {
     enum Failure: Error { case changedLiteral }
 
+    // A single trailing capital looks like an initial to NLTokenizer and
+    // prevents a following period from ending the sentence.
+    private static let marker = try! NSRegularExpression(pattern: #"SP\d+Text"#)
     private static let pattern = try! NSRegularExpression(
-        pattern: #"(?i)(?:https?://|www\.)[^\s<>"“”]+|[\w.+-]+@[\w.-]+\.\w+|`[^`\r\n]+`|["“][\p{L}\p{N}_'-]+["”]|SP\d+X"#
+        pattern: [
+            #"(?:https?://|www\.)[^\s<>"“”]*[^\s<>"“”.,!?;:]"#,
+            #"[\w.+-]+@[\w.-]+\.\w+"#,
+            #"`[^`\r\n]+`"#,
+            #"["“][\p{L}\p{N}_'-]+["”]"#,
+            marker.pattern, // Escape any marker already present in the user's text.
+        ].joined(separator: "|"),
+        options: .caseInsensitive
     )
-    private static let marker = try! NSRegularExpression(pattern: #"SP\d+X"#)
 
     let masked: String
     private let originals: [String]
@@ -20,7 +29,7 @@ struct PolishLiterals {
         originals = matches.map { source.substring(with: $0.range) }
         let result = NSMutableString(string: text)
         for (index, match) in matches.enumerated().reversed() {
-            result.replaceCharacters(in: match.range, with: "SP\(index)X")
+            result.replaceCharacters(in: match.range, with: "SP\(index)Text")
         }
         masked = result as String
     }
@@ -32,7 +41,7 @@ struct PolishLiterals {
         guard matches.count == originals.count else { throw Failure.changedLiteral }
         let result = NSMutableString(string: text)
         for (index, match) in matches.enumerated().reversed() {
-            guard source.substring(with: match.range) == "SP\(index)X" else { throw Failure.changedLiteral }
+            guard source.substring(with: match.range) == "SP\(index)Text" else { throw Failure.changedLiteral }
             result.replaceCharacters(in: match.range, with: originals[index])
         }
         return result as String

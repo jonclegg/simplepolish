@@ -21,15 +21,24 @@ final class PolishFidelityTests: XCTestCase {
                        "eQuill is on iPhone and GitHub's site.")
         XCTAssertEqual(SpellingEngine.restoreMissingApostrophes(in: "Ive met Lee Im and iVe. I dont know."),
                        "I've met Lee Im and iVe. I don't know.")
+        XCTAssertEqual(SpellingEngine.restoreMissingApostrophes(in: "If Im late, call me. Maybe Ive forgotten."),
+                       "If I'm late, call me. Maybe I've forgotten.")
+        XCTAssertEqual(SpellingEngine.postPolish("We sailed to Ios."), "We sailed to Ios.")
+    }
+
+    func testParagraphBreakAfterLink() throws {
+        let literals = PolishLiterals("Visit https://example.org. Also, call me.")
+        let formatted = Paragraphs.split(literals.masked, maximumSentences: 4)
+        XCTAssertEqual(try literals.restored(in: formatted), "Visit https://example.org.\n\nAlso, call me.")
     }
 
     func testLiteralsRoundTripWithoutInterpretingTheirContents() throws {
-        let text = "SP0X 🌱 “defo” `a = b` Jo+news@example.org https://example.org/a-b/dont?x=1&y=2#id"
+        let text = "SP0Text 🌱 “defo” `a = b` Jo+news@example.org https://example.org/a-b/dont?x=1&y=2#id"
         let literals = PolishLiterals(text)
         XCTAssertFalse(literals.masked.contains("dont"))
         XCTAssertEqual(try literals.restored(in: "See " + literals.masked), "See " + text)
-        XCTAssertThrowsError(try literals.restored(in: "SP0X"))
-        XCTAssertThrowsError(try literals.restored(in: literals.masked + " SP0X"))
+        XCTAssertThrowsError(try literals.restored(in: "SP0Text"))
+        XCTAssertThrowsError(try literals.restored(in: literals.masked + " SP0Text"))
     }
 
     func testEnglishFidelityWithInstalledModel() async throws {
