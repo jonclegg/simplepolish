@@ -68,6 +68,9 @@ final class PolishFidelityTests: XCTestCase {
             for example in examples {
                 let result = try await CleanupModel.cleanCore(example.input, layout: .keepTheWriters, runner: runner)
                 XCTAssertEqual(result, example.expected, example.input)
+                guard suite == "sentence-endings", !example.input.contains("\n") else { continue }
+                let dictated = try await CleanupModel.cleanCore(example.input, layout: .makeParagraphs, runner: runner)
+                XCTAssertEqual(dictated, example.expected, example.input)
             }
         }
     }

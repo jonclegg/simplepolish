@@ -1119,6 +1119,11 @@ extension EditTaggerRunner {
               !words.contains(":"), !words.contains("=") else { return text }
         guard !["and", "or", "the", "a", "an", "my", "your", "our", "because", "if", "to", "for", "with", "right"].contains(end),
               !end.contains("/"), !end.hasPrefix("#"), !end.hasPrefix("@") else { return text }
+        // The tokenizer splits "can't we" into "ca", "n't", "we".
+        if words.count >= 5, Self.subjects.contains(end), words[words.count - 2] == "n't" {
+            let auxiliary = words[words.count - 3]
+            if Self.auxiliaries.contains(auxiliary) || ["ca", "wo"].contains(auxiliary) { return text + "?" }
+        }
         if let comma = words.lastIndex(of: ","), comma + 1 < words.count {
             let tail = words[(comma + 1)...]
             if tail.count == 1 && ["eh", "hey", "yeah", "no", "yes"].contains(end) { return text }
@@ -1126,30 +1131,36 @@ extension EditTaggerRunner {
                 return text
             }
         }
+        return text + sentenceEnding(words, tokens: tokens)
+    }
+
+    private func sentenceEnding(_ words: [String], tokens: [String]) -> String {
         let first = words[0]
         if Self.questionWords.contains(first) {
             // "How do we start" is a question. "How we start" may be a heading.
-            if Self.auxiliaries.contains(words[1]) { return text + "?" }
+            if Self.auxiliaries.contains(words[1]) { return "?" }
             guard words.count >= 4, ["how", "which", "what", "whose"].contains(first),
                   !Self.subjects.contains(words[1]), !Self.determiners.contains(words[1]),
-                  Self.auxiliaries.contains(words[2]) else { return text }
-            return text + "?"
+                  Self.auxiliaries.contains(words[2]) else { return "" }
+            if first == "what" && verbForms["\(words[1])_VBD_VB"] != nil { return "." }
+            return "?"
         }
         if Self.auxiliaries.contains(first) {
             let index = words[1] == "n't" ? 2 : 1
-            guard index + 1 < words.count else { return text }
+            guard index + 1 < words.count else { return "" }
             let subject = words[index]
-            if Self.subjects.contains(subject) || Self.demonstratives.contains(subject) { return text + "?" }
-            // "Do the dishes" and "Have a nice day" are not inverted questions.
-            if Self.determiners.contains(subject) {
-                guard !["do", "have"].contains(first), index + 2 < words.count else { return text }
-                return text + "?"
+            // With "Do it now" or "Have it ready", "it" is the object, not the subject.
+            if ["do", "have"].contains(first) {
+                if ["it", "this", "that"].contains(subject) { return "." }
+                if Self.determiners.contains(subject) { return "" }
             }
+            if Self.subjects.contains(subject) || Self.demonstratives.contains(subject) { return "?" }
+            if Self.determiners.contains(subject) { return index + 2 < words.count ? "?" : "" }
             // Don't turn names like "Will Smith" or "May Chen" into questions.
-            if tokens[index].first?.isUppercase == true && !["may", "will"].contains(first) { return text + "?" }
-            return text
+            if tokens[index].first?.isUppercase == true && !["may", "will"].contains(first) { return "?" }
+            return ""
         }
-        return hasPredicate(words) ? text + "." : text
+        return hasPredicate(words) ? "." : ""
     }
 
     private func hasPredicate(_ words: [String]) -> Bool {
