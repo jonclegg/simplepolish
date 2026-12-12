@@ -115,7 +115,6 @@ enum CleanupModel {
         guard isInstalled else { throw Failure.notInstalled }
         let core = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let coreRange = text.range(of: core), !core.isEmpty else { throw Failure.empty }
-        guard !CleanupPrompt.isPureFiller(core) else { throw Failure.empty }
         let leading = String(text[..<coreRange.lowerBound])
         let trailing = String(text[coreRange.upperBound...])
 
@@ -141,14 +140,21 @@ enum CleanupModel {
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
-    private nonisolated static func cleanCore(_ core: String, layout: Layout, runner: EditTaggerRunner) async throws -> String {
+    nonisolated static func cleanCore(_ core: String, layout: Layout, runner: EditTaggerRunner) async throws -> String {
+        // The paragraph splitter also treats a URL's question mark as a
+        // sentence boundary. Restore literals only after applying the layout.
+        let literals = PolishLiterals(core)
+        // Detect filler after masking: “uh uh” is an answer, not empty audio.
+        if CleanupPrompt.isPureFiller(literals.masked) { return "" }
+        let cleaned: String
         switch layout {
         case .makeParagraphs:
-            let joined = try await cleanChunkedLine(core, runner: runner)
-            return Paragraphs.split(joined, maximumSentences: Paragraphs.dictationMaximumSentences)
+            let joined = try await cleanChunkedLine(literals.masked, runner: runner)
+            cleaned = Paragraphs.split(joined, maximumSentences: Paragraphs.dictationMaximumSentences)
         case .keepTheWriters:
-            return try await cleanPreservingParagraphBreaks(core, runner: runner)
+            cleaned = try await cleanPreservingParagraphBreaks(literals.masked, runner: runner)
         }
+        return try literals.restored(in: cleaned)
     }
 
     private nonisolated static func cleanPreservingParagraphBreaks(
@@ -191,7 +197,8 @@ enum CleanupModel {
     /// inside the fixed 128-token ANE window (leaving headroom for `$START`, `<s>`, `</s>`,
     /// and GECToR `$APPEND` edits).
     private nonisolated static func cleanChunkedLine(_ line: String, runner: EditTaggerRunner) async throws -> String {
-        let chunks = sentenceChunks(of: line, tokenizer: runner.tokenizer, maxTokens: 108)
+        let prose = SpellingEngine.removingHesitations(in: line)
+        let chunks = sentenceChunks(of: prose, tokenizer: runner.tokenizer, maxTokens: 108)
         var outputs: [String] = []
         outputs.reserveCapacity(chunks.count)
 

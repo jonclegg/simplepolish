@@ -55,6 +55,10 @@ final class SpellingEngine: @unchecked Sendable {
         frequencies[word.lowercased()] ?? 0
     }
 
+    func isCommonWord(_ lower: String) -> Bool {
+        candidateWords.contains(lower)
+    }
+
     /// Suggests ranked replacement candidates for a misspelled word by blending
     /// Apple spell-checker guesses, phonetic matches, and QWERTY edit distance.
     func suggest(for word: String, appleGuesses: [String] = [], limit: Int = 5) -> [String] {
@@ -132,7 +136,7 @@ final class SpellingEngine: @unchecked Sendable {
             scored.append((candidate, distance + phoneticBonus + firstBonus + freqBonus + appleBonus))
         }
 
-        scored.sort { $0.score < $1.score }
+        scored.sort { $0.score == $1.score ? $0.word < $1.word : $0.score < $1.score }
         var results: [String] = []
         var seen = Set<String>()
         for entry in scored.prefix(limit) {
@@ -184,8 +188,8 @@ final class SpellingEngine: @unchecked Sendable {
         return false
     }
 
-    /// Scans `text` for misspelled words (combining pre-collected Apple spell-checker guesses
-    /// with lexicon lookup for severe typos Apple returns no guesses for) and returns ranked candidates.
+    /// An absent key means Apple didn't flag the word. An empty list means it
+    /// did, but had no guesses. Don't treat gaps in our small lexicon as typos.
     /// Runs off the main actor so phonetic/QWERTY scoring never blocks the keyboard UI thread.
     func spellingCandidates(
         for text: String,
@@ -212,16 +216,30 @@ final class SpellingEngine: @unchecked Sendable {
                   !Self.uppercasedTechAcronyms.contains(lower),
                   Self.mixedCaseBrands[lower] == nil
             else { continue }
-            if word == word.uppercased() || word.dropFirst().contains(where: \.isUppercase) { continue }
-            let appleGuesses = appleMap[word] ?? []
-            let inApple = appleMap[word] != nil
+            guard let appleGuesses = appleMap[word],
+                  !word.dropFirst().contains(where: \.isUppercase) else { continue }
+            let wordZipf = frequencies[lower] ?? 0
+            // A last name often appears near the end of a suggestion list
+            // for an ordinary word. Don't promote it above the common spelling.
+            if word == lower, !candidateWords.contains(lower) || appleGuesses.first?.lowercased() == lower,
+               let name = appleGuesses.first(where: { $0.lowercased() == lower && $0 != word }) {
+                seen.insert(lower)
+                results.append((word, [name], [lower]))
+                continue
+            }
             // Protect known modern English words (`normies`, `backend`, `debugging`, `codebase`, `lidar`, `handover`),
             // while still catching frequent internet misspellings flagged by Apple (`independant`, `calender`)
             // that are NOT in our clean candidate dictionary and have a very close Apple correction.
-            let wordZipf = frequencies[lower] ?? 0
             if candidateWords.contains(lower) && wordZipf >= 2.2 { continue }
-            if !inApple && wordZipf >= 2.2 { continue }
-            if inApple && wordZipf >= 2.2 {
+            // Prefer a missing space to a different word, but don't split
+            // unfamiliar names and compounds just because a split is possible.
+            if wordZipf > 0, word == lower, let first = appleGuesses.first,
+               first.contains(" "), first.filter({ $0 != " " }) == word {
+                seen.insert(lower)
+                results.append((word, [first], [first]))
+                continue
+            }
+            if wordZipf >= 2.2 {
                 let hasCloseAppleFix = appleGuesses.contains {
                     let g = $0.lowercased()
                     return g != lower && Self.qwertyDamerauDistance(lower, g, maxCost: 1.5) <= 0.90 && (frequencies[g] ?? 0) > wordZipf + 0.8
@@ -230,24 +248,66 @@ final class SpellingEngine: @unchecked Sendable {
             }
 
             if word.first?.isUppercase == true {
-                let prefix = nsText.substring(to: match.range.location).trimmingCharacters(in: .whitespaces)
-                let isSentenceStart = prefix.isEmpty
-                    || prefix.last?.isNewline == true
-                    || prefix.hasSuffix(".") || prefix.hasSuffix("!") || prefix.hasSuffix("?")
-                    || prefix.hasSuffix("\"") || prefix.hasSuffix("“")
-                    || prefix.hasSuffix("-") || prefix.hasSuffix(":")
-                if !isSentenceStart { continue }
+                // A sentence can start with an unfamiliar name. Require a close
+                // first suggestion that's a common word, not a different name.
+                guard Self.isSentenceStart(nsText.substring(to: match.range.location)),
+                      let first = appleGuesses.first?.lowercased(), candidateWords.contains(first),
+                      zipfFrequency(first) >= 4,
+                      isLikelyTypingSlip(lower, correction: first) else { continue }
+                results.append((word, [first], [first]))
+                seen.insert(lower)
+                continue
             }
 
-            let isUnknown = inApple || (wordZipf < 1.35 && word.first?.isUppercase != true)
-            guard isUnknown else { continue }
-
-            let ranked = suggest(for: word, appleGuesses: appleGuesses, limit: 6)
+            let ranked = suggest(for: word, appleGuesses: appleGuesses, limit: 6).filter {
+                Self.plausibleCorrection(of: lower, to: $0.lowercased(), suggested: appleGuesses.contains($0))
+            }
             guard !ranked.isEmpty else { continue }
             seen.insert(lower)
             results.append((word, ranked, Set(appleGuesses.map { $0.lowercased() })))
         }
         return results
+    }
+
+    func supportsCorrection(of original: String, to correction: String, score: Double) -> Bool {
+        if zipfFrequency(original) >= 1.85 { return score >= -7.5 }
+        // Long words may be scored as several pieces. For a short unknown
+        // word, a weak prediction needs a transposition or a repeated letter.
+        if original.count >= 8 || score >= -12 { return true }
+        return isLikelyTypingSlip(original, correction: correction)
+    }
+
+    private func isLikelyTypingSlip(_ original: String, correction: String) -> Bool {
+        let distance = Self.qwertyDamerauDistance(original, correction)
+        if distance <= 0.9 && (frequencies[original] != nil || original.sorted() == correction.sorted()) { return true }
+        // Doubled or missing consonants preserve the rest of the spelling.
+        guard original.count >= 6, distance <= 1.8 else { return false }
+        func collapsed(_ word: String) -> String {
+            word.reduce(into: "") { if $0.last != $1 { $0.append($1) } }
+        }
+        return collapsed(original) == collapsed(correction)
+    }
+
+    /// Context favors ordinary words over names. Require independent evidence
+    /// from the spelling, sound, or keyboard before comparing probabilities.
+    static func plausibleCorrection(of word: String, to candidate: String, suggested: Bool) -> Bool {
+        if candidate.contains(" ") || candidate.contains("-") { return false }
+        let distance = qwertyDamerauDistance(word, candidate)
+        if distance <= 1 { return true }
+        guard word.first == candidate.first else { return false }
+        let relativeDistance = distance / Double(word.count)
+        if suggested && word.count >= 5 && candidate.hasPrefix(word.prefix(3)) && relativeDistance <= 0.26 { return true }
+        if suggested && word.last == candidate.last && relativeDistance <= 0.35 { return true }
+        if word.last == candidate.last && relativeDistance <= 0.30, phoneticKey(word) == phoneticKey(candidate) { return true }
+        guard word.count >= 8 else { return false }
+        if candidate.hasPrefix(word.prefix(3)) && candidate.hasSuffix(word.suffix(4)) { return true }
+        return candidate.hasPrefix(word.prefix(2)) && relativeDistance <= 0.22
+            && (word.last == candidate.last || candidate.hasPrefix(word.prefix(4)))
+    }
+
+    static func isSentenceStart(_ prefix: String) -> Bool {
+        guard let last = prefix.last(where: { !$0.isWhitespace || $0.isNewline }) else { return true }
+        return last.isNewline || ".!?".contains(last)
     }
 
     /// Queries Apple's on-device spell-checker (`UITextChecker` / `NSSpellChecker`).
@@ -300,8 +360,18 @@ final class SpellingEngine: @unchecked Sendable {
         return output
     }
 
-    /// Restores missing apostrophes in unambiguous English contractions commonly
-    /// thumb-typed without punctuation (`dont` -> `don't`, `cant` -> `can't`, `im` -> `I'm`).
+    // Preserve measurements and mid-sentence names such as Professor Um.
+    // Replies like "uh uh" and quoted terms are already masked here.
+    private static let hesitation = try! NSRegularExpression(
+        pattern: #"(?<!\S)(?<!\d\h{1,8})(?:u|^U|(?<=[.!?]\h{1,8})U)(?:m+|h+)(?:,\h+(?=\p{L})|\h+(?=\p{Ll}|I\b))(?!(?i:oh|huh|uh)\b)"#
+    )
+
+    static func removingHesitations(in text: String) -> String {
+        hesitation.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+    }
+
+    /// Restore unambiguous missing word boundaries before asking the model
+    /// to choose between similarly spelled words.
     static func restoreMissingApostrophes(in text: String) -> String {
         guard let regex = try? NSRegularExpression(pattern: "\\b[A-Za-z]{2,9}\\b") else { return text }
         let nsText = text as NSString
@@ -311,9 +381,17 @@ final class SpellingEngine: @unchecked Sendable {
         for match in matches.reversed() {
             if isEmbeddedIdentifier(range: match.range, in: nsText, excludeApostrophes: true) { continue }
             let word = nsText.substring(with: match.range)
-            if word == word.uppercased() && word.count >= 2 { continue }
+            if word.dropFirst().contains(where: \.isUppercase) { continue }
             let lower = word.lowercased()
-            guard let fixed = missingApostropheContractions[lower] else { continue }
+            guard let fixed = missingApostropheContractions[lower] ?? joinedWords[lower] else { continue }
+            if fixed.contains(" "), word.first?.isUppercase == true,
+               !isSentenceStart(nsText.substring(to: match.range.location)) { continue }
+            if fixed.hasPrefix("I'"), word.first?.isUppercase == true {
+                let prefix = nsText.substring(to: match.range.location)
+                if let previous = prefix.split(whereSeparator: \.isWhitespace).last,
+                   previous.count > 1, previous.first?.isUppercase == true, previous.last?.isLetter == true,
+                   !contractionOpeners.contains(previous.lowercased()) { continue }
+            }
             let replacement: String
             if fixed.hasPrefix("I'") {
                 replacement = fixed
@@ -326,6 +404,18 @@ final class SpellingEngine: @unchecked Sendable {
         }
         return mutable as String
     }
+
+    private static let contractionOpeners: Set<String> = [
+        "if", "when", "while", "unless", "since", "because", "although", "though", "whether",
+        "and", "but", "or", "so", "now", "then", "that", "what", "where", "why", "how",
+        "maybe", "sometimes", "usually", "yes", "no", "well", "sorry", "think", "guess",
+    ]
+
+    private static let joinedWords = [
+        "everytime": "every time", "alot": "a lot", "atleast": "at least",
+        "aswell": "as well", "infront": "in front", "ofcourse": "of course",
+        "alittle": "a little", "eachother": "each other",
+    ]
 
     static let missingApostropheContractions: [String: String] = [
         "dont": "don't",
@@ -363,17 +453,13 @@ final class SpellingEngine: @unchecked Sendable {
         "aint": "ain't",
     ]
 
-    private static let lowercaseLeadingBrands: Set<String> = [
-        "iOS", "iPhone", "iPad", "iPadOS", "macOS", "watchOS",
-    ]
-
     /// Replaces unambiguous lowercase tech brand names (`ios` -> `iOS`, `github` -> `GitHub`),
     /// standard technical acronyms (`svg` -> `SVG`, `sql` -> `SQL`, `ui` -> `UI`), capitalizes
     /// sentence starts (preserving lowercase-leading brands like `iOS`/`iPhone`), and adds
     /// the missing comma after leading `No`/`Yes` interjections.
     static func postPolish(_ text: String) -> String {
         var result = text
-        if let regex = try? NSRegularExpression(pattern: "\\b[a-z][a-z0-9]{1,11}(?:'s)?\\b") {
+        if let regex = try? NSRegularExpression(pattern: "\\b[A-Za-z][a-z0-9]{1,15}\\b") {
             let nsText = result as NSString
             let matches = regex.matches(in: result, range: NSRange(location: 0, length: nsText.length))
             if !matches.isEmpty {
@@ -381,11 +467,18 @@ final class SpellingEngine: @unchecked Sendable {
                 for match in matches.reversed() {
                     if isEmbeddedIdentifier(range: match.range, in: nsText) { continue }
                     let word = nsText.substring(with: match.range)
-                    if let brand = mixedCaseBrands[word] {
+                    // Short title-case names can also be acronyms (e.g. Ios).
+                    if word.count > 3 || word.first?.isLowercase == true,
+                       let brand = mixedCaseBrands[word.lowercased()] {
                         mutable.replaceCharacters(in: match.range, with: brand)
                         continue
                     }
                     if uppercasedTechAcronyms.contains(word) {
+                        if word == "ml" || word == "ram" {
+                            let before = nsText.substring(to: match.range.location)
+                            if word == "ml", before.last(where: { !$0.isWhitespace })?.isNumber == true { continue }
+                            if word == "ram" && !hasMemoryContext(result) { continue }
+                        }
                         if word == "rest" {
                             let tailStart = match.range.location + match.range.length
                             let tailLen = min(10, nsText.length - tailStart)
@@ -408,7 +501,7 @@ final class SpellingEngine: @unchecked Sendable {
         let lines = result.split(separator: "\n", omittingEmptySubsequences: false).map { rawLine -> String in
             var line = String(rawLine)
             let firstToken = String(line.prefix(while: { $0.isLetter || $0.isNumber }))
-            if let first = line.first, first.isLowercase, !lowercaseLeadingBrands.contains(firstToken) {
+            if let first = line.first, first.isLowercase, !firstToken.contains(where: \.isUppercase) {
                 line = first.uppercased() + line.dropFirst()
             }
             if let interjectionRegex {
@@ -418,6 +511,11 @@ final class SpellingEngine: @unchecked Sendable {
             return line
         }
         return lines.joined(separator: "\n")
+    }
+
+    private static func hasMemoryContext(_ text: String) -> Bool {
+        text.range(of: #"(?i)\b(?:memory|computer|laptop|desktop|processor|upgrade|cpu|gpu|\d*\s*[gmt]b)\b"#,
+                   options: .regularExpression) != nil
     }
 
     // MARK: - QWERTY-Weighted Damerau-Levenshtein
@@ -443,7 +541,9 @@ final class SpellingEngine: @unchecked Sendable {
         return 1.0
     }
 
-    static func qwertyDamerauDistance(_ source: String, _ target: String, maxCost: Double = 5.0) -> Double {
+    static func qwertyDamerauDistance(
+        _ source: String, _ target: String, maxCost: Double = 5.0, substitutionPenalty: Double = 0
+    ) -> Double {
         let a = Array(source)
         let b = Array(target)
         let countA = a.count
@@ -461,7 +561,7 @@ final class SpellingEngine: @unchecked Sendable {
             let charA = a[i - 1]
             for j in 1...countB {
                 let charB = b[j - 1]
-                let sub = dp[i - 1][j - 1] + qwertySubstitutionCost(charA, charB)
+                let sub = dp[i - 1][j - 1] + qwertySubstitutionCost(charA, charB) + (charA == charB ? 0 : substitutionPenalty)
                 let ins = dp[i][j - 1] + 0.90
                 let del = dp[i - 1][j] + 0.85
                 var best = min(sub, min(ins, del))
@@ -686,7 +786,6 @@ final class SpellingEngine: @unchecked Sendable {
             ["sole", "soul"],
             ["tail", "tale"],
             ["calender", "calendar"],
-            ["teslas", "tesla's"],
         ]
         var map: [String: Set<String>] = [:]
         for group in groups {
@@ -732,7 +831,6 @@ final class SpellingEngine: @unchecked Sendable {
         "xcode": "Xcode",
         "android": "Android",
         "tesla": "Tesla",
-        "tesla's": "Tesla's",
         "teslas": "Teslas",
         "waymo": "Waymo",
     ]
