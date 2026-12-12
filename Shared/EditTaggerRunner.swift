@@ -335,13 +335,13 @@ final class EditTaggerRunner: @unchecked Sendable {
                     }
                 }
 
-                if spellingEngine.zipfFrequency(originalLower) >= 1.85, (logProbs[bestCandidate] ?? -20.0) < -7.5 {
-                    bestCandidate = item.word
-                }
-                if let score = logProbs[bestCandidate], score < -12,
-                   SpellingEngine.qwertyDamerauDistance(originalLower, bestCandidate.lowercased()) > 1,
-                   SpellingEngine.phoneticKey(bestCandidate) != originalPhonetic, originalLower.count < 8 {
-                    bestCandidate = item.word
+                // The least unlikely guess can still be very unlikely. An
+                // unfamiliar word may be a name or valid regional English,
+                // even when a dictionary suggestion is just one key away.
+                guard let score = logProbs[bestCandidate],
+                      spellingEngine.supportsCorrection(of: originalLower, to: bestCandidate.lowercased(), score: score) else {
+                    searchStart = NSMaxRange(match.range)
+                    continue
                 }
                 if bestCandidate != item.word {
                     if item.word.first?.isUppercase == true && bestCandidate.first?.isLowercase == true {
@@ -631,6 +631,7 @@ final class EditTaggerRunner: @unchecked Sendable {
     private static func allowsReplacement(of word: String, with replacement: String) -> Bool {
         if word == replacement { return true }
         if irregularPlurals[word] == replacement { return true }
+        if word == "much" && replacement == "many" || word == "many" && replacement == "much" { return true }
         if fixedMeaning.contains(replacement) || replacement.contains(where: \.isNumber) { return false }
         if people.contains(word) && people.contains(replacement) { return false }
         if present.contains(word) { return present.contains(replacement) }
@@ -682,6 +683,8 @@ final class EditTaggerRunner: @unchecked Sendable {
         }
         if tag.hasPrefix("$REPLACE_") {
             let replacement = String(tag.dropFirst("$REPLACE_".count)).lowercased()
+            if ["from", "to"].contains(lower), index + 1 < words.count,
+               words[index + 1].first?.isUppercase == true { return "$KEEP" }
             return Self.allowsReplacement(of: lower, with: replacement) ? tag : "$KEEP"
         }
         if tag == "$TRANSFORM_VERB_VB_VBN" || tag == "$TRANSFORM_VERB_VB_VBD" {

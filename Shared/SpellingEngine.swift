@@ -269,6 +269,14 @@ final class SpellingEngine: @unchecked Sendable {
         return results
     }
 
+    func supportsCorrection(of original: String, to correction: String, score: Double) -> Bool {
+        if zipfFrequency(original) >= 1.85 { return score >= -7.5 }
+        // Long words may be scored as several pieces. For a short unknown
+        // word, a weak prediction needs a transposition or a repeated letter.
+        if original.count >= 8 || score >= -12 { return true }
+        return isLikelyTypingSlip(original, correction: correction)
+    }
+
     private func isLikelyTypingSlip(_ original: String, correction: String) -> Bool {
         let distance = Self.qwertyDamerauDistance(original, correction)
         if distance <= 0.9 && (frequencies[original] != nil || original.sorted() == correction.sorted()) { return true }
