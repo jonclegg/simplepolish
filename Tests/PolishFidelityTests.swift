@@ -28,6 +28,7 @@ final class PolishFidelityTests: XCTestCase {
 
     func testHesitationsAndUnits() {
         XCTAssertEqual(SpellingEngine.removingHesitations(in: "Um, we uh need umm more time."), "we need more time.")
+        XCTAssertEqual(SpellingEngine.removingHesitations(in: "Ready? Um, let's go."), "Ready? let's go.")
         let text = "Uh huh. Uh oh. Uh-huh. UM won. 10 um thick. Um? Um Kulthum sang."
         XCTAssertEqual(SpellingEngine.removingHesitations(in: text), text)
         XCTAssertEqual(SpellingEngine.postPolish("A ram drank 200 ml of water."), "A ram drank 200 ml of water.")
@@ -41,6 +42,9 @@ final class PolishFidelityTests: XCTestCase {
     }
 
     func testLiteralsRoundTripWithoutInterpretingTheirContents() throws {
+        let address = PolishLiterals("Email uh oh@please-dont-reply.org")
+        XCTAssertFalse(address.masked.contains("@"))
+        XCTAssertEqual(try address.restored(in: address.masked), "Email uh oh@please-dont-reply.org")
         let text = "SP0Text 🌱 “defo” `a = b` Jo+news@example.org https://example.org/a-b/dont?x=1&y=2#id"
         let literals = PolishLiterals(text)
         XCTAssertFalse(literals.masked.contains("dont"))

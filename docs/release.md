@@ -4,9 +4,10 @@
 
 - **For users:** Polish and Record on iPhone are less likely to replace unfamiliar
   names, change who did something, or change a present-tense statement to past tense.
-  It checks multiword place names together, repairs common missing spaces and
-  removes spoken hesitations. Links, email addresses, inline code and quoted terms
-  stay intact. When spelling evidence is weak, it may leave a typo for you to correct.
+  The keyboard checks multiword place names together, repairs common missing spaces
+  and distinguishes hesitations from replies like “uh uh”. It protects links,
+  email addresses, inline code and quoted terms. To preserve regional English,
+  it may leave a typo alone when no correction fits the sentence well.
 - **Operator:** Regenerate with `xcodegen generate` for the English test data and
   rebuild the iPhone app and keyboard together. No migration, new model
   download, training, or added service cost. Processing stays on the device.

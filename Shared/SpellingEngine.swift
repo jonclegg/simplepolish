@@ -363,7 +363,7 @@ final class SpellingEngine: @unchecked Sendable {
     // Preserve measurements and mid-sentence names such as Professor Um.
     // Replies like "uh uh" and quoted terms are already masked here.
     private static let hesitation = try! NSRegularExpression(
-        pattern: #"(?<!\S)(?<!\d\h{1,8})(?:u|^U)(?:m+|h+)(?:,\h+(?=\p{L})|\h+(?=\p{Ll}|I\b))(?!(?i:oh|huh|uh)\b)"#
+        pattern: #"(?<!\S)(?<!\d\h{1,8})(?:u|^U|(?<=[.!?]\h{1,8})U)(?:m+|h+)(?:,\h+(?=\p{L})|\h+(?=\p{Ll}|I\b))(?!(?i:oh|huh|uh)\b)"#
     )
 
     static func removingHesitations(in text: String) -> String {

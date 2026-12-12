@@ -15,7 +15,9 @@ struct PolishLiterals {
             #"[\w.+-]+@[\w.-]+\.\w+"#,
             #"`[^`\r\n]+`"#,
             #"["“][\p{L}\p{N}_'-]+["”]"#,
-            #"\buh(?:\h+|[-‑])(?:uh|huh|oh)\b"#, // A reply can be a complete sentence.
+            // A reply can be a complete sentence. Don't consume the start
+            // of an address in a phrase like "uh oh@example.org".
+            #"\buh(?:\h+|[-‑])(?:uh|huh|oh)\b(?![\w.+-]*@)"#,
             marker.pattern, // Escape any marker already present in the user's text.
         ].joined(separator: "|"),
         options: .caseInsensitive
