@@ -5,7 +5,8 @@
 - **For users:** Polish and Record check for missing spaces, apostrophes,
   typing errors and words that sound right but change the meaning. They use
   the surrounding sentence to distinguish, for example, a manor from a
-  manner. The checks run offline on iPhone and Mac.
+  manner. Repeated names keep the spelling you supplied earlier in the
+  same passage. The checks run offline on iPhone and Mac.
 - **Operator:** Regenerate both Xcode projects and rebuild. The app includes
   the new spelling data. Devices with the 148 MB v6 model need no new model
   download. The Mac upgrade from 4B still requires v6 as described below.

@@ -79,8 +79,6 @@ extension SpellingEngine {
     complemented complimented
     complementing complimenting
     complements compliments
-    costumer customer
-    costumers customers
     council counsel
     councilor counselor
     councilors counselors

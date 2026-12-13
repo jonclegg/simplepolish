@@ -531,9 +531,17 @@ final class SpellingEngine: @unchecked Sendable {
             if word.dropFirst().contains(where: \.isUppercase) { continue }
             let lower = word.lowercased()
             if ["shes", "hes"].contains(lower), word != lower {
-                guard isSentenceStart(nsText.substring(to: match.range.location)) else { continue }
+                let prefix = nsText.substring(to: match.range.location)
+                guard isSentenceStart(prefix),
+                      prefix.range(of: #"\b[A-Z][a-z]+ \#(word)\b"#, options: .regularExpression) == nil else { continue }
                 let following = nsText.substring(from: NSMaxRange(match.range))
                 if following.range(of: #"^ (?:and|or|is|was|has)\b"#, options: .regularExpression) != nil { continue }
+            }
+            if ["hows", "whens"].contains(lower) {
+                let prefix = nsText.substring(to: match.range.location)
+                let suffix = nsText.substring(from: NSMaxRange(match.range))
+                if prefix.range(of: #"(?i)\b(?:the|these|those|some|many|all|my|your|our|their) $"#, options: .regularExpression) != nil
+                    || suffix.range(of: #"^ (?:and|or)\b"#, options: .regularExpression) != nil { continue }
             }
             let opening: String?
             if lower == "lets", isSentenceStart(nsText.substring(to: match.range.location)) {

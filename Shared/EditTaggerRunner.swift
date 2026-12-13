@@ -129,9 +129,9 @@ final class EditTaggerRunner: @unchecked Sendable {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
 
-        let joined = try joinBrokenWords(in: trimmed)
+        let joined = try joinBrokenWords(in: restoreWrittenNames(in: trimmed))
         var working = try applyNoisyChannelSpelling(joined, candidates: spellingCandidates)
-        working = restoreNameCasing(in: working)
+        working = inferNameCasing(in: working)
         working = repairModalVerbs(in: working)
         working = try capitalizePlaceNames(in: working)
         working = try applyConfusableResolution(working)
@@ -144,13 +144,16 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     private static let namePattern = try! NSRegularExpression(pattern: #"\b[A-Za-z]{4,}\b"#)
 
-    /// Prefer spelling the writer used elsewhere in this chunk. For unseen
-    /// names, use the existing vocabulary only when the capitalized spelling
-    /// is a whole word and the lowercase spelling is not.
-    private func restoreNameCasing(in text: String) -> String {
-        let source = text as NSString
-        let matches = Self.namePattern.matches(in: text, range: NSRange(location: 0, length: source.length))
+    private func nameMatches(in source: NSString) -> [NSTextCheckingResult] {
+        Self.namePattern.matches(in: source as String, range: NSRange(location: 0, length: source.length))
             .filter { !SpellingEngine.isEmbeddedIdentifier(range: $0.range, in: source) }
+    }
+
+    /// Apply the writer's own spelling before an alternative name can win
+    /// the spelling search. Leave common words such as "rose" alone.
+    private func restoreWrittenNames(in text: String) -> String {
+        let source = text as NSString
+        let matches = nameMatches(in: source)
         var names: [String: String] = [:]
         for match in matches {
             let word = source.substring(with: match.range)
@@ -158,15 +161,24 @@ final class EditTaggerRunner: @unchecked Sendable {
             guard word != lower, word != word.uppercased(), spellingEngine.zipfFrequency(lower) == 0 else { continue }
             names[lower] = word
         }
+        guard !names.isEmpty else { return text }
         let result = NSMutableString(string: text)
         for match in matches.reversed() {
             let word = source.substring(with: match.range)
-            guard word == word.lowercased() else { continue }
             if let name = names[word] {
                 result.replaceCharacters(in: match.range, with: name)
-                continue
             }
-            guard !spellingEngine.isCommonWord(word) else { continue }
+        }
+        return result as String
+    }
+
+    /// Infer unseen names only after spelling ordinary words.
+    private func inferNameCasing(in text: String) -> String {
+        let source = text as NSString
+        let result = NSMutableString(string: text)
+        for match in nameMatches(in: source).reversed() {
+            let word = source.substring(with: match.range)
+            guard word == word.lowercased(), !spellingEngine.isCommonWord(word) else { continue }
             let prior = source.substring(to: match.range.location).split(whereSeparator: \.isWhitespace).last
             if let prior, Self.articles.contains(prior.lowercased()) { continue }
             if hasNameSpelling(word) || possessiveName(word) != nil {
@@ -500,9 +512,6 @@ final class EditTaggerRunner: @unchecked Sendable {
                                        extraChecks: inout Int) throws -> String? {
         let lower = word.lowercased()
         let title = word.first?.isUppercase == true
-        if lower == "ill", suffix.first == " ", SpellingEngine.isSentenceStart(prefix),
-           let verb = suffix.split(whereSeparator: { !$0.isLetter }).first,
-           verb == "be" || verbForms["\(verb)_VB_VBZ"] != nil { return "I'll" }
         if lower == "it's", suffix.hasPrefix(" been ") { return nil }
         let possessive = title ? possessiveName(lower) : spellingEngine.singularPossessive(word, before: prefix, after: suffix)
         if title && !SpellingEngine.isSentenceStart(prefix) && possessive == nil { return nil }
@@ -541,7 +550,14 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     private func contextualGroup(_ lower: String, prefix: String, suffix: String) -> [String] {
         var group = SpellingEngine.confusableMap[lower] ?? []
+        if lower == "ill", suffix.first == " ", SpellingEngine.isSentenceStart(prefix),
+           let verb = suffix.split(whereSeparator: { !$0.isLetter }).first,
+           !Self.fixedMeaning.contains(String(verb)), verb == "be" || verbForms["\(verb)_VB_VBZ"] != nil {
+            group.append("I'll")
+        }
+        // "Saw" can be a base verb in its own right, not just the past of "see".
         if let base = verbForms["\(lower)_VBD_VB"],
+           verbForms["\(lower)_VB_VBZ"] == nil,
            prefix.range(of: #"\bdid(?:n't)? (?:you|he|she|it|we|they|i) (?:not )?$"#,
                         options: [.caseInsensitive, .regularExpression]) != nil {
             group.append(base)
