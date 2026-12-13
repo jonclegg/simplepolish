@@ -55,6 +55,8 @@ extension SpellingEngine {
     capitals capitols
     cell sell
     cells sells
+    ceiling sealing
+    ceilings sealings
     cent scent sent
     cents scents
     cereal serial
@@ -144,6 +146,8 @@ extension SpellingEngine {
     knew new
     knight night
     knights nights
+    knead need
+    kneads needs
     knit nit
     knot not
     know no
@@ -188,6 +192,7 @@ extension SpellingEngine {
     place plaice
     plain plane
     plains planes
+    pleasure pressure
     pole poll
     poles polls
     pore pour

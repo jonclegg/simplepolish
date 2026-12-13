@@ -64,6 +64,7 @@ final class SpellingEngine: @unchecked Sendable {
         guard sound.count >= 2 else { return [] }
         return byPhonetic[sound, default: []].prefix(24).filter {
             $0 != word && $0.first == word.first && abs($0.count - word.count) <= 1
+                && (sound.count >= 3 || word.last == $0.last)
                 && $0.last != "s" && zipfFrequency($0) >= 3.6 && Self.editDistanceWithin(word, $0, limit: 2)
         }
     }
@@ -227,6 +228,14 @@ final class SpellingEngine: @unchecked Sendable {
             else { continue }
             guard !word.dropFirst().contains(where: \.isUppercase) else { continue }
             let suggestions = appleMap[word]
+            if word != lower, Self.isSentenceStart(nsText.substring(to: match.range.location)),
+               let split = missingSpace(in: lower, suggestions: nil),
+               split.split(separator: " ").allSatisfy({ Self.boundaryWords.contains(String($0)) }) {
+                let title = split.prefix(1).uppercased() + split.dropFirst()
+                seen.insert(lower)
+                results.append((word, [title], [title]))
+                continue
+            }
             if let first = suggestions?.first, first.contains(" "), first.filter({ $0 != " " }) == word,
                word != lower, Self.isSentenceStart(nsText.substring(to: match.range.location)) {
                 seen.insert(lower)
@@ -283,7 +292,8 @@ final class SpellingEngine: @unchecked Sendable {
                 guard Self.isSentenceStart(nsText.substring(to: match.range.location)),
                       let first = appleGuesses.first?.lowercased(), candidateWords.contains(first),
                       zipfFrequency(first) >= 4,
-                      isLikelyTypingSlip(lower, correction: first) else { continue }
+                      isLikelyTypingSlip(lower, correction: first) ||
+                        (appleGuesses.count == 1 && Self.isSingleKeySlip(lower, correction: first)) else { continue }
                 results.append((word, [first], [first]))
                 seen.insert(lower)
                 continue
@@ -302,6 +312,10 @@ final class SpellingEngine: @unchecked Sendable {
         let proposed = suggest(for: word, appleGuesses: appleGuesses, limit: 12)
         let ranked = proposed.prefix(6).filter {
             Self.plausibleCorrection(of: word, to: $0.lowercased(), suggested: appleGuesses.contains($0))
+        }
+        if word.count == 4, let first = appleGuesses.first, !ranked.contains(first), isCommonWord(first),
+           Self.phoneticKey(word) == Self.phoneticKey(first), word.suffix(3) == first.suffix(3) {
+            return ranked + [first]
         }
         guard includeSounds else { return ranked }
         let sound = Self.phoneticKey(word)
@@ -365,24 +379,31 @@ final class SpellingEngine: @unchecked Sendable {
 
     func supportsCorrection(of original: String, to correction: String, suggested: Bool, score: Double) -> Bool {
         if original.count <= 4, original.first != correction.first, score < -6 { return false }
+        if suggested, zipfFrequency(original) == 0, Self.isSingleKeySlip(original, correction: correction) { return true }
+        if zipfFrequency(original) >= 1.85, score < -7.5 {
+            return suggested && original.count >= 6 && score >= -12 &&
+                Self.channelEvidence(from: original, to: correction) >= 2
+        }
         // Several independent neighbouring-key slips in a long word can
         // leave Apple without a suggestion and the word split into pieces.
-        if original.count >= 8, original.count == correction.count, original.first == correction.first,
+        if original.count >= 8, original.count == correction.count, original.prefix(2) == correction.prefix(2),
            original.last == correction.last, zipfFrequency(correction) >= 4,
-           zip(original, correction).allSatisfy({ Self.qwertySubstitutionCost($0, $1) < 0.5 }) { return true }
+           Self.qwertyDamerauDistance(original, correction) <= 0.22 * Double(original.count) { return true }
         if original.count >= 5, !suggested, score < -10,
            Self.speechKey(original) != Self.speechKey(correction),
            !isLikelyTypingSlip(original, correction: correction) { return false }
         if suggested, original.count >= 5, original.first == correction.first,
            Self.phoneticKey(original) == Self.phoneticKey(correction),
            Self.editDistanceWithin(original, correction, limit: 1) { return true }
-        if suggested, original.count >= 6, zipfFrequency(correction) >= 3.5,
-           Self.channelEvidence(from: original, to: correction) >= 2, score >= -12 { return true }
-        if zipfFrequency(original) >= 1.85 { return score >= -7.5 }
         // Long words may be scored as several pieces. For a short unknown
         // word, a weak prediction needs a transposition or a repeated letter.
         if original.count >= 8 || score >= -12 { return true }
         return isLikelyTypingSlip(original, correction: correction)
+    }
+
+    private static func isSingleKeySlip(_ word: String, correction: String) -> Bool {
+        word.count >= 5 && word.count == correction.count && word.first == correction.first
+            && qwertyDamerauDistance(word, correction) < 0.5
     }
 
     private func isLikelyTypingSlip(_ original: String, correction: String) -> Bool {
@@ -509,8 +530,11 @@ final class SpellingEngine: @unchecked Sendable {
             let word = nsText.substring(with: match.range)
             if word.dropFirst().contains(where: \.isUppercase) { continue }
             let lower = word.lowercased()
-            if ["shes", "hes"].contains(lower), word != lower,
-               !isSentenceStart(nsText.substring(to: match.range.location)) { continue }
+            if ["shes", "hes"].contains(lower), word != lower {
+                guard isSentenceStart(nsText.substring(to: match.range.location)) else { continue }
+                let following = nsText.substring(from: NSMaxRange(match.range))
+                if following.range(of: #"^ (?:and|or|is|was|has)\b"#, options: .regularExpression) != nil { continue }
+            }
             let opening: String?
             if lower == "lets", isSentenceStart(nsText.substring(to: match.range.location)) {
                 opening = "let's"
@@ -557,6 +581,7 @@ final class SpellingEngine: @unchecked Sendable {
     static let missingApostropheContractions: [String: String] = [
         "dont": "don't",
         "doesnt": "doesn't",
+        "dosent": "doesn't",
         "didnt": "didn't",
         "cant": "can't",
         "wont": "won't",

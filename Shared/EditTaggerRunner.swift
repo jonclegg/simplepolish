@@ -181,7 +181,7 @@ final class EditTaggerRunner: @unchecked Sendable {
     }
 
     private static let placePattern = try! NSRegularExpression(
-        pattern: #"\b(?i:in|at|to|near|from|around|outside|through|towards?|visiting|visit|into|on|and) ([A-Za-z][a-z]{2,}) ([A-Za-z][a-z]{2,})\b(?=(?: ([a-z]{3,})\b)?)"#
+        pattern: #"\b(?i:in|at|to|near|from|around|outside|through|towards?|visiting|visit|into|on|over|across|and) (?:the )?([A-Za-z][a-z]{2,}) ([A-Za-z][a-z]{2,})\b(?=(?: ([a-z]{3,})\b)?)"#
     )
 
     // Keep "in Long Beach" from turning into "on Long Beach". An existing
@@ -203,6 +203,10 @@ final class EditTaggerRunner: @unchecked Sendable {
             let secondRange = match.range(at: 2)
             let first = source.substring(with: firstRange)
             let second = source.substring(with: secondRange)
+            // A determiner commonly introduces a generic venue. Only extend
+            // the place search past it for an explicit geographic feature.
+            if source.substring(to: firstRange.location).hasSuffix("the "),
+               !Self.geographicNouns.contains(second.lowercased()) { continue }
             guard !SpellingEngine.isEmbeddedIdentifier(range: secondRange, in: source),
                   isPlaceCandidate(first, allowSplit: true), isPlaceCandidate(second) else { continue }
             try Task.checkCancellation()
@@ -353,6 +357,12 @@ final class EditTaggerRunner: @unchecked Sendable {
         }
         let previous = prefix.split(whereSeparator: \.isWhitespace).last
             .map { String($0).lowercased().trimmingCharacters(in: .punctuationCharacters) } ?? ""
+        let closeSuggestion = item.appleCandidates.contains {
+            spellingEngine.isCommonWord($0) && SpellingEngine.editDistanceWithin(original, $0, limit: 1)
+        }
+        let doubledLetter = closeSuggestion && item.appleCandidates.contains {
+            SpellingEngine.collapsingRepeats(original) == SpellingEngine.collapsingRepeats($0)
+        }
         let unknown = original.count >= 5 && spellingEngine.zipfFrequency(original) == 0
         let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: item.candidates,
                                                   recoverSpelling: unknown ? original : nil)
@@ -360,6 +370,9 @@ final class EditTaggerRunner: @unchecked Sendable {
         var bestScore = -Double.infinity
         for candidate in scores.keys.sorted() {
             guard let context = scores[candidate] else { continue }
+            if closeSuggestion, !item.candidates.contains(candidate), candidate.first != original.first { continue }
+            if doubledLetter, !item.appleCandidates.contains(candidate.lowercased()),
+               SpellingEngine.qwertyDamerauDistance(original, candidate.lowercased()) > 2.5 { continue }
             let score = context + Self.spellingEvidence(item, candidate: candidate, previous: previous)
             if score <= bestScore { continue }
             best = candidate
@@ -453,7 +466,8 @@ final class EditTaggerRunner: @unchecked Sendable {
         switch word {
         case "or": return alternative == "of"
         case "and": return alternative == "an"
-        case "it", "if", "fewer": return false
+        case "in": return alternative != "is" && alternative != "it"
+        case "it", "if", "fewer", "we're": return false
         default: return true
         }
     }
@@ -521,7 +535,8 @@ final class EditTaggerRunner: @unchecked Sendable {
         let display = choices.map { title ? $0.prefix(1).uppercased() + $0.dropFirst() : $0 }
         let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: [word] + display,
                                                   needsAbsoluteLogProb: false)
-        return bestAlternative(for: word, choices: display, scores: scores, group: group, possessive: possessive, prefix: prefix)
+        return bestAlternative(for: word, choices: display, scores: scores, group: group,
+                               possessive: possessive, prefix: prefix, suffix: suffix)
     }
 
     private func contextualGroup(_ lower: String, prefix: String, suffix: String) -> [String] {
@@ -529,6 +544,14 @@ final class EditTaggerRunner: @unchecked Sendable {
         if let base = verbForms["\(lower)_VBD_VB"],
            prefix.range(of: #"\bdid(?:n't)? (?:you|he|she|it|we|they|i) (?:not )?$"#,
                         options: [.caseInsensitive, .regularExpression]) != nil {
+            group.append(base)
+        }
+        if let participle = verbForms["\(lower)_VBD_VBN"], participle != lower,
+           prefix.range(of: #"(?i)\b(?:have|has|had)(?: not)? $"#, options: .regularExpression) != nil {
+            group.append(participle)
+        }
+        if let base = verbForms["\(lower)_VBZ_VB"],
+           prefix.range(of: #"(?i)\b(?:both|these|those|several|many) [a-z]+s $"#, options: .regularExpression) != nil {
             group.append(base)
         }
         if let agreement = Self.pluralAgreement(lower, prefix: prefix, suffix: suffix) { group.append(agreement) }
@@ -542,6 +565,7 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     private static let geographicNouns: Set<String> = [
         "river", "lake", "bay", "strait", "ocean", "falls", "mountains", "islands", "canal", "peninsula",
+        "harbour", "harbor", "island",
     ]
 
     private static func exceptionalConfusion(_ word: String, prefix: String, suffix: String) -> String? {
@@ -559,13 +583,17 @@ final class EditTaggerRunner: @unchecked Sendable {
     }
 
     private func bestAlternative(for word: String, choices: [String], scores: [String: Double],
-                                 group: [String], possessive: String?, prefix: String) -> String? {
+                                 group: [String], possessive: String?, prefix: String, suffix: String) -> String? {
         let lower = word.lowercased()
         guard let original = scores[word] else { return nil }
         var best: String?
         var margin = Self.highFrequencyFunctionWords.contains(lower) ? 5.0 : 2.1
+        if lower == "whose" { margin = 6 }
         if lower == "or" { margin = 3.5 }
         if lower == "it's" || lower == "everyday" { margin = 1.75 }
+        if lower == "its", suffix.range(of: #"^ (?:a|an|the) \p{L}"#, options: .regularExpression) != nil {
+            margin = 0
+        }
         for candidate in choices {
             guard let score = scores[candidate] else { continue }
             // Split words pay several log probabilities against one for their rival.
@@ -774,6 +802,8 @@ final class EditTaggerRunner: @unchecked Sendable {
         if people.contains(word) && people.contains(replacement) { return false }
         if word == "by" && ["in", "at"].contains(replacement) { return false }
         if word == "on" && replacement == "in" { return false }
+        if word == "in" && replacement == "as" { return false }
+        if word == "of" && replacement == "on" { return false }
         if present.contains(word) { return present.contains(replacement) }
         if past.contains(word) { return past.contains(replacement) }
         if SpellingEngine.confusableMap[word]?.contains(replacement) == true {

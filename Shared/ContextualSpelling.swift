@@ -16,8 +16,10 @@ extension SpellingEngine {
 
     private static let spacingRules: [(NSRegularExpression, String)] = [
         (#"(?<=[a-z]) {2}(?=[a-z])"#, " "),
-        (#"\b([A-Za-z]{2,}),([a-z]{2,})\b"#, "$1, $2"),
-        (#"\b([a-z]{3,})([.!?])(?=(?:I|We|They|He|She|It|You|The|That|This|Please|Can|Do|Did|What|Where|How|When|Why)\b)"#, "$1$2 "),
+        (#"(?<=[A-Za-z]) +(?=[?!](?:\s|$))"#, ""),
+        (#"(?i)\b(hello|hi|hey|yes|no|okay|thanks|sorry),(?=[a-z])"#, "$1, "),
+        (#"\b([A-Za-z]{2,}),(?=(?:i|we|you|they|he|she|it|the|that|this|please|thanks|but|and|so|can|do|did|what|where|how|when|why)\b)"#, "$1, "),
+        (#"(?<![./@])\b([a-z]{3,})([.!?])(?=(?:I|We|They|He|She|It|You|The|That|This|Please|Can|Do|Did|What|Where|How|When|Why)(?:[' ?!]|$))"#, "$1$2 "),
         (#"\b([Aa]t|[Bb]y|[Ff]or|[Uu]ntil|[Aa]fter|[Bb]efore)(?=(?:[01]?\d|2[0-3]):[0-5]\d\b)"#, "$1 "),
     ].map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
 
@@ -43,7 +45,10 @@ extension SpellingEngine {
         }
         guard removed.count <= 3, added.count <= 3 else { return 0 }
         let observations = spellingEdits["\(removed)>\(added)", default: 0]
-        return min(3.5, log1p(Double(observations)))
+        // A deletion can match many shorter dictionary entries, whereas
+        // a swap identifies the precise two letters the writer supplied.
+        let maximum = added.isEmpty ? 1.0 : 3.5
+        return min(maximum, log1p(Double(observations)))
     }
 
     /// Consider a missing apostrophe only with a singular determiner or
@@ -56,6 +61,10 @@ extension SpellingEngine {
         guard isCommonWord(stem),
               let previous = prefix.split(whereSeparator: \.isWhitespace).last?.lowercased() else { return nil }
         if ["a", "an"].contains(previous) { return stem + "'s" }
+        if ["my", "our", "your", "her", "his", "their", "the"].contains(previous),
+           suffix.range(of: #"^ (?:been|name|office|number|address|appointment)\b"#, options: .regularExpression) != nil {
+            return stem + "'s"
+        }
         let modifiers = ["little", "older", "younger", "only", "oldest", "youngest", "best", "big"]
         let determiner = modifiers.contains(previous)
             ? prefix.split(whereSeparator: \.isWhitespace).dropLast().last?.lowercased() : previous

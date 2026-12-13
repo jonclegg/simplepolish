@@ -88,6 +88,13 @@
   {"group":"safety","input":"We use 3.14 for the calculation.","expected":"We use 3.14 for the calculation."},
   {"group":"safety","input":"The kids are ready for a braai.","expected":"The kids are ready for a braai."},
   {"group":"safety","input":"We sat on the bench by the gate.","expected":"We sat on the bench by the gate."},
+  {"group":"safety","input":"Hes and Jones signed the agreement.","expected":"Hes and Jones signed the agreement."},
+  {"group":"safety","input":"The file is named report.This.txt.","expected":"The file is named report.This.txt."},
+  {"group":"safety","input":"Please leave foo,bar alone.","expected":"Please leave foo,bar alone."},
+  {"group":"safety","input":"The school praised its a cappella choir.","expected":"The school praised its a cappella choir."},
+  {"group":"safety","input":"I left my coat at the community centre.","expected":"I left my coat at the community centre."},
+  {"group":"spacing","input":"Hello,world!","expected":"Hello, world!"},
+  {"group":"spacing","input":"I left.Why?","expected":"I left. Why?"},
   {"group":"grammar","input":"Did she found her keys?","expected":"Did she find her keys?"},
   {"group":"grammar","input":"Both dogs is hungry.","expected":"Both dogs are hungry."}
 ]

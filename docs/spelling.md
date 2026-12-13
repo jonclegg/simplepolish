@@ -32,7 +32,7 @@ Run from the project root on an Apple Silicon Mac:
 python3 scripts/fit-spelling.py
 git diff --exit-code -- Shared/SpellingEdits.swift
 swiftc -O -whole-module-optimization Shared/*.swift scripts/evaluate-english.swift -o /tmp/evaluate-english
-for suite in scripts/{spelling-development,english-development,sentence-endings}.json; do
+for suite in scripts/{spelling-development,english-development,sentence-endings}.json scripts/benchmarks/*.json; do
     /tmp/evaluate-english "$COMPILED_MODEL_DIRECTORY" "$suite" || exit 1
 done
 ```
@@ -46,4 +46,28 @@ code and run every candidate on the same unseen messages.
 Mac timings and memory are for the command-line process with a loaded model.
 Before release, run `PolishFidelityTests` with the model installed on a
 physical iPhone and measure the keyboard extension itself. Apple's suggestions
-can differ between iOS and macOS.
+can differ between iOS and macOS. Use `peakBytes` in a keyboard log entry,
+not the app's memory or the footprint at the end of an individual request.
+
+## What the comparisons measured
+
+`scripts/benchmarks/` holds three independently written synthetic batches.
+The keyboard and the Mac 4B model were both run locally on Apple Silicon.
+The Mac comparison used the 4B model with its original spelling hints, prompt
+and output checks. Each example has one expected string. A comma or a
+different regional spelling counts as a miss, just like a change of meaning.
+
+- On 160 messages the first candidate tested on that batch matched 143,
+  compared with 131 for build 23 and 152 for Mac 4B.
+- On 250 messages a later candidate matched 231, compared with 204 for
+  build 23 and 246 for Mac 4B.
+- On 300 messages commit `8a3aaa3` matched 258, compared with 216 for
+  build 23 and 252 for Mac 4B. It repaired 150 of 180 and left 108 of 120
+  unchanged. Mac 4B repaired 148 and left 104 unchanged. The keyboard test
+  process peaked at 53.6 MiB on Mac, not a physical iPhone measurement.
+
+These are first-run results for different revisions, not a combined score.
+Two inputs in the first batch and one in the second also appeared in earlier
+examples. The last batch had no exact input overlap. The examples have now
+been used for debugging. Repeating them measures regressions, not performance
+on new writing. Don't infer general superiority from a six-message lead.
