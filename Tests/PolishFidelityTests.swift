@@ -16,6 +16,21 @@ final class PolishFidelityTests: XCTestCase {
         XCTAssertEqual(candidates.last?.candidates.first, "traffic")
     }
 
+    func testSpellingEvidenceUsesChangedLettersAcrossDifferentWords() {
+        let missingLetter = SpellingEngine.channelEvidence(from: "stret", to: "street")
+        XCTAssertGreaterThan(missingLetter, 0)
+        XCTAssertEqual(missingLetter, SpellingEngine.channelEvidence(from: "slepy", to: "sleepy"))
+        XCTAssertEqual(SpellingEngine.channelEvidence(from: "first", to: "second"), 0)
+        XCTAssertTrue(SpellingEngine.soundPair("flour", "flower"))
+        XCTAssertTrue(SpellingEngine.soundPair("flower", "flour"))
+    }
+
+    func testApostrophesRespectNamesAndIdentifiers() {
+        let text = "Hes coming with Sam Hes. Ask @hes about hes-test and hes@example.org."
+        XCTAssertEqual(SpellingEngine.restoreMissingApostrophes(in: text),
+                       "He's coming with Sam Hes. Ask @hes about hes-test and hes@example.org.")
+    }
+
     func testCasingAndContractions() {
         XCTAssertEqual(SpellingEngine.postPolish("eQuill is on Iphone and Github's site."),
                        "eQuill is on iPhone and GitHub's site.")
@@ -61,14 +76,14 @@ final class PolishFidelityTests: XCTestCase {
         }
         try XCTSkipUnless(CleanupModel.isInstalled, "Requires the downloaded keyboard model")
         let runner = try EditTaggerRunner(bundleDirectory: CleanupModel.bundleDirectoryURL)
-        for suite in ["english-development", "sentence-endings"] {
+        for suite in ["english-development", "sentence-endings", "spelling-development"] {
             let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: suite, withExtension: "json"))
             let examples = try JSONDecoder().decode([Example].self, from: Data(contentsOf: url))
             XCTAssertFalse(examples.isEmpty)
             for example in examples {
                 let result = try await CleanupModel.cleanCore(example.input, layout: .keepTheWriters, runner: runner)
                 XCTAssertEqual(result, example.expected, example.input)
-                guard suite == "sentence-endings", !example.input.contains("\n") else { continue }
+                guard suite != "english-development", !example.input.contains("\n") else { continue }
                 let dictated = try await CleanupModel.cleanCore(example.input, layout: .makeParagraphs, runner: runner)
                 XCTAssertEqual(dictated, example.expected, example.input)
             }

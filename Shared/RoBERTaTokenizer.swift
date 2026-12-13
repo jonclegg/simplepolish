@@ -12,6 +12,7 @@ final class RoBERTaTokenizer: @unchecked Sendable {
     let startTokenId: Int
 
     private let encoder: [String: Int]
+    private let wholeWords: [Int: String]
     private let bpeRanks: [String: Int]
     private let byteEncoder: [UInt8: Character]
     private let splitRegex: NSRegularExpression
@@ -24,6 +25,15 @@ final class RoBERTaTokenizer: @unchecked Sendable {
             throw NSError(domain: "RoBERTaTokenizer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid vocab.json"])
         }
         self.encoder = decoded
+        // RoBERTa's byte encoding marks a space with Ġ. Only decode entire
+        // lowercase words, never a suffix or a fragment of a proper noun.
+        var words: [Int: String] = [:]
+        for (piece, identifier) in decoded where piece.first == "Ġ" {
+            let word = piece.dropFirst()
+            guard word.count >= 4, word.allSatisfy({ $0.isASCII && $0.isLowercase }) else { continue }
+            words[identifier] = String(word)
+        }
+        wholeWords = words
         self.startTokenId = decoded["$START"] ?? 50265
 
         let mergesText = try String(contentsOf: mergesURL, encoding: .utf8)
@@ -88,6 +98,8 @@ final class RoBERTaTokenizer: @unchecked Sendable {
     func encodeCandidate(_ candidate: String) -> [Int] {
         encodeWordPiece(" " + candidate)
     }
+
+    func wholeWord(for identifier: Int) -> String? { wholeWords[identifier] }
 
     private func encodeWordPiece(_ text: String) -> [Int] {
         var ids: [Int] = []

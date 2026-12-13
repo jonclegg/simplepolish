@@ -129,8 +129,9 @@ final class EditTaggerRunner: @unchecked Sendable {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
 
-        var working = restoreNameCasing(in: trimmed)
-        working = try applyNoisyChannelSpelling(working, candidates: spellingCandidates)
+        let joined = try joinBrokenWords(in: trimmed)
+        var working = try applyNoisyChannelSpelling(joined, candidates: spellingCandidates)
+        working = restoreNameCasing(in: working)
         working = repairModalVerbs(in: working)
         working = try capitalizePlaceNames(in: working)
         working = try applyConfusableResolution(working)
@@ -166,6 +167,8 @@ final class EditTaggerRunner: @unchecked Sendable {
                 continue
             }
             guard !spellingEngine.isCommonWord(word) else { continue }
+            let prior = source.substring(to: match.range.location).split(whereSeparator: \.isWhitespace).last
+            if let prior, Self.articles.contains(prior.lowercased()) { continue }
             if hasNameSpelling(word) || possessiveName(word) != nil {
                 result.replaceCharacters(in: match.range, with: word.capitalized)
             }
@@ -259,102 +262,158 @@ final class EditTaggerRunner: @unchecked Sendable {
         return stem.capitalized + "'s"
     }
 
-    private func applyNoisyChannelSpelling(
-        _ text: String,
-        candidates: [(word: String, candidates: [String], appleCandidates: Set<String>)]
-    ) throws -> String {
-        var current = text
+    private static let lowercaseWord = try! NSRegularExpression(pattern: #"\b[a-z]+\b"#)
+
+    private func joinBrokenWords(in text: String) throws -> String {
+        let source = text as NSString
+        let matches = Self.lowercaseWord.matches(in: text, range: NSRange(location: 0, length: source.length))
+        let result = NSMutableString(string: text)
+        var rightBoundary = source.length
+        var remaining = 4
+        for (first, second) in zip(matches, matches.dropFirst()).reversed() {
+            let range = NSUnionRange(first.range, second.range)
+            guard NSMaxRange(range) <= rightBoundary, (6...20).contains(range.length),
+                  NSMaxRange(first.range) + 1 == second.range.location,
+                  source.character(at: NSMaxRange(first.range)) == 32,
+                  !SpellingEngine.isEmbeddedIdentifier(range: range, in: source, excludeApostrophes: true)
+            else { continue }
+            let left = source.substring(with: first.range)
+            let right = source.substring(with: second.range)
+            let joined = left + right
+            let noun = joined.hasSuffix("s") ? String(joined.dropLast()) : joined
+            let compound = min(left.count, right.count) >= 3 && spellingEngine.zipfFrequency(noun) > 0
+                && max(spellingEngine.zipfFrequency(left), spellingEngine.zipfFrequency(right)) < 5.5
+            let timeWord = left == "to" && ["day", "night", "morrow"].contains(right)
+            let fragment = spellingEngine.isCommonWord(joined) && spellingEngine.zipfFrequency(joined) >= 4
+                && min(spellingEngine.zipfFrequency(left), spellingEngine.zipfFrequency(right)) < 3.6
+            guard !Self.fixedMeaning.contains(left), !Self.fixedMeaning.contains(right),
+                  compound || fragment || timeWord else { continue }
+            try Task.checkCancellation()
+            let original = source.substring(with: range)
+            let scores = try scoreCandidatesInContext(prefix: source.substring(to: range.location),
+                suffix: source.substring(from: NSMaxRange(range)), candidates: [original, joined])
+            if let merged = scores[joined], let separate = scores[original],
+               merged > (compound ? -11 : -6), merged - separate > (timeWord ? 5 : compound ? 0.9 : 8) {
+                result.replaceCharacters(in: range, with: joined)
+                rightBoundary = range.location
+            }
+            remaining -= 1
+            if remaining == 0 { break }
+        }
+        return result as String
+    }
+
+    private typealias SpellingChoices = (word: String, candidates: [String], appleCandidates: Set<String>)
+
+    private func applyNoisyChannelSpelling(_ text: String, candidates: [SpellingChoices]) throws -> String {
+        let current = NSMutableString(string: text)
         for item in candidates {
             try Task.checkCancellation()
-            let originalLower = item.word.lowercased()
-            if SpellingEngine.uppercasedTechAcronyms.contains(originalLower)
-                || SpellingEngine.mixedCaseBrands[originalLower] != nil
-            {
-                continue
-            }
             let escaped = NSRegularExpression.escapedPattern(for: item.word)
-            guard let regex = try? NSRegularExpression(pattern: "\\b\(escaped)\\b") else { continue }
-
+            let regex = try NSRegularExpression(pattern: "\\b\(escaped)\\b")
             var searchStart = 0
-            while searchStart < (current as NSString).length {
+            while searchStart < current.length {
                 try Task.checkCancellation()
-                let nsCurrent = current as NSString
-                let searchRange = NSRange(location: searchStart, length: nsCurrent.length - searchStart)
-                guard let match = regex.firstMatch(in: current, range: searchRange) else { break }
-                if SpellingEngine.isEmbeddedIdentifier(range: match.range, in: nsCurrent, excludeApostrophes: true) {
-                    searchStart = match.range.location + match.range.length
-                    continue
-                }
-
-                let prefix = nsCurrent.substring(to: match.range.location)
-                let suffix = nsCurrent.substring(from: match.range.location + match.range.length)
-                if item.word.first?.isUppercase == true && !SpellingEngine.isSentenceStart(prefix) {
-                    searchStart = NSMaxRange(match.range)
-                    continue
-                }
-                if let exact = item.candidates.first, exact.filter({ $0 != " " }).lowercased() == originalLower {
-                    current = prefix + exact + suffix
-                    searchStart = match.range.location + (exact as NSString).length
-                    continue
-                }
-                let prevWord = prefix
-                    .split(whereSeparator: \.isWhitespace).last
-                    .map { String($0).lowercased().trimmingCharacters(in: .punctuationCharacters) } ?? ""
-
-                let logProbs = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: item.candidates)
-                guard !logProbs.isEmpty else {
-                    searchStart = match.range.location + match.range.length
-                    continue
-                }
-
-                let originalPhonetic = SpellingEngine.phoneticKey(originalLower)
-                var bestCandidate = item.word
-                var bestScore = -Double.greatestFiniteMagnitude
-
-                for candidate in item.candidates {
-                    guard let lmScore = logProbs[candidate] else { continue }
-                    let candidateLower = candidate.lowercased()
-                    // Without independent suggestions, prefer fewer slips even
-                    // when all the keys involved are close together.
-                    let editDistance = SpellingEngine.qwertyDamerauDistance(
-                        originalLower, candidateLower, substitutionPenalty: item.appleCandidates.isEmpty ? 0.45 : 0
-                    )
-                    let candPhonetic = SpellingEngine.phoneticKey(candidateLower)
-                    let phoneticBonus = (!originalPhonetic.isEmpty && originalPhonetic == candPhonetic) ? 2.6 : 0.0
-                    let appleBonus = item.appleCandidates.contains(candidateLower) ? 0.8 : 0.0
-                    let firstBonus = candidateLower.first == originalLower.first ? 0.9 : 0.0
-                    let repeatPenalty: Double = (
-                        prevWord.count >= 5 && candidateLower.count >= 5
-                        && prevWord.prefix(5) == candidateLower.prefix(5)
-                    ) ? -5.5 : 0.0
-
-                    let totalScore = lmScore - 3.8 * editDistance + phoneticBonus + appleBonus + firstBonus + repeatPenalty
-                    if totalScore > bestScore {
-                        bestScore = totalScore
-                        bestCandidate = candidate
-                    }
-                }
-
-                // The least unlikely guess can still be very unlikely. An
-                // unfamiliar word may be a name or valid regional English,
-                // even when a dictionary suggestion is just one key away.
-                guard let score = logProbs[bestCandidate],
-                      spellingEngine.supportsCorrection(of: originalLower, to: bestCandidate.lowercased(), score: score) else {
-                    searchStart = NSMaxRange(match.range)
-                    continue
-                }
-                if bestCandidate != item.word {
-                    if item.word.first?.isUppercase == true && bestCandidate.first?.isLowercase == true {
-                        bestCandidate = bestCandidate.prefix(1).uppercased() + bestCandidate.dropFirst()
-                    }
-                    current = prefix + bestCandidate + suffix
-                    searchStart = (prefix as NSString).length + (bestCandidate as NSString).length
-                } else {
-                    searchStart = match.range.location + match.range.length
-                }
+                let searchRange = NSRange(location: searchStart, length: current.length - searchStart)
+                guard let match = regex.firstMatch(in: current as String, range: searchRange) else { break }
+                searchStart = NSMaxRange(match.range)
+                if SpellingEngine.isEmbeddedIdentifier(range: match.range, in: current, excludeApostrophes: true) { continue }
+                let prefix = current.substring(to: match.range.location)
+                if item.word.first?.isUppercase == true && !SpellingEngine.isSentenceStart(prefix),
+                   !SpellingEngine.calendarWords.contains(item.candidates.first ?? "") { continue }
+                guard let replacement = try spellingReplacement(item, prefix: prefix, suffix: current.substring(from: searchStart))
+                else { continue }
+                current.replaceCharacters(in: match.range, with: replacement)
+                searchStart = match.range.location + replacement.utf16.count
             }
         }
-        return current
+        return current as String
+    }
+
+    private func spellingReplacement(_ item: SpellingChoices, prefix: String, suffix: String) throws -> String? {
+        let original = item.word.lowercased()
+        if let first = item.candidates.first, SpellingEngine.calendarWords.contains(first), item.word != original {
+            let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: [item.word, first])
+            guard let corrected = scores[first], corrected > -6, let unchanged = scores[item.word],
+                  corrected > unchanged + 8 else { return nil }
+            return first
+        }
+        if let first = item.candidates.first, first == original.dropLast() + "'s", original.hasSuffix("s") {
+            guard suffix.first == " ", suffix.dropFirst().first?.isLowercase == true else { return nil }
+            let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: [first, original])
+            guard let corrected = scores[first], let unchanged = scores[original],
+                  corrected > unchanged + 1 else { return nil }
+            return first
+        }
+        if let exact = item.candidates.first, exact.filter({ $0 != " " }).lowercased() == original {
+            if exact.contains(" "), try !prefersSplit(original: item.word, split: exact, prefix: prefix, suffix: suffix) {
+                return nil
+            }
+            return exact
+        }
+        let previous = prefix.split(whereSeparator: \.isWhitespace).last
+            .map { String($0).lowercased().trimmingCharacters(in: .punctuationCharacters) } ?? ""
+        let unknown = original.count >= 5 && spellingEngine.zipfFrequency(original) == 0
+        let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: item.candidates,
+                                                  recoverSpelling: unknown ? original : nil)
+        var best: String?
+        var bestScore = -Double.infinity
+        for candidate in scores.keys.sorted() {
+            guard let context = scores[candidate] else { continue }
+            let score = context + Self.spellingEvidence(item, candidate: candidate, previous: previous)
+            if score <= bestScore { continue }
+            best = candidate
+            bestScore = score
+        }
+        // Even the best guess can be unlikely for a name or a regional word.
+        guard let best, best != item.word, let context = scores[best],
+              spellingEngine.supportsCorrection(of: original, to: best.lowercased(),
+                  suggested: item.appleCandidates.contains(best.lowercased()), score: context) else { return nil }
+        if item.word.first?.isUppercase == true && best.first?.isLowercase == true {
+            return best.prefix(1).uppercased() + best.dropFirst()
+        }
+        return best
+    }
+
+    private static func spellingEvidence(_ item: SpellingChoices, candidate: String, previous: String) -> Double {
+        // Context-only proposals have already passed the sound check.
+        let original = item.word.lowercased()
+        let correction = candidate.lowercased()
+        if !item.candidates.contains(candidate) {
+            let sound = SpellingEngine.speechKey(original)
+            return sound.count >= 3 && sound == SpellingEngine.speechKey(correction) ? 0 : -4
+        }
+        let distance = SpellingEngine.qwertyDamerauDistance(
+            original, correction, substitutionPenalty: item.appleCandidates.isEmpty ? 0.45 : 0
+        )
+        var score = SpellingEngine.channelEvidence(from: original, to: correction) - 3.8 * distance
+        let sound = SpellingEngine.phoneticKey(original)
+        if !sound.isEmpty && sound == SpellingEngine.phoneticKey(correction) { score += 2.6 }
+        if item.appleCandidates.contains(correction) { score += 1.8 }
+        if item.appleCandidates.contains(correction), original.count >= 6,
+           abs(correction.count - original.count) == 1, distance <= 0.91,
+           SpellingEngine.collapsingRepeats(original) == SpellingEngine.collapsingRepeats(correction) {
+            score += 4
+        }
+        if original.first == correction.first { score += 0.9 }
+        // An exact pronunciation is an alternative explanation to a series of
+        // key slips, not a series of additional reasons to penalize the word.
+        let softConsonant = original.first == "s" && correction.first == "c"
+        if sound.count >= 3, original.first == correction.first || softConsonant || item.appleCandidates.contains(correction),
+           SpellingEngine.speechKey(original) == SpellingEngine.speechKey(correction) {
+            score = max(score, item.appleCandidates.contains(correction) ? 0 : -1)
+        }
+        if previous.count >= 5 && previous.prefix(5) == correction.prefix(5) { score -= 5.5 }
+        return score
+    }
+
+    private func prefersSplit(original: String, split: String, prefix: String, suffix: String) throws -> Bool {
+        let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: [original, split])
+        guard let separated = scores[split] else { return false }
+        guard let joined = scores[original] else { return separated > -9 }
+        let extraPieces = tokenizer.encodeCandidate(original).count - tokenizer.encodeCandidate(split).count
+        let minimum = split.split(separator: " ").allSatisfy { $0.count >= 4 } ? 4.0 : 2.0
+        return separated - joined > minimum + Double(max(extraPieces, 0)) * 2
     }
 
     // MARK: - Stage 2: Noisy-Channel Real-Word Confusable Resolution
@@ -399,82 +458,142 @@ final class EditTaggerRunner: @unchecked Sendable {
         }
     }
 
+    private static let englishWord = try! NSRegularExpression(pattern: #"\b[A-Za-z]+(?:'[A-Za-z]+)?\b"#)
+
     private func applyConfusableResolution(_ text: String) throws -> String {
-        guard let wordRegex = try? NSRegularExpression(pattern: "\\b[A-Za-z]+(?:'[A-Za-z]+)?\\b") else {
-            return text
-        }
-        var current = text
-        var checkedOffsets = Set<Int>()
-        var replacementsMade = 0
-
-        while replacementsMade < 8 {
+        let current = NSMutableString(string: text)
+        let matches = Self.englishWord.matches(in: text, range: NSRange(location: 0, length: current.length))
+        var lengthChange = 0
+        var replacements = 0
+        var extraChecks = 16
+        for match in matches {
             try Task.checkCancellation()
-            let nsCurrent = current as NSString
-            let matches = wordRegex.matches(in: current, range: NSRange(location: 0, length: nsCurrent.length))
-            var changedThisPass = false
-
-            for match in matches {
-                try Task.checkCancellation()
-                if checkedOffsets.contains(match.range.location) { continue }
-                if SpellingEngine.isEmbeddedIdentifier(range: match.range, in: nsCurrent) { continue }
-                let word = nsCurrent.substring(with: match.range)
-                if word.dropFirst().contains(where: \.isUppercase) { continue }
-                let lower = word.lowercased()
-                let possessive = word.first?.isUppercase == true ? possessiveName(lower) : nil
-                let group = SpellingEngine.confusableMap[lower] ?? []
-                var alternatives = group.filter { Self.allowsConfusion(from: lower, to: $0) }
-                if let possessive { alternatives.append(possessive) }
-                if alternatives.isEmpty { continue }
-                checkedOffsets.insert(match.range.location)
-
-                let prefix = nsCurrent.substring(to: match.range.location)
-                if word.first?.isUppercase == true && !SpellingEngine.isSentenceStart(prefix) && possessive == nil { continue }
-                let suffix = nsCurrent.substring(from: match.range.location + match.range.length)
-                if Self.locationPrepositions.contains(lower),
-                   suffix.range(of: #"^\s+[A-Z]\p{L}+\s+[A-Z]\p{L}+"#, options: .regularExpression) != nil { continue }
-                if possessive != nil {
-                    guard suffix.first?.isWhitespace == true, suffix.first(where: { !$0.isWhitespace })?.isLowercase == true else { continue }
-                    if let prior = prefix.split(whereSeparator: \.isWhitespace).last,
-                       Self.fixedMeaning.contains(prior.lowercased()) || prior.last?.isNumber == true { continue }
-                }
-                let isTitleCase = word.first?.isUppercase == true && word.dropFirst().allSatisfy { !$0.isUppercase }
-                let displayAlts = alternatives.map { alt in
-                    isTitleCase ? (alt.prefix(1).uppercased() + alt.dropFirst()) : alt
-                }
-
-                let logProbs = try scoreCandidatesInContext(
-                    prefix: prefix, suffix: suffix, candidates: [word] + displayAlts, needsAbsoluteLogProb: false
-                )
-                guard let originalLM = logProbs[word] else { continue }
-
-                let requiredMargin: Double = Self.highFrequencyFunctionWords.contains(lower) ? 3.5 : 2.1
-                var bestReplacement: String?
-                var bestMargin = requiredMargin
-
-                for alt in displayAlts {
-                    guard let altLM = logProbs[alt] else { continue }
-                    // A multi-piece spelling pays several log probabilities
-                    // against one for its rival. Require extra evidence before
-                    // replacing a real, less frequent word with a shorter one.
-                    let extraPieces = tokenizer.encodeCandidate(word).count - tokenizer.encodeCandidate(alt).count
-                    let margin = altLM - originalLM - 2 * Double(max(0, extraPieces))
-                    if margin > bestMargin {
-                        if Self.echoesContrast(alt, in: prefix) { continue }
-                        bestMargin = margin
-                        bestReplacement = alt
-                    }
-                }
-
-                if let replacement = bestReplacement {
-                    current = prefix + replacement + suffix
-                    replacementsMade += 1
-                    changedThisPass = true
-                    break
-                }
-            }
-            if !changedThisPass { break }
+            let range = NSRange(location: match.range.location + lengthChange, length: match.range.length)
+            if SpellingEngine.isEmbeddedIdentifier(range: range, in: current) { continue }
+            let word = current.substring(with: range)
+            if word.dropFirst().contains(where: \.isUppercase) { continue }
+            guard let replacement = try contextualReplacement(for: word, prefix: current.substring(to: range.location),
+                suffix: current.substring(from: NSMaxRange(range)), extraChecks: &extraChecks) else { continue }
+            current.replaceCharacters(in: range, with: replacement)
+            lengthChange += replacement.utf16.count - range.length
+            replacements += 1
+            if replacements == 8 { break }
         }
-        return current
+        return current as String
+    }
+
+    private func contextualReplacement(for word: String, prefix: String, suffix: String,
+                                       extraChecks: inout Int) throws -> String? {
+        let lower = word.lowercased()
+        let title = word.first?.isUppercase == true
+        if lower == "ill", suffix.first == " ", SpellingEngine.isSentenceStart(prefix),
+           let verb = suffix.split(whereSeparator: { !$0.isLetter }).first,
+           verb == "be" || verbForms["\(verb)_VB_VBZ"] != nil { return "I'll" }
+        if lower == "it's", suffix.hasPrefix(" been ") { return nil }
+        let possessive = title ? possessiveName(lower) : spellingEngine.singularPossessive(word, before: prefix, after: suffix)
+        if title && !SpellingEngine.isSentenceStart(prefix) && possessive == nil { return nil }
+        if Self.locationPrepositions.contains(lower),
+           suffix.range(of: #"^\s+[A-Z]\p{L}+\s+[A-Z]\p{L}+"#, options: .regularExpression) != nil { return nil }
+        if title, possessive != nil {
+            let paired = prefix.range(of: #"\b[A-Z][a-z]+'s (?:[a-z]+ ){0,3}(?:or|and) $"#, options: .regularExpression) != nil
+            guard paired || (suffix.first?.isWhitespace == true && suffix.first(where: { !$0.isWhitespace })?.isLowercase == true) else { return nil }
+            if let prior = prefix.split(whereSeparator: \.isWhitespace).last,
+               Self.fixedMeaning.contains(prior.lowercased()) || prior.last?.isNumber == true { return nil }
+        }
+        let group = contextualGroup(lower, prefix: prefix, suffix: suffix)
+        var choices = group.filter { Self.allowsConfusion(from: lower, to: $0) }
+        if let exception = Self.exceptionalConfusion(word, prefix: prefix, suffix: suffix) {
+            choices.append(exception)
+        }
+        if let possessive { choices.append(possessive) }
+        if !title, let plural = spellingEngine.countedPlural(word, before: prefix, after: suffix) {
+            choices.append(plural)
+        }
+        if extraChecks > 0, word == lower, !Self.fixedMeaning.contains(lower), !lower.contains("'") {
+            let similar = spellingEngine.contextualAlternatives(for: lower).filter {
+                !group.contains($0) && Self.allowsConfusion(from: lower, to: $0)
+                    && (SpellingEngine.soundPair(lower, $0) || tokenizer.encodeCandidate($0).count == 1)
+            }
+            if !similar.isEmpty { extraChecks -= 1 }
+            choices += similar
+        }
+        guard !choices.isEmpty else { return nil }
+        let display = choices.map { title ? $0.prefix(1).uppercased() + $0.dropFirst() : $0 }
+        let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: [word] + display,
+                                                  needsAbsoluteLogProb: false)
+        return bestAlternative(for: word, choices: display, scores: scores, group: group, possessive: possessive, prefix: prefix)
+    }
+
+    private func contextualGroup(_ lower: String, prefix: String, suffix: String) -> [String] {
+        var group = SpellingEngine.confusableMap[lower] ?? []
+        if let base = verbForms["\(lower)_VBD_VB"],
+           prefix.range(of: #"\bdid(?:n't)? (?:you|he|she|it|we|they|i) (?:not )?$"#,
+                        options: [.caseInsensitive, .regularExpression]) != nil {
+            group.append(base)
+        }
+        if let agreement = Self.pluralAgreement(lower, prefix: prefix, suffix: suffix) { group.append(agreement) }
+        if lower == "everyday", !prefix.isEmpty { group.append("every day") }
+        if Self.geographicNouns.contains(lower),
+           prefix.range(of: #"\b[A-Z][a-z]{2,} $"#, options: .regularExpression) != nil {
+            group.append(lower.capitalized)
+        }
+        return group
+    }
+
+    private static let geographicNouns: Set<String> = [
+        "river", "lake", "bay", "strait", "ocean", "falls", "mountains", "islands", "canal", "peninsula",
+    ]
+
+    private static func exceptionalConfusion(_ word: String, prefix: String, suffix: String) -> String? {
+        // A number followed by a measured amount must never become an
+        // intensifier. Allow only a predicate followed by an infinitive.
+        if word == "two", prefix.range(of: #"\b(?:is|was|seems?|looks?)(?: still)? $"#, options: .regularExpression) != nil,
+           suffix.range(of: #"^ [a-z]+ to [a-z]+\b"#, options: .regularExpression) != nil {
+            return "too"
+        }
+        if word == "no", prefix.range(of: #"\b(?:to|anyone|anybody|you|they|we|i) $"#, options: [.caseInsensitive, .regularExpression]) != nil,
+           suffix.range(of: #"^ (?:if|whether|why|how|when|where|what)\b"#, options: .regularExpression) != nil {
+            return "know"
+        }
+        return nil
+    }
+
+    private func bestAlternative(for word: String, choices: [String], scores: [String: Double],
+                                 group: [String], possessive: String?, prefix: String) -> String? {
+        let lower = word.lowercased()
+        guard let original = scores[word] else { return nil }
+        var best: String?
+        var margin = Self.highFrequencyFunctionWords.contains(lower) ? 5.0 : 2.1
+        if lower == "or" { margin = 3.5 }
+        if lower == "it's" || lower == "everyday" { margin = 1.75 }
+        for candidate in choices {
+            guard let score = scores[candidate] else { continue }
+            // Split words pay several log probabilities against one for their rival.
+            let extraPieces = tokenizer.encodeCandidate(word).count - tokenizer.encodeCandidate(candidate).count
+            let contraction = lower.replacingOccurrences(of: "'", with: "") == candidate.lowercased()
+            let advantage = score - original - (contraction ? 0 : 2 * Double(max(0, extraPieces)))
+            guard advantage > margin, !Self.echoesContrast(candidate, in: prefix) else { continue }
+            if Self.fixedMeaning.contains(lower), advantage < 12 { continue }
+            if candidate != possessive, !group.contains(candidate), !group.contains(candidate.lowercased()) {
+                let threshold = SpellingEngine.soundPair(lower, candidate) ? 4.8 : 8.0
+                guard advantage >= threshold else { continue }
+                if extraPieces > 0, score < -5, !SpellingEngine.soundPair(lower, candidate) { continue }
+            }
+            best = candidate
+            margin = advantage
+        }
+        return best
+    }
+
+    private static func pluralAgreement(_ word: String, prefix: String, suffix: String) -> String? {
+        if word == "does", SpellingEngine.isSentenceStart(prefix),
+           suffix.range(of: #"^ (?:the|these|those|your|our|my) [a-z]+s [a-z]+\b"#, options: .regularExpression) != nil {
+            return "do"
+        }
+        guard let plural = ["is": "are", "has": "have", "was": "were", "does": "do"][word],
+              prefix.range(of: #"\b(?:both|many|several|these|those|two|three|four|five)(?: [a-z]+){0,4} [a-z]+s $"#,
+                           options: [.caseInsensitive, .regularExpression]) != nil else { return nil }
+        return plural
     }
 
     private static func echoesContrast(_ alternative: String, in prefix: String) -> Bool {
@@ -507,6 +626,7 @@ final class EditTaggerRunner: @unchecked Sendable {
                 let output = try runForwardPass(tokenIds: encoded.tokenIds, maskIndex: 0)
                 return try decodeEditTags(
                     output: output,
+                    words: inputWords,
                     wordStartIndices: encoded.wordStartIndices,
                     minErrorProbability: minErrorProbability,
                     keepBias: keepBias
@@ -524,6 +644,7 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     private func decodeEditTags(
         output: PassOutput,
+        words: [String],
         wordStartIndices: [Int],
         minErrorProbability: Float,
         keepBias: Float
@@ -558,7 +679,7 @@ final class EditTaggerRunner: @unchecked Sendable {
                     return l32![offset]
                 }
 
-                for tokenPos in wordStartIndices {
+                for (word, tokenPos) in zip(words, wordStartIndices) {
                     // Detection probability of `$INCORRECT` (class 1)
                     let dBase = tokenPos * detectStrides[1]
                     let d0 = readDetect(dBase)
@@ -599,12 +720,28 @@ final class EditTaggerRunner: @unchecked Sendable {
                     }
 
                     let tag = bestIdx < editTags.count ? editTags[bestIdx] : "$KEEP"
-                    chosenTags.append(tag)
+                    chosenTags.append(pBest < 0.88 && Self.needsStrongEvidence(tag, for: word) ? "$KEEP" : tag)
                 }
             }
         }
 
         return chosenTags
+    }
+
+    // Don't rewrite tense or add a word just because part of a sentence
+    // looks wrong. Keep ordinary punctuation and agreement fixes available.
+    private static func needsStrongEvidence(_ tag: String, for word: String) -> Bool {
+        if tag == "$DELETE" { return articles.contains(word.lowercased()) || word == "of" }
+        if tag.hasPrefix("$APPEND_") {
+            if word.lowercased() == "it", tag == "$APPEND_'s" { return false }
+            return !tag.dropFirst("$APPEND_".count).allSatisfy(\.isPunctuation)
+        }
+        if tag.hasPrefix("$REPLACE_") {
+            let replacement = String(tag.dropFirst("$REPLACE_".count))
+            if articles.contains(replacement) { return word == "the" || replacement == "the" }
+            return ["in", "on", "at", "by", "from", "of", "for", "to", "with"].contains(replacement)
+        }
+        return tag.hasPrefix("$TRANSFORM_VERB_") && tag != "$TRANSFORM_VERB_VB_VBZ" && tag != "$TRANSFORM_VERB_VBZ_VB"
     }
 
     private func isProtected(_ word: String, after previous: String) -> Bool {
@@ -619,6 +756,7 @@ final class EditTaggerRunner: @unchecked Sendable {
         return word.count >= 3 && word.allSatisfy(\.isLetter) && spellingEngine.zipfFrequency(lower) == 0
     }
 
+    private static let articles: Set<String> = ["a", "an", "the"]
     private static let present: Set<String> = ["am", "is", "are", "'m", "'s", "'re", "have", "has", "'ve", "do", "does"]
     private static let past: Set<String> = ["was", "were", "had", "did"]
     private static let people: Set<String> = ["i", "you", "he", "she", "we", "they", "me", "him", "her", "us", "them"]
@@ -634,6 +772,8 @@ final class EditTaggerRunner: @unchecked Sendable {
         if word == "much" && replacement == "many" || word == "many" && replacement == "much" { return true }
         if fixedMeaning.contains(replacement) || replacement.contains(where: \.isNumber) { return false }
         if people.contains(word) && people.contains(replacement) { return false }
+        if word == "by" && ["in", "at"].contains(replacement) { return false }
+        if word == "on" && replacement == "in" { return false }
         if present.contains(word) { return present.contains(replacement) }
         if past.contains(word) { return past.contains(replacement) }
         if SpellingEngine.confusableMap[word]?.contains(replacement) == true {
@@ -668,21 +808,33 @@ final class EditTaggerRunner: @unchecked Sendable {
         }
         if tag.hasPrefix("$APPEND_") {
             let added = String(tag.dropFirst("$APPEND_".count)).lowercased()
+            // Don't turn an already finite past-tense verb into a passive.
+            if ["was", "were"].contains(added), index + 1 < words.count,
+               verbForms["\(words[index + 1])_VBD_VB"] != nil { return "$KEEP" }
+            if added == "'s" && ["its", "it’s", "it's", "'s"].contains(lower) { return "$KEEP" }
             if added.allSatisfy(\.isPunctuation) || Self.grammarWords.contains(added) { return tag }
             return Self.present.contains(added) || Self.past.contains(added) ? tag : "$KEEP"
         }
-        if tag.hasPrefix("$TRANSFORM_CASE_CAPITAL"), token == lower { return tag }
+        if tag.hasPrefix("$TRANSFORM_CASE_CAPITAL"), token == lower {
+            if Self.articles.contains(previous.lowercased()), spellingEngine.zipfFrequency(lower) == 0 { return "$KEEP" }
+            return tag
+        }
         if isProtected(token, after: previous) { return "$KEEP" }
         if tag == "$DELETE" {
             if token == previous || !token.contains(where: \.isLetter) { return tag }
+            if lower == "in", index + 1 < words.count, ["here", "there"].contains(words[index + 1]) { return "$KEEP" }
+            if Self.articles.contains(lower), index + 1 < words.count,
+               words[index + 1].first?.isNumber == true { return "$KEEP" }
             let removable = ["a", "an", "the", "be", "to", "of", "in", "on", "er"]
             // Two competing participles after an auxiliary can be a spoken restart.
             if index + 1 < words.count, Self.past.contains(previous.lowercased()),
                verbForms["\(lower)_VBN_VB"] != nil, verbForms["\(words[index + 1])_VBN_VB"] != nil { return tag }
             return removable.contains(lower) ? tag : "$KEEP"
         }
+        if lower == "it", index + 1 < words.count, words[index + 1] == "'s" { return "$KEEP" }
         if tag.hasPrefix("$REPLACE_") {
             let replacement = String(tag.dropFirst("$REPLACE_".count)).lowercased()
+            if previous.lowercased() == "born", lower == "on", replacement == "in" { return tag }
             if ["from", "to"].contains(lower), index + 1 < words.count,
                words[index + 1].first?.isUppercase == true { return "$KEEP" }
             return Self.allowsReplacement(of: lower, with: replacement) ? tag : "$KEEP"
@@ -861,7 +1013,8 @@ final class EditTaggerRunner: @unchecked Sendable {
         prefix: String,
         suffix: String,
         candidates: [String],
-        needsAbsoluteLogProb: Bool = true
+        needsAbsoluteLogProb: Bool = true,
+        recoverSpelling: String? = nil
     ) throws -> [String: Double] {
         var singleSubword: [(String, Int)] = []
         var multiSubword: [(String, [Int])] = []
@@ -879,17 +1032,25 @@ final class EditTaggerRunner: @unchecked Sendable {
         let canUseRawLogits = !needsAbsoluteLogProb && multiSubword.isEmpty
 
         var scores: [String: Double] = [:]
-        if !singleSubword.isEmpty,
+        if !singleSubword.isEmpty || recoverSpelling != nil,
            let (tokenIds, maskIdx) = encodeMaskedWindow(prefix: prefix, suffix: suffix, maskCount: 1)
         {
             let mlmVector = try runForwardPassMLMOnly(tokenIds: tokenIds, maskIndex: maskIdx)
             let targetIds = singleSubword.map(\.1)
             let logProbs = canUseRawLogits
                 ? rawCandidateLogits(mlmVector: mlmVector, targetIds: targetIds)
-                : exactLogSoftmax(mlmVector: mlmVector, targetIds: targetIds)
+                : exactLogSoftmax(mlmVector: mlmVector, targetIds: targetIds, includeLikely: recoverSpelling != nil)
             for (candidate, tokenId) in singleSubword {
                 if let lp = logProbs[tokenId] {
                     scores[candidate] = lp
+                }
+            }
+            if let original = recoverSpelling {
+                for (identifier, score) in logProbs where score >= -7 {
+                    guard let word = tokenizer.wholeWord(for: identifier), word != original,
+                          spellingEngine.isCommonWord(word), !Self.fixedMeaning.contains(word),
+                          SpellingEngine.soundsSimilar(original, word) else { continue }
+                    scores[word] = score
                 }
             }
         }
@@ -936,7 +1097,7 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     /// Computes exact `log_softmax` over all 50,265 RoBERTa vocabulary tokens using hardware-accelerated
     /// `vImageConvert_Planar16FtoPlanarF` + `vDSP_mmul` in 2,048-row tiles (0 persistent RAM, ~2 ms).
-    private func exactLogSoftmax(mlmVector: [Float], targetIds: [Int]) -> [Int: Double] {
+    private func exactLogSoftmax(mlmVector: [Float], targetIds: [Int], includeLikely: Bool = false) -> [Int: Double] {
         let vocabCount = 50_265
         let hidden = Self.hiddenSize
         let chunkRows = 2_048
@@ -982,7 +1143,7 @@ final class EditTaggerRunner: @unchecked Sendable {
                     let tokenId = rowStart + i
                     let bias = tokenId < mlmDecoderBias.count ? mlmDecoderBias[tokenId] : 0.0
                     let logit = chunkLogits[i] + bias
-                    if targetSet.contains(tokenId) {
+                    if targetSet.contains(tokenId) || (includeLikely && logit >= maxLogit - 7) {
                         targetLogits[tokenId] = logit
                     }
                     if logit > maxLogit {
@@ -999,10 +1160,8 @@ final class EditTaggerRunner: @unchecked Sendable {
 
         let logZ = Double(maxLogit) + log(max(sumExp, 1e-30))
         var result: [Int: Double] = [:]
-        for tokenId in targetIds {
-            if let logit = targetLogits[tokenId] {
-                result[tokenId] = Double(logit) - logZ
-            }
+        for (tokenId, logit) in targetLogits {
+            result[tokenId] = Double(logit) - logZ
         }
         return result
     }

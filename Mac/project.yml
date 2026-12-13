@@ -88,6 +88,8 @@ targets:
         buildPhase: resources
       - path: ../scripts/english-development.json
         buildPhase: resources
+      - path: ../scripts/spelling-development.json
+        buildPhase: resources
     dependencies:
       - target: SimplePolish
     settings:

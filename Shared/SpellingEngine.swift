@@ -59,6 +59,15 @@ final class SpellingEngine: @unchecked Sendable {
         candidateWords.contains(lower)
     }
 
+    func similarSoundingWords(_ word: String) -> [String] {
+        let sound = Self.phoneticKey(word)
+        guard sound.count >= 2 else { return [] }
+        return byPhonetic[sound, default: []].prefix(24).filter {
+            $0 != word && $0.first == word.first && abs($0.count - word.count) <= 1
+                && $0.last != "s" && zipfFrequency($0) >= 3.6 && Self.editDistanceWithin(word, $0, limit: 2)
+        }
+    }
+
     /// Suggests ranked replacement candidates for a misspelled word by blending
     /// Apple spell-checker guesses, phonetic matches, and QWERTY edit distance.
     func suggest(for word: String, appleGuesses: [String] = [], limit: Int = 5) -> [String] {
@@ -157,7 +166,7 @@ final class SpellingEngine: @unchecked Sendable {
     static func isEmbeddedIdentifier(range: NSRange, in nsText: NSString, excludeApostrophes: Bool = false) -> Bool {
         if range.location > 0 {
             let prev = nsText.substring(with: NSRange(location: range.location - 1, length: 1))
-            if prev == "." || prev == "/" || prev == "_" || prev == "<" || prev == "@" || prev == "#" {
+            if [".", "/", "_", "<", "@", "#", "-", "`"].contains(prev) {
                 return true
             }
             if excludeApostrophes && (prev == "'" || prev == "\u{2019}") {
@@ -173,7 +182,7 @@ final class SpellingEngine: @unchecked Sendable {
                     return true
                 }
             }
-            if next == "/" || next == "_" || next == ">" {
+            if ["/", "_", ">", "-", "@", "`"].contains(next) {
                 return true
             }
             if next == ":" && afterLoc + 2 < nsText.length
@@ -216,12 +225,33 @@ final class SpellingEngine: @unchecked Sendable {
                   !Self.uppercasedTechAcronyms.contains(lower),
                   Self.mixedCaseBrands[lower] == nil
             else { continue }
-            guard let appleGuesses = appleMap[word],
-                  !word.dropFirst().contains(where: \.isUppercase) else { continue }
+            guard !word.dropFirst().contains(where: \.isUppercase) else { continue }
+            let suggestions = appleMap[word]
+            if let first = suggestions?.first, first.contains(" "), first.filter({ $0 != " " }) == word,
+               word != lower, Self.isSentenceStart(nsText.substring(to: match.range.location)) {
+                seen.insert(lower)
+                results.append((word, [first], [first]))
+                continue
+            }
+            if word == lower, (!candidateWords.contains(lower) || (word.hasPrefix("out") && zipfFrequency(lower) < 3.5)),
+               let split = missingSpace(in: lower, suggestions: suggestions) {
+                seen.insert(lower)
+                results.append((word, [split], [split]))
+                continue
+            }
+            guard let appleGuesses = suggestions else { continue }
             let wordZipf = frequencies[lower] ?? 0
+            if word == lower, word.hasSuffix("s"), let first = appleGuesses.first,
+               first == word.dropLast() + "'s", isCommonWord(String(word.dropLast())),
+               !isCommonWord(word) || Self.irregularPossessives.contains(word) {
+                seen.insert(lower)
+                results.append((word, [first], [first]))
+                continue
+            }
             // A last name often appears near the end of a suggestion list
             // for an ordinary word. Don't promote it above the common spelling.
-            if word == lower, !candidateWords.contains(lower) || appleGuesses.first?.lowercased() == lower,
+            if word == lower, !hasStrongSpellingSuggestion(for: word, suggestions: suggestions),
+               !candidateWords.contains(lower) || appleGuesses.first?.lowercased() == lower,
                let name = appleGuesses.first(where: { $0.lowercased() == lower && $0 != word }) {
                 seen.insert(lower)
                 results.append((word, [name], [lower]))
@@ -231,14 +261,6 @@ final class SpellingEngine: @unchecked Sendable {
             // while still catching frequent internet misspellings flagged by Apple (`independant`, `calender`)
             // that are NOT in our clean candidate dictionary and have a very close Apple correction.
             if candidateWords.contains(lower) && wordZipf >= 2.2 { continue }
-            // Prefer a missing space to a different word, but don't split
-            // unfamiliar names and compounds just because a split is possible.
-            if wordZipf > 0, word == lower, let first = appleGuesses.first,
-               first.contains(" "), first.filter({ $0 != " " }) == word {
-                seen.insert(lower)
-                results.append((word, [first], [first]))
-                continue
-            }
             if wordZipf >= 2.2 {
                 let hasCloseAppleFix = appleGuesses.contains {
                     let g = $0.lowercased()
@@ -248,6 +270,14 @@ final class SpellingEngine: @unchecked Sendable {
             }
 
             if word.first?.isUppercase == true {
+                if let first = appleGuesses.first, first.count >= 5, Self.calendarWords.contains(first),
+                   nsText.substring(to: match.range.location).range(of: #"(?i)\b(?:on|in|by|until|from|next|last|this|for) $"#,
+                                                                     options: .regularExpression) != nil,
+                   Self.editDistanceWithin(lower, first.lowercased(), limit: 2) {
+                    results.append((word, [first], [first.lowercased()]))
+                    seen.insert(lower)
+                    continue
+                }
                 // A sentence can start with an unfamiliar name. Require a close
                 // first suggestion that's a common word, not a different name.
                 guard Self.isSentenceStart(nsText.substring(to: match.range.location)),
@@ -259,17 +289,95 @@ final class SpellingEngine: @unchecked Sendable {
                 continue
             }
 
-            let ranked = suggest(for: word, appleGuesses: appleGuesses, limit: 6).filter {
-                Self.plausibleCorrection(of: lower, to: $0.lowercased(), suggested: appleGuesses.contains($0))
-            }
-            guard !ranked.isEmpty else { continue }
+            let unknown = wordZipf == 0 && word.count >= 5
+            let ranked = plausibleSpellings(for: word, appleGuesses: appleGuesses, includeSounds: unknown)
+            guard !ranked.isEmpty || unknown else { continue }
             seen.insert(lower)
             results.append((word, ranked, Set(appleGuesses.map { $0.lowercased() })))
         }
         return results
     }
 
-    func supportsCorrection(of original: String, to correction: String, score: Double) -> Bool {
+    private func plausibleSpellings(for word: String, appleGuesses: [String], includeSounds: Bool) -> [String] {
+        let proposed = suggest(for: word, appleGuesses: appleGuesses, limit: 12)
+        let ranked = proposed.prefix(6).filter {
+            Self.plausibleCorrection(of: word, to: $0.lowercased(), suggested: appleGuesses.contains($0))
+        }
+        guard includeSounds else { return ranked }
+        let sound = Self.phoneticKey(word)
+        let matches = byPhonetic[sound, default: []].prefix(24)
+        var considered = Set(ranked)
+        var alternatives: [String] = []
+        for candidate in appleGuesses + proposed + Array(matches) {
+            guard considered.insert(candidate).inserted, isCommonWord(candidate) else { continue }
+            let sharedEnding = candidate == appleGuesses.first && word.count >= 8
+                && candidate.suffix(5) == word.suffix(5) && Self.phoneticKey(candidate).first == sound.first
+            if !sharedEnding && !Self.soundsSimilar(word, candidate) { continue }
+            alternatives.append(candidate)
+            if alternatives.count == 3 { break }
+        }
+        return ranked + alternatives
+    }
+
+    private func hasStrongSpellingSuggestion(for word: String, suggestions: [String]?) -> Bool {
+        guard let first = suggestions?.first, isCommonWord(first) else { return false }
+        return Self.editDistanceWithin(word, first, limit: 1)
+    }
+
+    static let calendarWords: Set<String> = [
+        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+        "January", "February", "March", "April", "May", "June", "July", "August",
+        "September", "October", "November", "December",
+    ]
+
+    // Without an explicit suggestion, require a common boundary word.
+    // Two dictionary entries alone would break compounds and names.
+    private static let boundaryWords: Set<String> = [
+        "the", "to", "on", "of", "at", "in", "for", "by", "it", "is", "as", "an", "or",
+        "and", "with", "from", "my", "our", "your", "we", "they", "you", "me", "us",
+        "he", "she", "them", "her", "his", "can", "will", "not", "this", "that", "be",
+    ]
+
+    private func missingSpace(in word: String, suggestions: [String]?) -> String? {
+        guard (4...22).contains(word.count) else { return nil }
+        let parts = suggestions?.compactMap { guess -> String? in
+            let spaced = guess.replacingOccurrences(of: "-", with: " ")
+            guard spaced.contains(" "), spaced.filter({ $0 != " " }) == word else { return nil }
+            return spaced
+        } ?? []
+        for index in 2...(word.count - 2) {
+            let first = String(word.prefix(index))
+            let second = String(word.dropFirst(index))
+            guard isCommonWord(first), isCommonWord(second) else { continue }
+            let split = first + " " + second
+            if parts.contains(split), suggestions?.first == split,
+               min(zipfFrequency(first), zipfFrequency(second)) >= 3.5 { return split }
+            if hasStrongSpellingSuggestion(for: word, suggestions: suggestions),
+               !(Self.boundaryWords.contains(first) && Self.boundaryWords.contains(second)) { continue }
+            if first == "out", zipfFrequency(second) >= 5.0 { return split }
+            guard Self.boundaryWords.contains(first) || Self.boundaryWords.contains(second) else { continue }
+            if parts.contains(split) { return split }
+            if suggestions != nil, min(zipfFrequency(first), zipfFrequency(second)) >= 4.7 { return split }
+            if min(zipfFrequency(first), zipfFrequency(second)) >= 5.5 { return split }
+        }
+        return nil
+    }
+
+    func supportsCorrection(of original: String, to correction: String, suggested: Bool, score: Double) -> Bool {
+        if original.count <= 4, original.first != correction.first, score < -6 { return false }
+        // Several independent neighbouring-key slips in a long word can
+        // leave Apple without a suggestion and the word split into pieces.
+        if original.count >= 8, original.count == correction.count, original.first == correction.first,
+           original.last == correction.last, zipfFrequency(correction) >= 4,
+           zip(original, correction).allSatisfy({ Self.qwertySubstitutionCost($0, $1) < 0.5 }) { return true }
+        if original.count >= 5, !suggested, score < -10,
+           Self.speechKey(original) != Self.speechKey(correction),
+           !isLikelyTypingSlip(original, correction: correction) { return false }
+        if suggested, original.count >= 5, original.first == correction.first,
+           Self.phoneticKey(original) == Self.phoneticKey(correction),
+           Self.editDistanceWithin(original, correction, limit: 1) { return true }
+        if suggested, original.count >= 6, zipfFrequency(correction) >= 3.5,
+           Self.channelEvidence(from: original, to: correction) >= 2, score >= -12 { return true }
         if zipfFrequency(original) >= 1.85 { return score >= -7.5 }
         // Long words may be scored as several pieces. For a short unknown
         // word, a weak prediction needs a transposition or a repeated letter.
@@ -282,10 +390,11 @@ final class SpellingEngine: @unchecked Sendable {
         if distance <= 0.9 && (frequencies[original] != nil || original.sorted() == correction.sorted()) { return true }
         // Doubled or missing consonants preserve the rest of the spelling.
         guard original.count >= 6, distance <= 1.8 else { return false }
-        func collapsed(_ word: String) -> String {
-            word.reduce(into: "") { if $0.last != $1 { $0.append($1) } }
-        }
-        return collapsed(original) == collapsed(correction)
+        return Self.collapsingRepeats(original) == Self.collapsingRepeats(correction)
+    }
+
+    static func collapsingRepeats(_ word: String) -> String {
+        word.reduce(into: "") { if $0.last != $1 { $0.append($1) } }
     }
 
     /// Context favors ordinary words over names. Require independent evidence
@@ -294,6 +403,8 @@ final class SpellingEngine: @unchecked Sendable {
         if candidate.contains(" ") || candidate.contains("-") { return false }
         let distance = qwertyDamerauDistance(word, candidate)
         if distance <= 1 { return true }
+        if suggested, word.count >= 5, word.last == candidate.last,
+           phoneticKey(word) == phoneticKey(candidate), distance <= 2.5 { return true }
         guard word.first == candidate.first else { return false }
         let relativeDistance = distance / Double(word.count)
         if suggested && word.count >= 5 && candidate.hasPrefix(word.prefix(3)) && relativeDistance <= 0.26 { return true }
@@ -398,7 +509,18 @@ final class SpellingEngine: @unchecked Sendable {
             let word = nsText.substring(with: match.range)
             if word.dropFirst().contains(where: \.isUppercase) { continue }
             let lower = word.lowercased()
-            guard let fixed = missingApostropheContractions[lower] ?? joinedWords[lower] else { continue }
+            if ["shes", "hes"].contains(lower), word != lower,
+               !isSentenceStart(nsText.substring(to: match.range.location)) { continue }
+            let opening: String?
+            if lower == "lets", isSentenceStart(nsText.substring(to: match.range.location)) {
+                opening = "let's"
+            } else if lower == "its",
+                      nsText.substring(from: NSMaxRange(match.range)).range(of: #"^ been\b"#, options: .regularExpression) != nil {
+                opening = "it's"
+            } else {
+                opening = nil
+            }
+            guard let fixed = opening ?? missingApostropheContractions[lower] ?? joinedWords[lower] else { continue }
             if fixed.contains(" "), word.first?.isUppercase == true,
                !isSentenceStart(nsText.substring(to: match.range.location)) { continue }
             if fixed.hasPrefix("I'"), word.first?.isUppercase == true {
@@ -451,6 +573,15 @@ final class SpellingEngine: @unchecked Sendable {
         "mustnt": "mustn't",
         "im": "I'm",
         "ive": "I've",
+        "shes": "she's",
+        "hes": "he's",
+        "thatll": "that'll",
+        "itll": "it'll",
+        "wedve": "we'd have",
+        "couldve": "could've",
+        "shouldve": "should've",
+        "wouldve": "would've",
+        "mightve": "might've",
         "youre": "you're",
         "youve": "you've",
         "youll": "you'll",
@@ -462,6 +593,8 @@ final class SpellingEngine: @unchecked Sendable {
         "thats": "that's",
         "theres": "there's",
         "whats": "what's",
+        "hows": "how's",
+        "whens": "when's",
         "whos": "who's",
         "heres": "here's",
         "wheres": "where's",

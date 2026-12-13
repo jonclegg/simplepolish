@@ -20,7 +20,7 @@ enum EventLog {
         #else
         available = ""
         #endif
-        let line = Data("\(stamp) \(source) \(event) footprint=\(footprintMB())MB\(available)\n".utf8)
+        let line = Data("\(stamp) \(source) \(event) \(memoryUsage())\(available)\n".utf8)
         if let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? Int, size > maximumBytes,
            let old = try? Data(contentsOf: url) {
             try? old.suffix(maximumBytes / 2).write(to: url)
@@ -44,8 +44,8 @@ enum EventLog {
         }
     }
 
-    /// What iOS counts against the keyboard's memory limit.
-    private static func footprintMB() -> Int {
+    /// The process high-water mark includes temporary allocations between log entries.
+    private static func memoryUsage() -> String {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let result = withUnsafeMutablePointer(to: &info) {
@@ -53,6 +53,7 @@ enum EventLog {
                 task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
             }
         }
-        return result == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : -1
+        guard result == KERN_SUCCESS else { return "memoryError=\(result)" }
+        return "footprint=\(info.phys_footprint / 1_048_576)MB peakBytes=\(info.ledger_phys_footprint_peak)"
     }
 }

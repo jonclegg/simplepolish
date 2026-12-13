@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 // Compile with: swiftc -O -whole-module-optimization Shared/*.swift scripts/evaluate-english.swift -o /tmp/evaluate-english
@@ -21,12 +22,25 @@ struct EvaluateEnglish {
         }
     }
 
+    static func footprint() -> task_vm_info_data_t {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        precondition(status == KERN_SUCCESS)
+        return info
+    }
+
     static func main() async throws {
         let arguments = CommandLine.arguments
         precondition(arguments.count == 3, "Expected a compiled model directory and a JSON test set")
         let data = try Data(contentsOf: URL(fileURLWithPath: arguments[2]))
         let cases = try JSONDecoder().decode([Example].self, from: data)
         precondition(!cases.isEmpty && Set(cases.map(\.input)).count == cases.count, "Empty or duplicate test inputs")
+        let initial = footprint().phys_footprint
         let runner = try EditTaggerRunner(bundleDirectory: URL(fileURLWithPath: arguments[1]))
         var scores: [String: Score] = [:]
         var times: [Double] = []
@@ -45,6 +59,8 @@ struct EvaluateEnglish {
             print("\(group): \(score.correct)/\(score.total)")
         }
         times.sort()
+        let peak = Double(footprint().ledger_phys_footprint_peak)
+        print(String(format: "Mac peak footprint %.1f MiB, increase %.1f MiB", peak / 1048576, (peak - Double(initial)) / 1048576))
         print(String(format: "Median %.1f ms, p95 %.1f ms", times[times.count / 2], times[Int(Double(times.count) * 0.95)]))
     }
 }

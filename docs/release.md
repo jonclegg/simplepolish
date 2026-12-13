@@ -1,5 +1,16 @@
 # Release log
 
+## 2026-12-13 — English spelling and word choice ([#21](https://github.com/jonclegg/simplepolish/pull/21))
+
+- **For users:** Polish and Record check for missing spaces, apostrophes,
+  typing errors and words that sound right but change the meaning. They use
+  the surrounding sentence to distinguish, for example, a manor from a
+  manner. The checks run offline on iPhone and Mac.
+- **Operator:** Regenerate both Xcode projects and rebuild. The app includes
+  the new spelling data. Devices with the 148 MB v6 model need no new model
+  download. The Mac upgrade from 4B still requires v6 as described below.
+  No new service, paid training or hosting cost.
+
 ## 2026-12-12 — SimplePolish v6 on Mac ([#20](https://github.com/jonclegg/simplepolish/pull/20))
 
 - **For users:** Dictation and ⌘⇧1 now use the iPhone keyboard's cleanup model
