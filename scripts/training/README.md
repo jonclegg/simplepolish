@@ -125,6 +125,36 @@ the frozen set, which the generator never saw:
 The kinds of slip match within a few points. Generated text has too many
 two-slip words and too few badly wrong ones.
 
+## Training
+
+Step 2 of the design. `train.py` trains RoBERTa-base to give every word a
+tag (keep, delete, append, change case or verb form, or the new `$SPELL`),
+and at a `$SPELL` word to name the word that was meant. `launch.sh` runs it
+on one spot GPU machine in AWS:
+
+```sh
+AWS_PROFILE=... scripts/training/launch.sh REGION RUN_NAME HOURS pairs.jsonl verb-form-vocab.txt grammar-rows.jsonl --init gector --steps 60000
+```
+
+- Nothing is kept only on the machine. The run saves its state to S3 every
+  ten minutes and when AWS gives its two-minute notice, and a replacement
+  machine carries on from the last save. The most that can be lost is ten
+  minutes of training.
+- The fleet takes whichever of g6, g5 and g4dn (xlarge or 2xlarge) is
+  cheapest with capacity, and ends itself and its machine after HOURS.
+- Every 5,000 steps the model alone, with no spell checker and no rules,
+  is scored on the frozen test set. The scores go to `results/` in S3.
+- `--init gector` starts from the tagger inside v6, which is marked
+  non-commercial. `--init roberta-base` starts from the MIT-licensed model
+  and learns its grammar from these pairs only.
+
+With one tag per word, the tags reproduce the clean text in one pass for
+93% of a sample of 3,202 changed pairs; the rest need a second pass. 97%
+of the words meant are a single vocabulary entry the model can name
+directly. Pairs with a missing space are skipped, because no single tag
+splits a word in two; the existing rules keep handling those and missing
+apostrophes.
+
 ## Limits
 
 - The grammar mistakes follow a short list of rules. They cover what the

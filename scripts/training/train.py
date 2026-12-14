@@ -1,0 +1,487 @@
+#!/usr/bin/env python3
+"""Trains the correction model on the pairs from generate.py.
+
+Usage: python3 scripts/training/train.py --work DIRECTORY --store PLACE [options]
+
+DIRECTORY holds pairs.jsonl, verb-form-vocab.txt, a clone of
+https://github.com/gotutiyan/gector (MIT) in gector-repo/, and optionally
+grammar-rows.jsonl (rows of {"tokens", "tags"} made for v6). PLACE is an
+s3:// prefix or a folder; checkpoints and test results are saved there.
+
+The model is RoBERTa-base with three outputs for each word:
+  a tag     keep, delete, append a word, change case or verb form (the 5,000
+            GECToR tags), or the new tag $SPELL
+  a flag    whether the word needs any change
+  a word    at a $SPELL word, the word that was meant, from the 50,000-entry
+            vocabulary
+The word output is also trained to fill in blanked-out words of clean text,
+which is what the model could do before training and what scores candidates
+for words longer than one vocabulary entry.
+
+A run can be stopped at any moment. It saves its state every few minutes
+and when AWS gives notice that a spot machine is being reclaimed, and a new
+run with the same PLACE carries on from the last save.
+"""
+import argparse
+import difflib
+import functools
+import json
+import math
+import pathlib
+import random
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+import numpy
+import torch
+import torch.nn.functional as functional
+from huggingface_hub import hf_hub_download
+from transformers import AutoConfig, AutoModel, AutoModelForMaskedLM, AutoTokenizer, RobertaConfig
+
+TAGGER = "gotutiyan/gector-roberta-base-5k"  # its tag list and tokenizer; its weights only with --init gector
+SPELL = "$SPELL"
+MAXIMUM_PIECES = 128
+GRAMMAR_ROW_SHARE = 0.08
+BLANK_SHARE = 0.15
+BLANK_LOSS_WEIGHT = 0.3
+CLOSE_SPELLING = 0.5  # how alike a typed word and its replacement must be, from 0 to 1
+FROZEN = pathlib.Path(__file__).parent.parent / "frozen"
+
+
+def log(message):
+    print(f"[{time.strftime('%H:%M:%S')}] {message}", flush=True)
+
+
+class Store:
+    """Where checkpoints and results are kept: an s3:// prefix or a folder."""
+
+    def __init__(self, place):
+        self.place = place.rstrip("/")
+        self.remote = place.startswith("s3://")
+
+    def put(self, local, key):
+        if self.remote:
+            subprocess.run(["aws", "s3", "cp", str(local), f"{self.place}/{key}", "--only-show-errors"], check=True)
+        else:
+            target = pathlib.Path(self.place) / key
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(local, str(target) + ".partial")
+            pathlib.Path(str(target) + ".partial").replace(target)
+
+    def get(self, key, local):
+        """Returns False when there is no such object."""
+        if self.remote:
+            listed = subprocess.run(["aws", "s3", "ls", f"{self.place}/{key}"], capture_output=True)
+            if listed.returncode != 0:
+                return False
+            subprocess.run(["aws", "s3", "cp", f"{self.place}/{key}", str(local), "--only-show-errors"], check=True)
+            return True
+        source = pathlib.Path(self.place) / key
+        if not source.exists():
+            return False
+        shutil.copyfile(source, local)
+        return True
+
+
+def split_words(line):
+    """The word splitting the tagger was first trained with: "don't" is "do" and "n't"."""
+    text = line.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+    text = re.sub(r"(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])", "§DOT§", text)
+    text = re.sub(r"(?i)([A-Za-z])(n't)\b", r"\1 \2", text)
+    text = re.sub(r"(?i)([A-Za-z])('(s|m|re|ve|ll|d))\b", r"\1 \2", text)
+    text = re.sub(r"([.,!?;:\"()\[\]])", r" \1 ", text)
+    return [word.replace("§DOT§", ".") for word in text.split()]
+
+
+def join_words(words):
+    text = " ".join(words)
+    text = re.sub(r"\s+([.,!?;:\)\]%])", r"\1", text)
+    text = re.sub(r"([(\[])\s+", r"\1", text)
+    text = re.sub(r'"\s+([^"]+?)\s+"', r'"\1"', text)
+    text = re.sub(r"\s+'(s|m|re|ve|ll|d)\b", r"'\1", text, flags=re.IGNORECASE)
+    return re.sub(r"\s+(n't)\b", r"\1", text, flags=re.IGNORECASE).strip()
+
+
+def close(typed, meant):
+    return difflib.SequenceMatcher(None, typed.lower(), meant.lower(), autojunk=False).ratio() >= CLOSE_SPELLING
+
+
+def tag_for(typed, meant, labels, verb_forms):
+    """The tag that turns one word into another, and the word for a $SPELL tag."""
+    if typed.lower() == meant.lower():
+        for tag, changed in (("$TRANSFORM_CASE_LOWER", typed.lower()), ("$TRANSFORM_CASE_UPPER", typed.upper()),
+                             ("$TRANSFORM_CASE_CAPITAL", typed.capitalize())):
+            if meant == changed:
+                return tag, None
+    if meant == typed + "s":
+        return "$TRANSFORM_AGREEMENT_PLURAL", None
+    if typed == meant + "s":
+        return "$TRANSFORM_AGREEMENT_SINGULAR", None
+    verb = verb_forms.get(f"{typed}_{meant}")
+    if verb and f"$TRANSFORM_VERB_{verb.strip()}" in labels:
+        return f"$TRANSFORM_VERB_{verb.strip()}", None
+    if close(typed, meant):
+        return SPELL, meant
+    if f"$REPLACE_{meant}" in labels:
+        return f"$REPLACE_{meant}", None
+    return None, None
+
+
+def align(typed, meant, labels, verb_forms):
+    """One tag for each typed word, after a $START word, that turns the typed words into the meant ones.
+
+    A change no single tag can make (a word split in two, a second inserted
+    word) is left for the rules that already handle it.
+    """
+    tags, words = ["$KEEP"] * (len(typed) + 1), [None] * (len(typed) + 1)
+    matcher = difflib.SequenceMatcher(None, typed, meant, autojunk=False)
+    for operation, i1, i2, j1, j2 in matcher.get_opcodes():
+        if operation == "delete":
+            tags[i1 + 1:i2 + 1] = ["$DELETE"] * (i2 - i1)
+        elif operation == "insert":
+            if f"$APPEND_{meant[j1]}" in labels and tags[i1] == "$KEEP":
+                tags[i1] = f"$APPEND_{meant[j1]}"
+        elif operation == "replace":
+            before, after = typed[i1:i2], meant[j1:j2]
+            if len(before) == 2 and len(after) == 1 and "".join(before) == after[0]:
+                tags[i1 + 1] = "$MERGE_SPACE"
+                continue
+            if len(before) == 2 and len(after) == 1 and "-".join(before) == after[0]:
+                tags[i1 + 1] = "$MERGE_HYPHEN"
+                continue
+            paired = min(len(before), len(after))
+            for offset in range(paired):
+                tag, word = tag_for(before[offset], after[offset], labels, verb_forms)
+                if tag:
+                    tags[i1 + 1 + offset], words[i1 + 1 + offset] = tag, word
+            tags[i1 + 1 + paired:i2 + 1] = ["$DELETE"] * (len(before) - paired)
+            if len(after) > paired and f"$APPEND_{after[paired]}" in labels and tags[i1 + paired] == "$KEEP":
+                tags[i1 + paired] = f"$APPEND_{after[paired]}"
+    return tags, words
+
+
+class Corrector(torch.nn.Module):
+    def __init__(self, encoder, label_count, word_head):
+        super().__init__()
+        size = encoder.config.hidden_size
+        self.bert = encoder
+        self.label_proj_layer = torch.nn.Linear(size, label_count)
+        self.d_proj_layer = torch.nn.Linear(size, 2)
+        self.word_dense = word_head.dense
+        self.word_layer_norm = word_head.layer_norm
+        self.word_bias = torch.nn.Parameter(word_head.bias.detach().clone())
+
+    def encode(self, pieces, mask):
+        return self.bert(input_ids=pieces, attention_mask=mask).last_hidden_state
+
+    def words(self, hidden):
+        """Scores for every vocabulary entry, sharing the input word table."""
+        vectors = self.word_layer_norm(functional.gelu(self.word_dense(hidden)))
+        table = self.bert.embeddings.word_embeddings.weight[:self.word_bias.shape[0]]
+        return functional.linear(vectors, table, self.word_bias)
+
+
+def build_model(init, tokenizer, label_count):
+    if init == "tiny":  # a small random model, to test this script quickly
+        config = RobertaConfig(vocab_size=50265, hidden_size=64, num_hidden_layers=2, num_attention_heads=2,
+                               intermediate_size=128, max_position_embeddings=514, pad_token_id=1, type_vocab_size=1)
+        blank_filler = AutoModelForMaskedLM.from_config(config)
+        encoder = AutoModel.from_config(config, add_pooling_layer=False)
+    else:
+        blank_filler = AutoModelForMaskedLM.from_pretrained("roberta-base")
+        encoder = AutoModel.from_pretrained("roberta-base", add_pooling_layer=False)
+    encoder.resize_token_embeddings(len(tokenizer))  # the tagger's tokenizer adds the $START word
+    model = Corrector(encoder, label_count, blank_filler.lm_head)
+    if init == "gector":
+        from safetensors.torch import load_file
+        weights = load_file(hf_hub_download(TAGGER, "model.safetensors"))
+        rows = weights.pop("label_proj_layer.weight"), weights.pop("label_proj_layer.bias")
+        weights.pop("bert.embeddings.position_ids")  # a counter, not a learned weight
+        missing, unexpected = model.load_state_dict(weights, strict=False)
+        assert not unexpected and all(name.startswith(("word_", "label_proj_layer")) for name in missing), (missing, unexpected)
+        with torch.no_grad():  # the tagger has no $SPELL row; that one starts random
+            model.label_proj_layer.weight[:rows[0].shape[0]] = rows[0]
+            model.label_proj_layer.bias[:rows[1].shape[0]] = rows[1]
+    return model
+
+
+class Pairs(torch.utils.data.Dataset):
+    def __init__(self, work, tokenizer, labels, verb_forms):
+        self.path = work / "pairs.jsonl"
+        offsets, position = [], 0
+        with open(self.path, "rb") as file:
+            for line in file:
+                offsets.append(position)
+                position += len(line)
+        self.offsets = numpy.array(offsets, dtype=numpy.int64)
+        rows = work / "grammar-rows.jsonl"
+        self.grammar_rows = rows.read_text().splitlines() if rows.exists() else []
+        self.tokenizer, self.labels, self.verb_forms = tokenizer, labels, verb_forms
+        self.file = None
+
+    def __len__(self):
+        return len(self.offsets)
+
+    def pair(self, index):
+        if self.file is None:
+            self.file = open(self.path, "rb")
+        self.file.seek(int(self.offsets[index]))
+        return json.loads(self.file.readline())
+
+    def __getitem__(self, index):
+        rng = random.Random(index)
+        clean = None
+        if self.grammar_rows and rng.random() < GRAMMAR_ROW_SHARE:
+            row = json.loads(rng.choice(self.grammar_rows))
+            typed, tags, words = row["tokens"], row["tags"], [None] * len(row["tokens"])
+        else:
+            pair = self.pair(index)
+            while "missing space" in pair["edits"]:  # no single tag splits a word in two
+                index = (index + 1) % len(self)
+                pair = self.pair(index)
+            clean = pair["clean"]
+            typed = ["$START"] + split_words(pair["noisy"])
+            tags, words = align(typed[1:], split_words(clean), self.labels, self.verb_forms)
+        encoded = self.tokenizer(typed, is_split_into_words=True, truncation=True, max_length=MAXIMUM_PIECES)
+        tag_targets, word_targets, previous = [], [], None
+        for word in encoded.word_ids():
+            first_piece = word is not None and word != previous and word < len(tags)
+            tag_targets.append(self.labels.get(tags[word], self.labels["$KEEP"]) if first_piece else -100)
+            pieces = self.tokenizer.encode(" " + words[word], add_special_tokens=False) if first_piece and words[word] else []
+            word_targets.append(pieces[0] if len(pieces) == 1 else -100)
+            previous = word
+        return {"pieces": encoded["input_ids"], "tags": tag_targets, "words": word_targets, "clean": clean}
+
+
+def collate(batch, tokenizer):
+    def padded(key, fill):
+        length = max(len(row[key]) for row in batch)
+        return torch.tensor([row[key] + [fill] * (length - len(row[key])) for row in batch])
+
+    pieces = padded("pieces", tokenizer.pad_token_id)
+    result = {"pieces": pieces, "mask": (pieces != tokenizer.pad_token_id).long(),
+              "tags": padded("tags", -100), "words": padded("words", -100)}
+    clean = [row["clean"] for row in batch if row["clean"]][:len(batch) // 2]
+    if clean:  # clean text with some words blanked out, to be filled in
+        encoded = tokenizer(clean, truncation=True, max_length=MAXIMUM_PIECES, padding=True, return_tensors="pt")
+        blanked, mask = encoded["input_ids"].clone(), encoded["attention_mask"]
+        chosen = (torch.rand(blanked.shape) < BLANK_SHARE) & (blanked > 3) & (blanked < 50264) & (mask == 1)
+        roll = torch.rand(blanked.shape)
+        blanked[chosen & (roll < 0.8)] = tokenizer.mask_token_id
+        random_pieces = chosen & (roll >= 0.8) & (roll < 0.9)
+        blanked[random_pieces] = torch.randint(4, 50263, (int(random_pieces.sum()),))
+        result.update({"blanked": blanked, "blank_mask": mask, "blank_at": chosen, "blank_targets": encoded["input_ids"][chosen]})
+    return result
+
+
+class Batches(torch.utils.data.Sampler):
+    """The same order of batches every time, so a restarted run carries on where it stopped."""
+
+    def __init__(self, size, batch, first_step, steps):
+        self.size, self.batch, self.first_step, self.steps = size, batch, first_step, steps
+
+    def __iter__(self):
+        per_pass = self.size // self.batch
+        order, current = None, -1
+        for step in range(self.first_step, self.steps):
+            if step // per_pass != current:
+                current = step // per_pass
+                order = torch.randperm(self.size, generator=torch.Generator().manual_seed(current)).tolist()
+            start = (step % per_pass) * self.batch
+            yield order[start:start + self.batch]
+
+    def __len__(self):
+        return self.steps - self.first_step
+
+
+@torch.no_grad()
+def correct(model, tokenizer, labels, apply_tags, texts, device, passes=3, batch=64):
+    """Corrects each text with the model alone: no spell checker and no rules."""
+    names = {index: name for name, index in labels.items()}
+    current = [["$START"] + split_words(text) for text in texts]
+    active = list(range(len(texts)))
+    for _ in range(passes):
+        changed = []
+        for start in range(0, len(active), batch):
+            group = active[start:start + batch]
+            encoded = tokenizer([current[at] for at in group], is_split_into_words=True, truncation=True,
+                                max_length=MAXIMUM_PIECES, padding=True, return_tensors="pt").to(device)
+            hidden = model.encode(encoded["input_ids"], encoded["attention_mask"])
+            tag_scores = model.label_proj_layer(hidden).argmax(-1).cpu()
+            for row, at in enumerate(group):
+                tags, previous = [], None
+                for position, word in enumerate(encoded.word_ids(row)):
+                    if word is None or word == previous:
+                        continue
+                    previous = word
+                    tag = names[int(tag_scores[row, position])]
+                    if tag == SPELL:
+                        typed, tag = current[at][word], "$KEEP"
+                        best = model.words(hidden[row, position]).topk(20).indices.tolist()
+                        for piece in best:  # the likeliest word that could be what was typed
+                            candidate = tokenizer.decode([piece])
+                            if candidate.startswith(" ") and candidate.strip().isalpha() and close(typed, candidate.strip()):
+                                tag = f"$REPLACE_{candidate.strip()}" if candidate.strip() != typed else "$KEEP"
+                                break
+                    tags.append(tag)
+                if any(tag != "$KEEP" for tag in tags):
+                    edited = [word for word in apply_tags([current[at]], [tags])[0] if word]
+                    if edited != current[at]:
+                        current[at] = edited
+                        changed.append(at)
+        active = changed
+        if not active:
+            break
+    return [join_words(words[1:]) for words in current]
+
+
+def test(model, tokenizer, labels, apply_tags, device, limit, work, store, step):
+    cases = json.loads((FROZEN / "spelling-frozen.json").read_text())
+    model.eval()
+    outputs = correct(model, tokenizer, labels, apply_tags, [case["input"] for case in (cases[:limit] if limit else cases)], device)
+    model.train()
+    outputs += [case["input"] for case in cases[len(outputs):]]  # with a limit, the rest count as untouched
+    path = work / f"frozen-step-{step}.json"
+    path.write_text(json.dumps(outputs))
+    score = subprocess.run([sys.executable, str(FROZEN / "score.py"), str(path)], capture_output=True, text=True, check=True).stdout
+    (work / f"frozen-step-{step}.txt").write_text(score)
+    log(f"frozen test set at step {step}:\n{score}")
+    store.put(path, f"results/frozen-step-{step}.json")
+    store.put(work / f"frozen-step-{step}.txt", f"results/frozen-step-{step}.txt")
+
+
+def watch_for_reclaim(stop):
+    """AWS gives two minutes' notice before taking a spot machine back."""
+    def metadata(path, headers):
+        request = urllib.request.Request(f"http://169.254.169.254/latest/{path}", headers=headers,
+                                         method="PUT" if path == "api/token" else "GET")
+        return urllib.request.urlopen(request, timeout=2).read().decode()
+
+    while not stop.is_set():
+        try:
+            token = metadata("api/token", {"X-aws-ec2-metadata-token-ttl-seconds": "60"})
+            metadata("meta-data/spot/instance-action", {"X-aws-ec2-metadata-token": token})
+            log("AWS is reclaiming this machine")
+            stop.set()
+        except OSError:  # no notice yet, or not on AWS
+            time.sleep(5)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--work", type=pathlib.Path, required=True)
+    parser.add_argument("--store", required=True)
+    parser.add_argument("--init", choices=["roberta-base", "gector", "tiny"], default="roberta-base")
+    parser.add_argument("--steps", type=int, default=60000)
+    parser.add_argument("--batch", type=int, default=64)
+    parser.add_argument("--rate", type=float, default=4e-5)
+    parser.add_argument("--test-every", type=int, default=5000)
+    parser.add_argument("--test-limit", type=int, default=0)
+    parser.add_argument("--save-minutes", type=float, default=10)
+    parser.add_argument("--workers", type=int, default=6)
+    arguments = parser.parse_args()
+    work, store = arguments.work, Store(arguments.store)
+    if store.get("done.json", work / "done.json"):
+        log("this run already finished")
+        return
+    sys.path.insert(0, str(work / "gector-repo" / "src"))
+    from gector.predict import edit_src_by_tags, load_verb_dict
+    verb_forms, verb_decode = load_verb_dict(str(work / "verb-form-vocab.txt"))
+
+    def apply_tags(words, tags):
+        return edit_src_by_tags(words, tags, verb_forms, verb_decode)
+
+    device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    tokenizer = AutoTokenizer.from_pretrained(TAGGER, add_prefix_space=True)
+    labels = dict(AutoConfig.from_pretrained(TAGGER).label2id)
+    labels[SPELL] = len(labels)
+    model = build_model(arguments.init, tokenizer, len(labels)).to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=arguments.rate, weight_decay=0.01)
+    warmup = min(2000, arguments.steps // 10)
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: (step + 1) / warmup if step < warmup else
+                                                  0.5 * (1 + math.cos(math.pi * (step - warmup) / max(1, arguments.steps - warmup))))
+    scaler = torch.amp.GradScaler(enabled=device == "cuda")
+    step = 0
+    if store.get("checkpoint/latest.pt", work / "latest.pt"):
+        saved = torch.load(work / "latest.pt", map_location=device)
+        assert saved["arguments"] == [arguments.init, arguments.steps, arguments.batch, arguments.rate], "a different run is saved here"
+        model.load_state_dict(saved["model"])
+        optimizer.load_state_dict(saved["optimizer"])
+        scheduler.load_state_dict(saved["scheduler"])
+        scaler.load_state_dict(saved["scaler"])
+        step = saved["step"]
+        log(f"carrying on from step {step}")
+
+    def save():
+        torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
+                    "scaler": scaler.state_dict(), "step": step,
+                    "arguments": [arguments.init, arguments.steps, arguments.batch, arguments.rate]}, work / "latest.pt")
+        store.put(work / "latest.pt", "checkpoint/latest.pt")
+        log(f"saved at step {step}")
+
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    if store.remote:
+        threading.Thread(target=watch_for_reclaim, args=(stop,), daemon=True).start()
+    pairs = Pairs(work, tokenizer, labels, verb_forms)
+    log(f"{len(pairs):,} pairs, {len(pairs.grammar_rows):,} grammar rows, {sum(p.numel() for p in model.parameters()):,} numbers, on {device}")
+    loader = torch.utils.data.DataLoader(pairs, batch_sampler=Batches(len(pairs), arguments.batch, step, arguments.steps),
+                                         num_workers=arguments.workers, collate_fn=functools.partial(collate, tokenizer=tokenizer))
+    model.train()
+    last_save, started, losses = time.time(), time.time(), []
+    for batch in loader:
+        batch = {key: value.to(device) for key, value in batch.items()}
+        with torch.autocast(device_type=device, dtype=torch.float16, enabled=device == "cuda"):
+            hidden = model.encode(batch["pieces"], batch["mask"])
+            tag_scores = model.label_proj_layer(functional.dropout(hidden, 0.1))
+            tag_loss = functional.cross_entropy(tag_scores.flatten(0, 1), batch["tags"].flatten(), ignore_index=-100, label_smoothing=0.05)
+            wrong = torch.where(batch["tags"] == -100, -100, (batch["tags"] != labels["$KEEP"]).long())
+            flag_loss = functional.cross_entropy(model.d_proj_layer(hidden).flatten(0, 1), wrong.flatten(), ignore_index=-100)
+            at = batch["words"] != -100
+            word_loss = functional.cross_entropy(model.words(hidden[at]), batch["words"][at]) if at.any() else hidden.sum() * 0
+            blank_loss = hidden.sum() * 0
+            if "blanked" in batch and batch["blank_at"].any():
+                filled = model.words(model.encode(batch["blanked"], batch["blank_mask"])[batch["blank_at"]])
+                blank_loss = functional.cross_entropy(filled, batch["blank_targets"])
+            loss = tag_loss + flag_loss + word_loss + BLANK_LOSS_WEIGHT * blank_loss
+        optimizer.zero_grad(set_to_none=True)
+        scaler.scale(loss).backward()
+        scaler.unscale_(optimizer)
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        scaler.step(optimizer)
+        scaler.update()
+        scheduler.step()
+        step += 1
+        losses.append([tag_loss.item(), flag_loss.item(), word_loss.item(), blank_loss.item()])
+        if step % 100 == 0 or step == arguments.steps:
+            tag, flag, word, blank = numpy.mean(losses, axis=0)
+            log(f"step {step}/{arguments.steps} tag {tag:.3f} flag {flag:.3f} word {word:.3f} blank {blank:.3f} "
+                f"{len(losses) / (time.time() - started):.1f} steps a second")
+            losses, started = [], time.time()
+        if stop.is_set():
+            save()
+            log("stopped before the end; start again to carry on")
+            sys.exit(75)
+        if step % arguments.test_every == 0 or step == arguments.steps:
+            save()
+            last_save = time.time()
+            test(model, tokenizer, labels, apply_tags, device, arguments.test_limit, work, store, step)
+            started = time.time()
+        elif time.time() - last_save > arguments.save_minutes * 60:
+            save()
+            last_save = time.time()
+    torch.save(model.state_dict(), work / "weights.pt")
+    store.put(work / "weights.pt", "final/weights.pt")
+    (work / "done.json").write_text(json.dumps({"steps": step}))
+    store.put(work / "done.json", "done.json")
+    log("finished")
+
+
+if __name__ == "__main__":
+    main()
