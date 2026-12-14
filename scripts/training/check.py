@@ -2,7 +2,7 @@
 """Compares the generated mistakes with real ones the generator never saw:
 the phone typing sentences in the frozen test set.
 
-Usage: python3 scripts/training/check.py PAIRS.jsonl [SAMPLE_SIZE]
+Usage: python3 scripts/training/check.py PAIRS.jsonl [READ_EVERY_NTH_PAIR]
 """
 import collections
 import itertools
@@ -32,9 +32,9 @@ def profile(errors, ordinary):
 
 
 def main():
-    size = int(sys.argv[2]) if len(sys.argv) > 2 else 200000
+    step = int(sys.argv[2]) if len(sys.argv) > 2 else 25
     with open(sys.argv[1]) as file:
-        pairs = [json.loads(line) for line in itertools.islice(file, size)]
+        pairs = [json.loads(line) for line in itertools.islice(file, 0, None, step)]
     ordinary = collections.Counter(w for p in pairs for w in p["clean"].lower().split())
     ordinary = {w for w, n in ordinary.items() if n >= 5}
     generated = [e for p in pairs for e in p["errors"]]
@@ -44,11 +44,11 @@ def main():
     print(f"{'':28}{'generated':>10}{'real phone':>12}")
     for key in ours:
         print(f"{key:28}{100 * ours[key]:9.1f}%{100 * theirs[key]:11.1f}%")
-    clean = sum(not p["errors"] for p in pairs) / len(pairs)
-    print(f"sentences left clean: {100 * clean:.1f}% of {len(pairs)}")
+    clean = sum(p["noisy"] == p["clean"] for p in pairs) / len(pairs)
+    print(f"texts left clean: {100 * clean:.1f}% of {len(pairs)}")
     rng = random.Random(7)
-    for pair in rng.sample([p for p in pairs if p["errors"]], 12):
-        print(pair["noisy"], "|", pair["errors"])
+    for pair in rng.sample([p for p in pairs if p["noisy"] != p["clean"]], 30):
+        print(pair["noisy"], "|", pair["errors"], pair["edits"])
 
 
 if __name__ == "__main__":
