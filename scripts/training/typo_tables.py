@@ -38,6 +38,17 @@ def neighbours(first, second):
 
 def slips(wrong, right):
     """The letter-level changes that turn the intended word into the typed one."""
+    best = changes(wrong, right)
+    for at in range(len(right) - 1):
+        if right[at] != right[at + 1]:
+            # Two letters typed in the wrong order are one slip, not a dropped and an extra letter.
+            rest = changes(wrong, right[:at] + right[at + 1] + right[at] + right[at + 2:])
+            if len(rest) + 1 < len(best):
+                best = ["swap"] + rest
+    return best
+
+
+def changes(wrong, right):
     kinds = []
     matcher = difflib.SequenceMatcher(None, right, wrong, autojunk=False)
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():

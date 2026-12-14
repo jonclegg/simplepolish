@@ -64,21 +64,34 @@ REAL_WORD_WEIGHT = 4
 COMMON = 20  # times a word must appear in lower case to count as an ordinary word
 CONFUSABLES = ["their there they're", "your you're", "its it's", "to too", "then than", "affect effect", "lose loose",
                "were we're where", "accept except", "who's whose", "quite quiet", "weather whether", "hear here",
-               "passed past", "advice advise", "woman women", "lets let's"]
+               "passed past", "advice advise", "lets let's"]
 PARTICIPLES = {"gone": "went", "seen": "saw", "done": "did", "taken": "took", "eaten": "ate", "written": "wrote",
                "spoken": "spoke", "broken": "broke", "chosen": "chose", "given": "gave", "known": "knew",
                "come": "came", "run": "ran", "begun": "began", "drunk": "drank", "driven": "drove", "fallen": "fell",
                "grown": "grew", "thrown": "threw", "flown": "flew"}
 SINGULAR_SUBJECTS, PLURAL_SUBJECTS = {"he", "she", "it"}, {"i", "you", "we", "they"}
-SINGULAR_VERBS = {"is": "are", "was": "were", "has": "have", "does": "do", "doesn't": "don't"}
+# "were" for "was" is left out: "if it were" and "if it was" are both written.
+SINGULAR_VERBS = {"is": "are", "has": "have", "does": "do", "doesn't": "don't"}
 PLURAL_VERBS = {"were": "was", "have": "has", "do": "does", "don't": "doesn't"}
 ONE, SEVERAL = {"a", "an", "one", "each", "every", "another"}, {"two", "three", "four", "five", "six", "many",
                                                                "several", "few", "these", "those", "both", "multiple"}
 MODALS = {"can", "will", "would", "could", "should", "must", "might", "may", "didn't", "don't", "doesn't", "won't",
           "can't", "couldn't", "wouldn't", "shouldn't"}
 HAVE, BE = {"have", "has", "had", "haven't", "hasn't", "hadn't"}, {"is", "are", "was", "were", "am", "be", "been"}
-DROPPED = {"a", "an", "the", "to", "is", "are", "am", "of", "be", "have"}
-NOT_A_STEM = {"new", "her", "your", "our", "their", "good", "toward", "beside", "sometime", "mean", "doe", "the"}
+# A word is dropped only where the text is wrong without it.
+BEFORE_DROPPED_TO = {"want", "wants", "wanted", "need", "needs", "needed", "going", "have", "has", "had", "try",
+                     "trying", "tried", "able", "used", "decided", "about"}
+BEFORE_DROPPED_OF = {"lot", "lots", "kind", "sort", "because", "front", "instead", "couple", "plenty", "number", "type"}
+AFTER_DROPPED_THE = {"same", "best", "worst", "first", "rest", "whole", "only"}
+NOT_AFTER_DROPPED_A = {"few", "little", "lot", "bit", "couple"}
+SUBJECTS = {"he", "she", "it", "i", "you", "we", "they"}
+DOUBLED = {"the", "a", "an", "to", "of", "in", "on", "and", "for", "with", "at", "my", "your", "we", "you", "they",
+           "but", "this", "from"}
+ABBREVIATIONS = {"mr", "mrs", "ms", "dr", "st", "vs", "etc", "no", "prof"}
+NAME_RATIO = 5  # a word capitalized inside sentences this often, against its lower-case count, is treated as a name
+NOT_A_STEM = {"new", "her", "your", "our", "their", "good", "toward", "beside", "sometime", "mean", "doe", "the",
+              "bee", "see", "even", "pas", "foo", "fee", "nee", "wee", "car", "star", "bar", "morn", "forward",
+              "backward", "afterward", "upward", "downward"}
 TOKEN = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
 SOUNDS = [("ph", "f"), ("tion", "shun"), ("ough", "uf"), ("ei", "ie"), ("ie", "ei"), ("c", "k"), ("c", "s"),
           ("ea", "ee"), ("au", "o"), ("y", "i"), ("ps", "s"), ("ch", "k"), ("qu", "kw"), ("ou", "u"), ("ee", "ea")]
@@ -147,10 +160,15 @@ def inflections(ordinary):
     for stem in [word for word in ordinary if common(word) and len(word) >= 3 and word.isalpha()]:
         if stem in NOT_A_STEM:
             continue
-        doubled = stem + stem[-1]
-        options = {"s": [stem + "s", stem + "es", stem[:-1] + "ies"],
-                   "ed": [stem + "ed", stem + "d", stem[:-1] + "ied", doubled + "ed"],
-                   "ing": [stem + "ing", stem[:-1] + "ing", doubled + "ing"]}
+        if stem.endswith("e"):
+            options = {"s": [stem + "s"], "ed": [stem + "d"], "ing": [stem[:-1] + "ing"]}
+        elif stem.endswith("y") and stem[-2] not in "aeiou":
+            options = {"s": [stem[:-1] + "ies"], "ed": [stem[:-1] + "ied"], "ing": [stem + "ing"]}
+        elif stem.endswith(("s", "x", "z", "ch", "sh", "o")):
+            options = {"s": [stem + "es"], "ed": [stem + "ed"], "ing": [stem + "ing"]}
+        else:
+            doubled = stem + stem[-1]
+            options = {"s": [stem + "s"], "ed": [stem + "ed", doubled + "ed"], "ing": [stem + "ing", doubled + "ing"]}
         found = {ending: next((form for form in spellings if common(form)), None)
                  for ending, spellings in options.items()}
         forms[stem] = {ending: form for ending, form in found.items() if form}
@@ -160,7 +178,7 @@ def inflections(ordinary):
 def other_mistake(rng, kind, words, gaps, free, tables):
     """Makes one mistake of this kind in place. Returns whether it could."""
     lower = [word.lower() for word in words]
-    forms, plural_of, ing_of, ed_of, confusable = tables
+    forms, plural_of, ing_of, ed_of, confusable, ordinary, held_words = tables
     options = []
 
     def verb(stem):
@@ -169,17 +187,23 @@ def other_mistake(rng, kind, words, gaps, free, tables):
 
     for at in free:
         word, before = lower[at], lower[at - 1] if at and gaps[at] == " " else ""
+        after = lower[at + 1] if at + 1 < len(words) and gaps[at + 1] == " " else ""
+        if word in held_words:
+            continue
         if kind == "confusable":
             options += [(at, other) for other in confusable.get(word, [])]
             if word == "have" and before in {"could", "should", "would", "must", "might"}:
                 options += [(at, "of")] * 3
         elif kind == "agreement":
+            # "I suggest that he walk", "move it forward" and "if I were"
+            # are correct, so those are left alone.
             if before in SINGULAR_SUBJECTS:
                 options += [(at, form) for form in (SINGULAR_VERBS.get(word), plural_of.get(word))
-                            if form and (word in SINGULAR_VERBS or verb(form))]
+                            if form and (word in SINGULAR_VERBS or verb(form) and before != "it"
+                                         and (at < 2 or lower[at - 2] != "that"))]
             elif before in PLURAL_SUBJECTS:
                 options += [(at, form) for form in (PLURAL_VERBS.get(word), forms.get(word, {}).get("s"))
-                            if form and (word in PLURAL_VERBS or verb(word))]
+                            if form and (word in PLURAL_VERBS or verb(word)) and (before, word) != ("i", "were")]
             elif before in ONE and forms.get(word, {}).keys() == {"s"}:
                 options.append((at, forms[word]["s"]))
             elif before in SEVERAL and word in plural_of and forms[plural_of[word]].keys() == {"s"}:
@@ -192,16 +216,23 @@ def other_mistake(rng, kind, words, gaps, free, tables):
             elif before in BE and word in ing_of:
                 options.append((at, ing_of[word]))
         elif kind == "article":
-            if word in ("a", "an") and at:
+            if words[at] in ("a", "an") and at:
                 options.append((at, "an" if word == "a" else "a"))
         elif kind == "missing word":
-            if word in DROPPED and at and gaps[at] == " " and gaps[at + 1] == " " and words[at].islower():
+            if before and after and words[at].islower() and (
+                    word == "to" and before in BEFORE_DROPPED_TO and verb(after)
+                    or word == "of" and before in BEFORE_DROPPED_OF
+                    or word == "the" and after in AFTER_DROPPED_THE
+                    or word in ("a", "an") and after not in NOT_AFTER_DROPPED_A and before in BE
+                    or word in ("is", "are", "am") and before in SUBJECTS and (at < 2 or lower[at - 2] not in BE | HAVE | MODALS)
+                    or word == "be" and before in MODALS):
                 options.append((at, ""))
         elif kind == "doubled word":
-            if gaps[at + 1] == " " and words[at].islower() and len(word) <= 5:
+            if gaps[at + 1] == " " and words[at] in DOUBLED:
                 options.append((at, words[at] + " " + words[at]))
         elif gaps[at + 1] == " " and at + 1 in free and (words[at] + words[at + 1]).islower() \
-                and (word + lower[at + 1]).isalpha() and len(word + lower[at + 1]) <= 10:
+                and (word + lower[at + 1]).isalpha() and len(word + lower[at + 1]) <= 10 \
+                and ordinary[word + lower[at + 1]] < 3 and lower[at + 1] not in held_words:  # "cannot" is not a mistake
             options.append((at, words[at] + words[at + 1]))
     if not options:
         return False
@@ -218,7 +249,7 @@ def other_mistake(rng, kind, words, gaps, free, tables):
     return True
 
 
-def surface_mistakes(rng, words, gaps, starts, edits):
+def surface_mistakes(rng, words, gaps, starts, edits, plain):
     """Capitals, apostrophes, commas, full stops and run-on sentences."""
     def chance(probability, kind, possible=True):
         if possible and rng.random() < probability:
@@ -226,11 +257,13 @@ def surface_mistakes(rng, words, gaps, starts, edits):
             return True
         return False
 
-    later = [at for at in starts if at and gaps[at].strip() == "." and words[at] not in ("I", "I'm", "I've", "I'll")]
+    # Only an ordinary word after a real sentence end: not "Dr. Smith", "NASA" or a name.
+    later = [at for at in starts if at and gaps[at] == ". " and words[at].isalpha() and words[at].istitle()
+             and plain(words[at].lower()) and words[at - 1].lower() not in ABBREVIATIONS and len(words[at - 1]) > 1]
     if chance(RUN_ON, "run-on", later):
         at = rng.choice(later)
         gaps[at], words[at] = " ", words[at][0].lower() + words[at][1:]
-    names = [at for at in range(len(words)) if at not in starts and words[at].isalpha() and words[at].istitle() and len(words[at]) > 1]
+    names = [at for at in range(len(words)) if at not in starts and gaps[at] == " " and words[at].isalpha() and words[at].istitle() and len(words[at]) > 1]
     if chance(LOWERCASE_NAME, "lowercase name", names):
         at = rng.choice(names)
         words[at] = words[at].lower()
@@ -245,7 +278,7 @@ def surface_mistakes(rng, words, gaps, starts, edits):
         gaps[-1] = ""
     if chance(LOWERCASE_START, "lowercase start", words[0][:1].isupper()):
         words[0] = words[0][0].lower() + words[0][1:]
-    if chance(LOWERCASE_ALL, "all lowercase"):
+    if chance(LOWERCASE_ALL, "all lowercase", any(word != word.lower() for word in words)):
         words[:], gaps[:] = [word.lower() for word in words], [gap.lower() for gap in gaps]
 
 
@@ -263,7 +296,7 @@ def main():
     statistics = json.loads((tables / "typing-statistics.json").read_text())
     phone = statistics["phone-before-autocorrect"]
     slip_counts = [(int(n), share) for n, share in phone["slips_per_word"].items()]
-    kinds = list(phone["kinds"].items()) + [("swap", 0.04)]
+    kinds = list(phone["kinds"].items())
 
     shape = re.compile(r"[A-Z][A-Za-z' ,.?!-]+")
     paragraphs = {"tatoeba": set(), "stackexchange": []}
@@ -276,12 +309,13 @@ def main():
     with open(data / "stackexchange/paragraphs.txt") as source:
         for line in source:
             paragraphs["stackexchange"].append(tuple(s for s in line.rstrip("\n").split("\t") if s not in frozen))
-    ordinary, checked = collections.Counter(), collections.Counter()
+    ordinary, checked, capitalized = collections.Counter(), collections.Counter(), collections.Counter()
     for source, group in paragraphs.items():
         for paragraph in group:
             for sentence in paragraph:
                 found = re.findall(r"\b[a-z]+(?:'[a-z]+)?\b", sentence)
                 ordinary.update(found)
+                capitalized.update(word.lower() for word in re.findall(r"(?<=[a-z,] )[A-Z][a-z]+\b", sentence))
                 if source == "tatoeba":
                     checked.update(found)
     # Stack Exchange posts have their own misspellings. A text with one is
@@ -289,6 +323,11 @@ def main():
     # Tatoeba's sentences are proofread, so a word it uses is a real word.
     misspelled = {wrong for right, wrongs in real.items() for wrong in wrongs
                   if wrong not in real and checked[wrong] < 3 and ordinary[wrong] * MISSPELLING_RATIO < ordinary[right]}
+
+    def plain(word):
+        """An ordinary word, not one that is mostly somebody's name ("mark", "rose")."""
+        return ordinary[word] >= COMMON and capitalized[word] * NAME_RATIO < ordinary[word]
+
     forms = inflections(ordinary)
     stem_of = {form: stem for stem, endings in forms.items() for form in endings.values()}
     stem_of.update({word: "be" for word in ("is", "are", "was", "were", "am", "be", "been")})
@@ -311,7 +350,7 @@ def main():
                   for group in CONFUSABLES for word in group.split()}
     grammar = (forms, {f["s"]: stem for stem, f in forms.items() if "s" in f},
                {f["ing"]: stem for stem, f in forms.items() if "ing" in f},
-               {f["ed"]: stem for stem, f in forms.items() if "ed" in f}, confusable)
+               {f["ed"]: stem for stem, f in forms.items() if "ed" in f}, confusable, ordinary, held_words)
 
     written = collections.Counter()
     with open(output, "w") as target:
@@ -347,14 +386,14 @@ def main():
                                     edits.append(kind)
                                     break
                         surface = []
-                        surface_mistakes(rng, words, gaps, starts, surface)
+                        surface_mistakes(rng, words, gaps, starts, surface, plain)
                         if not edits and not surface:
                             misspellings = max(misspellings, 1)
                         # Names and rare words are left alone: nobody can know how
                         # a stranger's name is spelled, and the model shouldn't guess.
                         spans = [at for at in sorted(free) if words[at].lower() not in held_words and len(words[at]) >= 2
                                  and ordinary[matches[at].group().lower()] >= COMMON and words[at] == matches[at].group()
-                                 and (at == 0 or matches[at].group()[0].islower())]
+                                 and (matches[at].group()[0].islower() or at == 0 and plain(words[at].lower()))]
                         for at in sorted(rng.sample(spans, min(len(spans), misspellings))):
                             word = words[at]
                             lower = word.lower()
@@ -372,7 +411,7 @@ def main():
                                 typed, kind = lower, "slips"
                                 for _ in range(pick(rng, slip_counts)):
                                     typed = slip(rng, typed, pick(rng, kinds))
-                            if typed == lower or not typed:
+                            if typed == lower or not typed or kind != "real" and reworded(lower, typed):
                                 continue
                             if word[0].isupper() and rng.random() < 0.8:
                                 typed = typed[0].upper() + typed[1:]
@@ -381,6 +420,8 @@ def main():
                             written[kind] += 1
                         edits += surface
                     noisy = "".join(gap + word for gap, word in zip(gaps, words)) + gaps[-1]
+                    if noisy == clean:  # "its" to "it's" and then no apostrophes
+                        edits = []
                     written.update(edits)
                     written[source + (" clean" if noisy == clean else " with mistakes")] += 1
                     target.write(json.dumps({"source": source, "noisy": noisy, "clean": clean,

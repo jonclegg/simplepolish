@@ -26,29 +26,29 @@ python3 scripts/training/check.py pairs.jsonl
 ```
 
 The same inputs give the same file. With the downloads of 2026-12-14 that is
-6,670,256 pairs (1.62 GB), 30.9% of them left clean.
+6,669,985 pairs (1.62 GB), 31.0% of them left clean.
 
 ## Where the clean text comes from
 
 | Source | Pairs | What it is |
 | --- | --- | --- |
-| Tatoeba | 3,762,592 | Short proofread sentences written for language learners. Each is used twice with different mistakes. |
-| Stack Exchange | 2,907,664 | One to three neighbouring sentences from posts and comments that other people voted up, about cooking, travel, work, relationships and software. Long, technical and casual writing. |
+| Tatoeba | 3,762,546 | Short proofread sentences written for language learners. Each is used twice, with mistakes chosen separately each time. |
+| Stack Exchange | 2,907,439 | One to three neighbouring sentences from posts and comments that other people voted up, about cooking, travel, work, relationships and software. Long, technical and casual writing. |
 
 `stack_exchange.py` leaves out code, quotations and links and keeps
 3,760,302 sentences. Those posts have their own misspellings, so
-`generate.py` skips any text containing a known wrong spelling (219,151
+`generate.py` skips any text containing a known wrong spelling (219,399
 texts), so that a misspelling is never the answer the model is trained
 toward.
 
 ## Where the misspellings come from
 
-`typo_tables.py` collects 112,103 distinct real mistakes with how often each
+`typo_tables.py` collects 113,068 distinct real mistakes with how often each
 happened: what people typed on phones before autocorrect, what was still
 wrong when they submitted the sentence, Wikipedia's common misspellings and
 TOEFL-Spell. It also measures how many slips a wrong word has and of which
-kinds. On phones before autocorrect, 77% of wrong words have one slip and
-7% have three or more; 57% of the slips are a neighbouring key and a third
+kinds. On phones before autocorrect, 79% of wrong words have one slip and
+7% have three or more; 58% of the slips are a neighbouring key and 31%
 are a dropped letter. Words more than half wrong are left out of the table
 because most are skipped or reworded, so the true share of badly wrong
 words is higher.
@@ -58,15 +58,17 @@ for every five words so a short text stays readable. There are four kinds:
 
 | Kind | Mistakes | What it is |
 | --- | --- | --- |
-| real | 1,875,042 | A mistake someone really made on that word. |
-| slips | 2,062,157 | One to five slips at the measured rates, for words the table lacks. |
-| autocorrect | 489,447 | A different real word that starts the same way, as a phone substitutes for a badly typed one. |
-| disaster | 376,913 | A longer word spelled by ear and typed carelessly, three to six slips at once. |
+| real | 1,883,402 | A mistake someone really made on that word. |
+| slips | 2,065,999 | One to five slips at the measured rates. |
+| autocorrect | 485,147 | A different real word that starts the same way, as a phone substitutes for a badly typed one. |
+| disaster | 382,555 | A longer word spelled by ear and typed carelessly, three to six slips at once. |
 
 Names and rare words are never changed, because nobody can know how a
 stranger's name is spelled and the model shouldn't guess. A recorded
 "mistake" that is only a different form of the same word ("likes" for
-"liked") is left out: that is a different sentence, not a typing mistake.
+"liked") is left out, and none is invented: that is a different sentence,
+not a typing mistake. A sentence's first word is left alone when it is
+mostly used as a name ("Mark", "Rose").
 
 ## Other mistakes
 
@@ -76,21 +78,21 @@ and the model would learn to change correct text.
 
 | Kind | Mistakes | Example |
 | --- | --- | --- |
-| confusable | 558,485 | "there" for "their", "should of" for "should have" |
-| agreement | 380,866 | "he walk", "they was", "two dog", "a dogs" |
-| verb form | 128,711 | "can works", "have went", "is go" |
-| article | 58,451 | "a" for "an" |
-| missing word | 404,732 | a dropped "the", "to", "is", "of" |
-| missing space | 286,134 | "alot" |
-| doubled word | 149,359 | "the the" |
-| no final punctuation | 672,322 | |
-| lowercase start | 463,042 | |
-| all lowercase | 279,689 | |
-| no apostrophes | 153,557 | "dont", "Im" |
-| no comma | 101,484 | |
-| lowercase i | 58,746 | |
-| lowercase name | 44,969 | "london" |
-| run-on | 44,312 | two sentences joined with no full stop |
+| confusable | 591,801 | "there" for "their", "should of" for "should have" |
+| agreement | 376,920 | "he walk", "they was", "two dog", "a dogs" |
+| verb form | 128,578 | "can works", "have went", "is go" |
+| article | 68,817 | "a" for "an" |
+| missing word | 110,763 | "want go", "he going", "is good idea", "a lot people" |
+| missing space | 319,043 | "alot", but never "cannot" or "anytime" |
+| doubled word | 134,523 | "the the", but never "had had" or "that that" |
+| no final punctuation | 672,299 | |
+| lowercase start | 462,976 | |
+| all lowercase | 260,748 | |
+| no apostrophes | 151,582 | "dont", "Im" |
+| no comma | 101,426 | |
+| lowercase i | 58,887 | |
+| lowercase name | 42,016 | "london" |
+| run-on | 41,064 | two sentences joined with no full stop |
 
 These are made by rule, not taken from real writing. No collection of real
 grammar mistakes was found with a licence that allows this use.
@@ -109,15 +111,16 @@ the frozen set, which the generator never saw:
 
 | | Generated | Real phone |
 | --- | --- | --- |
-| One slip | 62.7% | 70.9% |
-| Two slips | 20.1% | 6.9% |
-| Three or more slips | 17.3% | 22.2% |
-| Neighbouring key | 30.6% | 30.7% |
-| Dropped letter | 29.9% | 33.5% |
-| Extra letter | 19.7% | 20.2% |
+| One slip | 65.0% | 71.8% |
+| Two slips | 18.0% | 7.6% |
+| Three or more slips | 17.0% | 20.6% |
+| Neighbouring key | 32.6% | 32.3% |
+| Dropped letter | 27.9% | 31.1% |
+| Extra letter | 16.7% | 17.5% |
 | Doubled letter | 1.4% | 1.9% |
-| Other letter | 18.4% | 13.7% |
-| Typed word is a real word | 24.6% | 31.6% |
+| Two letters swapped | 2.0% | 2.9% |
+| Other letter | 19.4% | 14.3% |
+| Typed word is a real word | 23.5% | 31.6% |
 
 The kinds of slip match within a few points. Generated text has too many
 two-slip words and too few badly wrong ones.
@@ -127,6 +130,8 @@ two-slip words and too few badly wrong ones.
 - The grammar mistakes follow a short list of rules. They cover what the
   rules name and nothing else, and nothing measures how close they are to
   mistakes people make. The frozen test set has no grammar group yet.
+- The rules still make a small share of changes that leave a correct
+  sentence, where a rule's guess about the grammar is wrong.
 - Wrong prepositions, wrong tenses and word order are left out because the
   changed sentence is usually still correct.
 - The real phone mistakes come from people copying short emails and news
