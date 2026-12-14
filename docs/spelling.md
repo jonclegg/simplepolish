@@ -20,7 +20,8 @@ A suggestion that isn't in the dictionary, such as "leamington" for
 "lamington", needs the sentence to expect it.
 
 Apple accepts some typos as fragments of foreign phrases and names, such as
-"bak" and "pas". Up to four of these in a passage are checked. One changes
+"bak" and "pas". Up to four of these are checked in each stretch of text
+the model reads at once, about 100 words. One changes
 only to a common word the sentence strongly expects that differs by one
 dropped key or two swapped keys.
 

@@ -199,7 +199,8 @@ final class SpellingEngine: @unchecked Sendable {
     }
 
     /// An absent key means Apple didn't flag the word. An empty list means it
-    /// did, but had no guesses. Don't treat gaps in our small lexicon as typos.
+    /// did, but had no guesses. Gaps in our small lexicon aren't typos: an
+    /// unflagged word is only offered what the sentence itself predicts.
     /// Runs off the main actor so phonetic/QWERTY scoring never blocks the keyboard UI thread.
     func spellingCandidates(
         for text: String,
@@ -319,10 +320,12 @@ final class SpellingEngine: @unchecked Sendable {
                     seen.insert(lower)
                     continue
                 }
-                // Otherwise let the sentence choose among very common words
-                // one letter away, such as "Wich" for "Which" or "With".
+                // Otherwise let the sentence choose among the commonest words
+                // a dropped, swapped or neighbouring key away ("Wich", "Which").
+                // A different letter on a distant key is more often a name ("Dav").
                 let nearby = appleGuesses.map { $0.lowercased() }.filter {
-                    candidateWords.contains($0) && zipfFrequency($0) >= 4.5 && Self.editDistanceWithin(lower, $0, limit: 1)
+                    candidateWords.contains($0) && zipfFrequency($0) >= 5.5 && Self.editDistanceWithin(lower, $0, limit: 1)
+                        && Self.qwertyDamerauDistance(lower, $0) <= ($0.count == lower.count ? 0.5 : 1)
                 }
                 guard !nearby.isEmpty else { continue }
                 results.append((word, nearby, Set(nearby)))
@@ -424,11 +427,15 @@ final class SpellingEngine: @unchecked Sendable {
         }
     }
 
-    func supportsCorrection(of original: String, to correction: String, suggested: Bool, score: Double) -> Bool {
+    func supportsCorrection(of original: String, to correction: String, suggested: Bool, score: Double,
+                            capitalized: Bool = false) -> Bool {
         // A suggestion outside the dictionary is as likely a name or a rare
-        // word as the original ("lamington" for "leamington"). Keep the
+        // word as the original ("leamington" for "lamington"). Keep the
         // writer's word unless the sentence expects the other one.
         if !isCommonWord(correction), score < -8 { return false }
+        // A short capitalized word may be a name such as "Mor". Unless two of
+        // its letters are swapped, the sentence must clearly expect the other word.
+        if capitalized, original.count <= 4, score < -2, original.sorted() != correction.sorted() { return false }
         if original.count <= 4, original.first != correction.first, score < -6 { return false }
         if suggested, zipfFrequency(original) == 0, Self.isSingleKeySlip(original, correction: correction) { return true }
         if zipfFrequency(original) >= 1.85, score < -7.5 {

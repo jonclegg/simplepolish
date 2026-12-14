@@ -94,8 +94,8 @@ final class RoBERTaTokenizer: @unchecked Sendable {
         return (tokenIds, wordStarts)
     }
 
-    /// Encodes a candidate word with leading space (`add_prefix_space=True`).
-    /// The first word of a text has no space before it, and its own pieces.
+    /// Encodes a candidate word with a leading space (`add_prefix_space=True`),
+    /// except the first word of a text, which has none and its own pieces.
     func encodeCandidate(_ candidate: String, startsText: Bool = false) -> [Int] {
         encodeWordPiece(startsText ? candidate : " " + candidate)
     }

@@ -354,10 +354,10 @@ final class EditTaggerRunner: @unchecked Sendable {
         // Compare a capitalized word with capitalized alternatives: the
         // sentence expects "Which" at its start, not "which".
         var item = written
-        if written.word != original, !SpellingEngine.calendarWords.contains(written.candidates.first ?? "") {
+        if written.word != original {
             item.candidates = written.candidates.map { $0.prefix(1).uppercased() + $0.dropFirst() }
         }
-        if let first = item.candidates.first, SpellingEngine.calendarWords.contains(first), item.word != original {
+        if let first = written.candidates.first, SpellingEngine.calendarWords.contains(first), item.word != original {
             let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: [item.word, first])
             guard let corrected = scores[first], corrected > -6, let unchanged = scores[item.word],
                   corrected > unchanged + 8 else { return nil }
@@ -412,7 +412,8 @@ final class EditTaggerRunner: @unchecked Sendable {
         // Even the best guess can be unlikely for a name or a regional word.
         guard let best, best != item.word, let context = scores[best],
               spellingEngine.supportsCorrection(of: original, to: best.lowercased(),
-                  suggested: item.appleCandidates.contains(best.lowercased()), score: context) else { return nil }
+                  suggested: item.appleCandidates.contains(best.lowercased()), score: context,
+                  capitalized: written.word != original) else { return nil }
         if item.word.first?.isUppercase == true && best.first?.isLowercase == true {
             return best.prefix(1).uppercased() + best.dropFirst()
         }
