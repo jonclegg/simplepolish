@@ -26,9 +26,11 @@ The same inputs give the same file. With the downloads of 2026-12-14 that is
 happened: what people typed on phones before autocorrect, what was still
 wrong when they submitted the sentence, Wikipedia's common misspellings and
 TOEFL-Spell. It also measures how many slips a wrong word has and of which
-kinds. On phones before autocorrect, 74% of wrong words have one slip and
-10% have three or more; half the slips are a neighbouring key and a third
-are a dropped letter.
+kinds. On phones before autocorrect, 77% of wrong words have one slip and
+7% have three or more; 57% of the slips are a neighbouring key and a third
+are a dropped letter. Words more than half wrong are left out of the table
+because most are skipped or reworded, so the true share of badly wrong
+words is higher.
 
 `generate.py` puts one to three mistakes into a sentence, of four kinds:
 
