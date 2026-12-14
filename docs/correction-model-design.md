@@ -11,8 +11,9 @@ same speed on the phone. Estimated cost $30 to $80 of GPU time, capped at
 $100, over about a week of work in four steps, each with a pass/fail check
 before the next.
 
-It needs one thing from Jon before any training: real examples of Polish
-getting a word wrong, to build a test set that is never tuned against.
+The model is for everybody, so it is trained and judged on mistakes many
+people make, taken from published collections of real misspellings and
+real phone typing. One person's messages are not the standard.
 
 ## What is wrong with the current design
 
@@ -87,16 +88,29 @@ answer is known:
 
 - Source text in Jon's register: public forum comments on technology, plus
   general conversational English. Several million sentences.
-- Injected mistakes: neighbouring keys, dropped and doubled letters, swapped
-  letters, missing spaces and apostrophes, sound-alike words, and what phone
-  autocorrect does to a typo (replace it with a nearby common word).
+- Real misspellings first. Published collections pair a misspelling with
+  the word that was meant, as people actually wrote it: the Birkbeck
+  spelling error corpus, Wikipedia's list of common misspellings, the
+  GitHub Typo Corpus, and a large study of typing on phones (Palin et al.,
+  2019, about 37,000 volunteers). Each known misspelling is placed into
+  clean sentences that use the intended word. Availability and licence of
+  each are to be confirmed in step 0; any that can't be used are dropped.
+- Injected mistakes second, to cover words the collections don't:
+  neighbouring keys, dropped and doubled letters, swapped letters, missing
+  spaces and apostrophes, sound-alike words, and what phone autocorrect
+  does to a typo (replace it with a nearby common word). How often each
+  kind is injected is set from the phone typing study, not guessed.
 - At least a third left unchanged, weighted toward names, slang, technical
   terms and regional words, so the model learns what to leave alone.
-- Jon's real before/after pairs are used to set how often each kind of
-  mistake occurs. They are not training data and stay off the repo.
+- No one person's messages are training data or the standard. The 26
+  Polish inputs read from Jon's iPhone on 2026-12-14 are a small private
+  check that the result holds on real use. They stay off the repo.
 
-**How it is judged.** Three numbers on a frozen set of Jon's real failures
-plus real text that was already correct:
+**How it is judged.** Three numbers on a frozen test set that is never
+tuned against. It is built from misspellings held out of training (different
+words, not just different sentences), a published grammar test set such as
+JFLEG if its licence allows, and correct text full of names, slang and
+technical terms:
 
 - Mistakes fixed.
 - Correct words wrongly changed. This matters more than the first.
@@ -109,7 +123,7 @@ remain as regression checks only.
 
 | Step | Work | Check before continuing | Est. cost |
 | --- | --- | --- | --- |
-| 0 | Build the frozen real test set. Score v6 plus PR #22 on it. | At least 100 real examples, half of them failures. | $0 |
+| 0 | Confirm which published collections can be used. Build the frozen test set from them. Score v6 plus PR #22 on it. | At least 1,000 sentences, a third of them already correct. | $0 |
 | 1 | Write the mistake injector and generate the data on the Mac. | A sample of 200 injected mistakes reads like real typing. | $0 |
 | 2 | Train on a rented GPU. Evaluate on the Mac. Expect three to five runs. | Beats v6 on mistakes fixed and does not change more correct words. If not, stop and report. | $30 to $80 |
 | 3 | Convert for the iPhone. Measure in the keyboard on Jon's phone. | Under 60 MB peak, no slower than v6. Needs Jon's OK to install. | $0 |
@@ -124,10 +138,13 @@ $0.07 to $5.50 per version, but those runs were much shorter.
 
 ## Risks
 
-- **Injected mistakes may not match real ones.** This is the main risk and
-  the reason step 0 comes first. If the real set shows mistakes the injector
-  can't produce, such as whole wrong phrases from dictation, the data plan
-  changes before money is spent.
+- **The collections may not match phone typing today.** Birkbeck is mostly
+  handwriting and older typing, and no public collection records what
+  autocorrect substitutes. The phone typing study and the injector cover
+  that gap, and the frozen test set reports each source separately so a
+  weak area is visible.
+- **Licences.** Some grammar collections allow research use only. Step 0
+  settles this before any is used.
 - **Names and new words.** A model that finds mistakes on its own will
   sometimes "fix" a name. The keyboard-plausibility check and the unchanged
   training examples limit this. The wrongly-changed number in step 2 is the
@@ -153,7 +170,5 @@ $0.07 to $5.50 per version, but those runs were much shorter.
 
 ## What is needed from Jon
 
-1. Fifteen to twenty or more real examples where Polish got a word wrong,
-   copied from History in the app. More is better; 100 makes the test set
-   trustworthy.
-2. Approval to spend up to $100 on step 2, after steps 0 and 1 are reviewed.
+Approval to spend up to $100 on step 2, after steps 0 and 1 are reviewed.
+No examples are needed.
