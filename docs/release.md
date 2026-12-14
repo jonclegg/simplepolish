@@ -1,5 +1,20 @@
 # Release log
 
+## 2026-12-14 — Spelling fixes chosen by the sentence ([#22](https://github.com/jonclegg/simplepolish/pull/22))
+
+- **For users:** When Polish or Record fixes a misspelled word, it can now
+  pick a word the sentence calls for even when the spelling list didn't
+  offer it: "Please wate for me" becomes "wait". Short typos that were left
+  alone are fixed when the sentence makes the word clear ("sat by the lak",
+  "Wich one do you want?", "Thier house"). An unfamiliar real word is no
+  longer swapped for a rarer look-alike ("lamington" stayed "lamington").
+  The gain is modest: on 240 new test sentences it got 205 right, up from
+  192, and none of 68 replayed real messages changed. Wrong but correctly
+  spelled words ("then" for "than") are not part of this change.
+- **Operator:** Regenerate both Xcode projects and rebuild. No new model,
+  download, service or cost. Checked on a Mac only; Apple's spelling flags
+  differ on iOS, so run `PolishFidelityTests` on an iPhone before release.
+
 ## 2026-12-13 — English spelling and word choice ([#21](https://github.com/jonclegg/simplepolish/pull/21))
 
 - **For users:** Polish and Record check for missing spaces, apostrophes,

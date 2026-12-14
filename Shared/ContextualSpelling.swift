@@ -158,6 +158,18 @@ extension SpellingEngine {
             original.last == candidate.last && editDistanceWithin(source, target, limit: 1)
     }
 
+    /// Whether a word the sentence predicts is near enough to a misspelling
+    /// to be what the writer meant: one slip away, or about two when it has
+    /// the same consonant sounds ("wate" for "wait"). Anything looser rewrites
+    /// unfamiliar real words such as "braai" and "prepone".
+    static func isCloseSpelling(_ original: String, _ candidate: String) -> Bool {
+        guard let first = original.first, let start = candidate.first,
+              first == start || qwertySubstitutionCost(first, start) < 0.5 else { return false }
+        let distance = qwertyDamerauDistance(original, candidate, maxCost: 2.7)
+        if distance <= 1 { return true }
+        return distance <= (original.count >= 7 ? 2.7 : 1.8) && phoneticKey(original) == phoneticKey(candidate)
+    }
+
     private static let adjacentKeys: [Character: [Character]] = {
         let alphabet = Array("abcdefghijklmnopqrstuvwxyz")
         return Dictionary(uniqueKeysWithValues: alphabet.map { letter in

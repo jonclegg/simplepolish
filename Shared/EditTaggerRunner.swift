@@ -320,6 +320,9 @@ final class EditTaggerRunner: @unchecked Sendable {
     }
 
     private typealias SpellingChoices = (word: String, candidates: [String], appleCandidates: Set<String>)
+    /// The misspelling whose replacement may also come from the words the
+    /// sentence itself predicts, and whether a similar sound is enough.
+    private typealias SpellingProposals = (original: String, includeSounds: Bool)
 
     private func applyNoisyChannelSpelling(_ text: String, candidates: [SpellingChoices]) throws -> String {
         let current = NSMutableString(string: text)
@@ -346,8 +349,14 @@ final class EditTaggerRunner: @unchecked Sendable {
         return current as String
     }
 
-    private func spellingReplacement(_ item: SpellingChoices, prefix: String, suffix: String) throws -> String? {
-        let original = item.word.lowercased()
+    private func spellingReplacement(_ written: SpellingChoices, prefix: String, suffix: String) throws -> String? {
+        let original = written.word.lowercased()
+        // Compare a capitalized word with capitalized alternatives: the
+        // sentence expects "Which" at its start, not "which".
+        var item = written
+        if written.word != original, !SpellingEngine.calendarWords.contains(written.candidates.first ?? "") {
+            item.candidates = written.candidates.map { $0.prefix(1).uppercased() + $0.dropFirst() }
+        }
         if let first = item.candidates.first, SpellingEngine.calendarWords.contains(first), item.word != original {
             let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: [item.word, first])
             guard let corrected = scores[first], corrected > -6, let unchanged = scores[item.word],
@@ -376,8 +385,13 @@ final class EditTaggerRunner: @unchecked Sendable {
             SpellingEngine.collapsingRepeats(original) == SpellingEngine.collapsingRepeats($0)
         }
         let unknown = original.count >= 5 && spellingEngine.zipfFrequency(original) == 0
+        // A known rare word is only compared with the listed suggestions.
+        let proposals: SpellingProposals? = spellingEngine.isCommonWord(original) ? nil
+            : (original, unknown)
+        // The margins for comparing real words were set with a leading space
+        // on every word, so only misspellings use the first word's own pieces.
         let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: item.candidates,
-                                                  recoverSpelling: unknown ? original : nil)
+                                                  recoverSpelling: proposals, firstWordPieces: true)
         var best: String?
         var bestScore = -Double.infinity
         for candidate in scores.keys.sorted() {
@@ -390,6 +404,11 @@ final class EditTaggerRunner: @unchecked Sendable {
             best = candidate
             bestScore = score
         }
+        if written.candidates.isEmpty, spellingEngine.zipfFrequency(original) > 0 {
+            guard let best, let context = scores[best],
+                  spellingEngine.supportsUnflaggedCorrection(of: original, to: best, score: context) else { return nil }
+            return best
+        }
         // Even the best guess can be unlikely for a name or a regional word.
         guard let best, best != item.word, let context = scores[best],
               spellingEngine.supportsCorrection(of: original, to: best.lowercased(),
@@ -401,10 +420,12 @@ final class EditTaggerRunner: @unchecked Sendable {
     }
 
     private static func spellingEvidence(_ item: SpellingChoices, candidate: String, previous: String) -> Double {
-        // Context-only proposals have already passed the sound check.
+        // A proposal from the sentence alone is either spelled like the
+        // original, and scored as a typing slip below, or sounds like it.
         let original = item.word.lowercased()
         let correction = candidate.lowercased()
-        if !item.candidates.contains(candidate) {
+        let listed = item.candidates.contains(candidate)
+        if !listed, !SpellingEngine.isCloseSpelling(original, correction) {
             let sound = SpellingEngine.speechKey(original)
             return sound.count >= 3 && sound == SpellingEngine.speechKey(correction) ? 0 : -4
         }
@@ -1060,12 +1081,14 @@ final class EditTaggerRunner: @unchecked Sendable {
         suffix: String,
         candidates: [String],
         needsAbsoluteLogProb: Bool = true,
-        recoverSpelling: String? = nil
+        recoverSpelling: SpellingProposals? = nil,
+        firstWordPieces: Bool = false
     ) throws -> [String: Double] {
         var singleSubword: [(String, Int)] = []
         var multiSubword: [(String, [Int])] = []
+        let startsText = firstWordPieces && prefix.allSatisfy(\.isWhitespace)
         for candidate in candidates {
-            let subtokens = tokenizer.encodeCandidate(candidate)
+            let subtokens = tokenizer.encodeCandidate(candidate, startsText: startsText)
             if subtokens.count == 1 {
                 singleSubword.append((candidate, subtokens[0]))
             } else if subtokens.count > 1 && subtokens.count <= 4 {
@@ -1091,11 +1114,14 @@ final class EditTaggerRunner: @unchecked Sendable {
                     scores[candidate] = lp
                 }
             }
-            if let original = recoverSpelling {
+            if let (original, includeSounds) = recoverSpelling {
+                // The listed suggestions are ranked without the sentence. Also
+                // consider each likely word here that is spelled like the original.
                 for (identifier, score) in logProbs where score >= -7 {
                     guard let word = tokenizer.wholeWord(for: identifier), word != original,
                           spellingEngine.isCommonWord(word), !Self.fixedMeaning.contains(word),
-                          SpellingEngine.soundsSimilar(original, word) else { continue }
+                          SpellingEngine.isCloseSpelling(original, word)
+                            || (includeSounds && SpellingEngine.soundsSimilar(original, word)) else { continue }
                     scores[word] = score
                 }
             }

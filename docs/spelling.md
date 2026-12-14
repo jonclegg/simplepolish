@@ -11,6 +11,19 @@ the spelling list must be a close sound match. The score includes a bonus
 for letter changes that recur across different words in the training data.
 An unlikely winner can still be rejected.
 
+The spelling list is ranked before the sentence is read, so the right word
+is often missing from it: for "wate" it holds "watt" and "wade" but not
+"wait". The words the sentence predicts are also compared when one is a
+single slip from the misspelling, or about two slips with the same consonant
+sounds. A looser match rewrites unfamiliar real words such as "braai".
+A suggestion that isn't in the dictionary, such as "leamington" for
+"lamington", needs the sentence to expect it.
+
+Apple accepts some typos as fragments of foreign phrases and names, such as
+"bak" and "pas". Up to four of these in a passage are checked. One changes
+only to a common word the sentence strongly expects that differs by one
+dropped key or two swapped keys.
+
 For a word that's spelled correctly, the keyboard compares it with possible
 alternatives in context. It considers the earlier corrections in the line.
 An ordinary word needs stronger evidence to change than a known confusion.
@@ -32,7 +45,7 @@ Run from the project root on an Apple Silicon Mac:
 python3 scripts/fit-spelling.py
 git diff --exit-code -- Shared/SpellingEdits.swift
 swiftc -O -whole-module-optimization Shared/*.swift scripts/evaluate-english.swift -o /tmp/evaluate-english
-for suite in scripts/{spelling-development,english-development,sentence-endings}.json scripts/benchmarks/*.json; do
+for suite in scripts/{spelling-development,english-development,sentence-endings,context-spelling}.json scripts/benchmarks/*.json; do
     /tmp/evaluate-english "$COMPILED_MODEL_DIRECTORY" "$suite" || exit 1
 done
 ```
@@ -65,6 +78,15 @@ different regional spelling counts as a miss, just like a change of meaning.
   build 23 and 252 for Mac 4B. It repaired 150 of 180 and left 108 of 120
   unchanged. Mac 4B repaired 148 and left 104 unchanged. The keyboard test
   process peaked at 53.6 MiB on Mac, not a physical iPhone measurement.
+
+`scripts/context-spelling.json` holds 204 sentences where the right spelling
+depends on the sentence, written for the change that added the paragraphs
+above. They came from 240 written in four batches and are the ones the
+keyboard gets right on a Mac, so they measure regressions only. Before the
+change it matched 192 of the 240, after it 205. On the two batches run once
+before any tuning it went from 68 to 69 of 80 and from 47 to 49 of 60. None
+of the 68 replayed messages changed. Apple's flags differ on iOS, so this
+set runs in the Mac tests only.
 
 These are first-run results for different revisions, not a combined score.
 Two inputs in the first batch and one in the second also appeared in earlier

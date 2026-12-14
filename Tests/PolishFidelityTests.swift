@@ -16,6 +16,33 @@ final class PolishFidelityTests: XCTestCase {
         XCTAssertEqual(candidates.last?.candidates.first, "traffic")
     }
 
+    func testSentencePredictionsMustBeSpelledLikeTheMisspelling() {
+        XCTAssertTrue(SpellingEngine.isCloseSpelling("wate", "wait"))
+        XCTAssertTrue(SpellingEngine.isCloseSpelling("lak", "lake"))
+        XCTAssertFalse(SpellingEngine.isCloseSpelling("braai", "break"))
+        XCTAssertFalse(SpellingEngine.isCloseSpelling("prepone", "postpone"))
+        XCTAssertFalse(SpellingEngine.isCloseSpelling("wate", "late"))
+    }
+
+    func testRareAndUnflaggedWordsAreOfferedOnlyNearbyCommonWords() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try "bak\t2.9\t0\nback\t5\t1\nlak\t2.45\t1\nlake\t4.8\t1\nwhich\t6\t1\nwith\t6\t1\nvibe\t3.94\t0\n"
+            .write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let engine = try SpellingEngine(lexiconURL: file)
+        let candidates = engine.spellingCandidates(
+            for: "Wich lak did you put it bak in with that vibe?",
+            appleMap: ["Wich": ["With", "Wish", "Which"], "lak": ["lake", "oak"]]
+        )
+        XCTAssertEqual(candidates.map(\.word), ["Wich", "lak", "bak"])
+        XCTAssertEqual(candidates.map(\.candidates), [["with", "which"], ["lake"], []])
+
+        XCTAssertTrue(engine.supportsUnflaggedCorrection(of: "bak", to: "back", score: -1))
+        XCTAssertFalse(engine.supportsUnflaggedCorrection(of: "bak", to: "back", score: -5))
+        XCTAssertFalse(engine.supportsUnflaggedCorrection(of: "bak", to: "lake", score: -1))
+        XCTAssertFalse(engine.supportsCorrection(of: "lamington", to: "leamington", suggested: true, score: -27))
+    }
+
     func testSpellingEvidenceUsesChangedLettersAcrossDifferentWords() {
         let missingLetter = SpellingEngine.channelEvidence(from: "stret", to: "street")
         XCTAssertGreaterThan(missingLetter, 0)
