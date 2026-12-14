@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Scores the keyboard's outputs on the frozen spelling test set.
+
+Usage: python3 scripts/frozen/score.py OUTPUTS.json [--show N]
+
+OUTPUTS.json is the list written by scripts/run-english.swift for
+scripts/frozen/spelling-frozen.json. Words are compared without case or
+punctuation, so an added comma or period isn't counted as a change.
+"""
+import collections
+import json
+import pathlib
+import re
+import sys
+
+
+def words(text):
+    return re.findall(r"[a-z]+(?:'[a-z]+)?", text.lower().replace("’", "'"))
+
+
+def main():
+    cases = json.loads((pathlib.Path(__file__).parent / "spelling-frozen.json").read_text())
+    outputs = json.loads(pathlib.Path(sys.argv[1]).read_text())
+    assert len(cases) == len(outputs)
+    show = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+    tally = collections.defaultdict(collections.Counter)
+    examples = collections.defaultdict(list)
+    for case, output in zip(cases, outputs):
+        written, wanted = words(output), words(case["expected"])
+        errors = case.get("errors", [])
+        if not errors:
+            result = "left unchanged" if written == wanted else "wrongly changed"
+        elif written == wanted:
+            result = "fixed"
+        elif any(wrong in written and wrong not in wanted for wrong, _ in errors):
+            result = "left wrong"
+        elif all(written.count(right) >= wanted.count(right) for _, right in errors):
+            result = "fixed, another word changed"
+        else:
+            result = "changed to the wrong word"
+        tally[case["group"]][result] += 1
+        examples[result].append(f'{case["input"]} -> {output}')
+    for group, results in sorted(tally.items()):
+        total = sum(results.values())
+        print(f"{group} ({total}):")
+        for result, count in results.most_common():
+            print(f"  {result}: {count} ({100 * count / total:.1f}%)")
+    for result, lines in examples.items():
+        for line in lines[:show]:
+            print(f"[{result}] {line}")
+
+
+if __name__ == "__main__":
+    main()
