@@ -1,29 +1,34 @@
 # How spelling corrections are chosen
 
-SimplePolish uses the same downloaded v6 model for grammar and word choice.
-The spelling data shipped with the app is separate from that download.
-No message history is used to train the app.
+SimplePolish uses one downloaded model, v7, for spelling, grammar and word
+choice. No message history is used to train the app.
 
-For a spelling flagged by Apple, the keyboard compares nearby keys, swapped
-letters, pronunciation and Apple's suggestions. The language model also
-predicts words that could fill the gap in the sentence. A prediction outside
-the spelling list must be a close sound match. The score includes a bonus
-for letter changes that recur across different words in the training data.
-An unlikely winner can still be rejected.
+The model reads the sentence once and gives each word a tag. One tag,
+`$SPELL`, means "this word is misspelled". Apple's spell checker
+(`UITextChecker` on iPhone, `NSSpellChecker` on Mac) flags words too. A word
+that either of them flags is looked at:
 
-The spelling list is ranked before the sentence is read, so the right word
-is often missing from it: for "wate" it holds "watt" and "wade" but not
-"wait". The words the sentence predicts are also compared when one is a
-single slip from the misspelling, or about two slips with the same consonant
-sounds. A looser match rewrites unfamiliar real words such as "braai".
-A suggestion that isn't in the dictionary, such as "leamington" for
-"lamington", needs the sentence to expect it.
+- Its candidates are Apple's guesses (up to eight) and the 100 words the
+  model finds likeliest at that place in the sentence.
+- Each candidate's score is the model's log-probability for it there, plus
+  `likeness` times how alike it and the typed word are (Python's `difflib`
+  ratio, 0 to 1), plus a bonus when it is Apple's first guess or a later
+  one. A candidate longer than one vocabulary piece, which the model can't
+  score in one step, gets the fixed `long_word` score in place of a
+  log-probability.
+- The best candidate replaces the typed word when its score reaches a bar.
+  The bar depends on who flagged the word: both, the model only, or Apple only.
 
-Apple accepts some typos as fragments of foreign phrases and names, such as
-"bak" and "pas". Up to four of these are checked in each stretch of text
-the model reads at once, about 100 words. One changes
-only to a common word the sentence strongly expects that differs by one
-dropped key or two swapped keys.
+Before that, a rule puts back a missing space ("pickme up", "onthe
+table"): no single tag splits a word in two. It needs two dictionary words,
+one of them a common short word or Apple's own suggestion, and the sentence
+must prefer the pair.
+
+The seven numbers are in `spelling_settings.json` in the model bundle.
+`scripts/training/combine.py` is the Python reference and chooses them on
+`scripts/frozen/spelling-tuning.json`; `Shared/SpellingDecision.swift` is the
+same decision in the app. `scripts/training/export_coreml.py` builds the
+bundle from trained weights.
 
 For a word that's spelled correctly, the keyboard compares it with possible
 alternatives in context. It considers the earlier corrections in the line.
@@ -32,30 +37,23 @@ Numbers, negation, identifiers and capitalized words have extra restrictions.
 The grammar pass checks each proposed edit separately. A typo elsewhere
 in the sentence isn't a reason to rewrite the rest of it.
 
-## Rebuild and check the spelling data
-
-Each row in `scripts/spelling-errors.txt` is a correct word followed by
-synthetic misspellings. `python3 scripts/fit-spelling.py` removes the common
-prefix and suffix of each pair and counts recurring changes of up to three
-letters on either side. It writes `Shared/SpellingEdits.swift`. Neither
-the training pairs nor the test messages are app resources.
+## Check a model bundle
 
 Run from the project root on an Apple Silicon Mac:
 
 ```sh
-python3 scripts/fit-spelling.py
-git diff --exit-code -- Shared/SpellingEdits.swift
 swiftc -O -whole-module-optimization Shared/*.swift scripts/evaluate-english.swift -o /tmp/evaluate-english
 for suite in scripts/{spelling-development,english-development,sentence-endings,context-spelling}.json scripts/benchmarks/*.json; do
-    /tmp/evaluate-english "$COMPILED_MODEL_DIRECTORY" "$suite" || exit 1
+    /tmp/evaluate-english "$COMPILED_MODEL_DIRECTORY" "$suite"
 done
 ```
 
-Set `COMPILED_MODEL_DIRECTORY` to the v6 directory containing the compiled
-Core ML model and its vocabulary. The evaluator reports exact matches
+Set `COMPILED_MODEL_DIRECTORY` to the `simplepolish-edittagger-v7-compiled`
+folder `export_coreml.py` writes. The evaluator reports exact matches
 separately for corrections and unchanged text, and prints each mismatch.
-These are development examples. For an independent comparison, freeze the
-code and run every candidate on the same unseen messages.
+These are development examples written while v6's rules were tuned, so v7
+does not match all of them. `scripts/frozen/README.md` has the test set
+nothing is tuned against, and how to score it.
 
 Mac timings and memory are for the command-line process with a loaded model.
 Before release, run `PolishFidelityTests` with the model installed on a
@@ -63,7 +61,9 @@ physical iPhone and measure the keyboard extension itself. Apple's suggestions
 can differ between iOS and macOS. Use `peakBytes` in a keyboard log entry,
 not the app's memory or the footprint at the end of an individual request.
 
-## What the comparisons measured
+## What the v6 comparisons measured
+
+These results are for v6 and its spelling rules, which v7 replaced.
 
 `scripts/benchmarks/` holds three independently written synthetic batches.
 The keyboard and the Mac 4B model were both run locally on Apple Silicon.

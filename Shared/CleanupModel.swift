@@ -3,15 +3,14 @@ import CryptoKit
 import Foundation
 import NaturalLanguage
 
-/// SimplePolish v6 (Single-Backbone RoBERTa-base CoreML Edit-Tagger + KL-Distilled
-/// MLM + Double Metaphone/QWERTY Spelling Engine): the on-device cleanup engine for
-/// the Mac app, iPhone app and keyboard.
+/// SimplePolish v7 (single RoBERTa-base CoreML model that tags each word's edit,
+/// flags misspellings with `$SPELL` and scores replacement words): the on-device
+/// cleanup engine for the Mac app, iPhone app and keyboard.
 ///
 /// The iPhone app downloads the single `.aar` bundle into the App Group, extracts it,
 /// and compiles `SimplePolishEditTagger.mlpackage` into `SimplePolishEditTagger.mlmodelc`
 /// once for this device's Neural Engine. The keyboard memory-maps `word_embeddings.fp16`
-/// read-only (+0.1 MB dirty RAM) and runs the INT8 Transformer core on the Neural Engine
-/// (+23 MB RAM, ~2.4 ms/pass, zero Metal GPU).
+/// read-only and runs the INT8 Transformer core on the Neural Engine.
 enum CleanupModel {
     static let displayName = CleanupPrompt.displayName
     static let fileName = CleanupPrompt.fileName
@@ -19,7 +18,7 @@ enum CleanupModel {
     static let byteCount = CleanupPrompt.byteCount
     static let sha256 = CleanupPrompt.sha256
     static let remoteURL = CleanupPrompt.remoteURL
-    static let bundleFolderName = "simplepolish-edittagger-v6"
+    static let bundleFolderName = "simplepolish-edittagger-v7"
 
     static var directoryURL: URL {
         #if os(macOS)
@@ -42,6 +41,7 @@ enum CleanupModel {
         "vocab.json",
         "merges.txt",
         "edit_tags.json",
+        "spelling_settings.json",
         "verb_forms.tsv",
         "lexicon.tsv",
     ]
@@ -230,8 +230,7 @@ enum CleanupModel {
             let appleMap = await MainActor.run {
                 SpellingEngine.appleSpellGuesses(for: normalized)
             }
-            let candidates = runner.spellingEngine.spellingCandidates(for: normalized, appleMap: appleMap)
-            let cleaned = try runner.cleanLine(normalized, spellingCandidates: candidates)
+            let cleaned = try runner.cleanLine(normalized, appleGuesses: appleMap)
             if !cleaned.isEmpty {
                 outputs.append(cleaned)
             }

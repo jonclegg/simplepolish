@@ -2,55 +2,49 @@ import XCTest
 @testable import SimplePolish
 
 final class PolishFidelityTests: XCTestCase {
-    func testSpellingNeedsEvidenceBeyondTheSmallDictionary() throws {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try "school\t5\t1\ntraffic\t5\t1\nspring\t5\t1\n".write(to: file, atomically: true, encoding: .utf8)
-        defer { try? FileManager.default.removeItem(at: file) }
-        let engine = try SpellingEngine(lexiconURL: file)
-        let candidates = engine.spellingCandidates(
-            for: "Trafina saw the springbok near school in bristol despite the trafic.",
-            appleMap: ["Trafina": ["Traffic"], "bristol": ["pistol", "Bristol"], "trafic": ["traffic"]]
-        )
-        XCTAssertEqual(candidates.map(\.word), ["bristol", "trafic"])
-        XCTAssertEqual(candidates.first?.candidates, ["Bristol"])
-        XCTAssertEqual(candidates.last?.candidates.first, "traffic")
+    func testLikenessMatchesPythonDifflib() {
+        // difflib.SequenceMatcher(None, a.lower(), b.lower(), autojunk=False).ratio()
+        for (typed, word, ratio) in [("abanden", "abandon", 0.8571428571428571), ("Acheive", "achieve", 0.8571428571428571),
+                                     ("alot", "a lot", 0.8888888888888888), ("abcd", "bcda", 0.75),
+                                     ("andere", "answer", 0.6666666666666666), ("tehre", "there", 0.8),
+                                     ("mississipi", "Mississippi", 0.9523809523809523), ("", "x", 0)] {
+            XCTAssertEqual(SpellingDecision.likeness(typed, word), ratio, accuracy: 1e-12, "\(typed) \(word)")
+        }
     }
 
-    func testSentencePredictionsMustBeSpelledLikeTheMisspelling() {
-        XCTAssertTrue(SpellingEngine.isCloseSpelling("wate", "wait"))
-        XCTAssertTrue(SpellingEngine.isCloseSpelling("lak", "lake"))
-        XCTAssertFalse(SpellingEngine.isCloseSpelling("braai", "break"))
-        XCTAssertFalse(SpellingEngine.isCloseSpelling("prepone", "postpone"))
-        XCTAssertFalse(SpellingEngine.isCloseSpelling("wate", "late"))
+    func testSpellingDecisionFollowsCombineScript() throws {
+        let settings = try JSONDecoder().decode(SpellingDecision.Settings.self, from: Data("""
+            {"likeness": 8.767, "first_guess": 8.405, "other_guess": 0.967, "long_word": -12.33,
+             "bar_both": -5.045, "bar_model": 5.779, "bar_apple": 6.666}
+            """.utf8))
+        // Apple's first guess wins over a likelier word that is spelled less like the typed one.
+        var both = SpellingDecision(typed: "Recieve", taggedByModel: true, flaggedByApple: true)
+        both.addModelWord("get", score: -0.5)
+        both.addModelWord("receive", score: -2)
+        both.addAppleGuess("receive", rank: 0, score: -2)
+        both.addAppleGuess("relieve", rank: 1, score: -9)
+        XCTAssertEqual(both.candidates.map(\.word), ["get", "receive", "relieve"])
+        XCTAssertEqual(both.score(of: both.candidates[1], settings: settings), -2 + 8.767 * 6 / 7 + 8.405, accuracy: 1e-9)
+        XCTAssertEqual(both.replacement(settings: settings), "Receive")
+
+        // A word only Apple flags needs more: a name with one far-off guess stays.
+        var name = SpellingDecision(typed: "Zorvex", taggedByModel: false, flaggedByApple: true)
+        name.addAppleGuess("Zones", rank: 0, score: -14)
+        XCTAssertNil(name.replacement(settings: settings))
+
+        // A guess of several vocabulary pieces is scored with the long-word setting.
+        var long = SpellingDecision(typed: "acquaintences", taggedByModel: true, flaggedByApple: true)
+        long.addAppleGuess("acquaintances", rank: 0, score: nil)
+        XCTAssertEqual(long.score(of: long.candidates[0], settings: settings), -12.33 + 8.767 * 24 / 26 + 8.405, accuracy: 1e-9)
+        XCTAssertEqual(long.replacement(settings: settings), "acquaintances")
+
+        // The typed word itself is never its own replacement.
+        var same = SpellingDecision(typed: "there", taggedByModel: true, flaggedByApple: false)
+        same.addModelWord("there", score: -0.1)
+        XCTAssertNil(same.replacement(settings: settings))
     }
 
-    func testRareAndUnflaggedWordsAreOfferedOnlyNearbyCommonWords() throws {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        // "wish" and "oak" are a letter away but too rare here to be offered.
-        // "with" and "dad" need a key far from the one that was typed.
-        try "bak\t2.9\t0\nback\t5\t1\nlak\t2.45\t1\nlake\t4.8\t1\nwhich\t6\t1\nwith\t6\t1\nvibe\t3.94\t0\nwish\t5\t1\noak\t3.5\t1\ndad\t6\t1\n"
-            .write(to: file, atomically: true, encoding: .utf8)
-        defer { try? FileManager.default.removeItem(at: file) }
-        let engine = try SpellingEngine(lexiconURL: file)
-        let candidates = engine.spellingCandidates(
-            for: "Wich lak did you put it bak in with that vibe? Dav did.",
-            appleMap: ["Wich": ["With", "Wish", "Which"], "lak": ["lake", "oak"], "Dav": ["Dad"]]
-        )
-        XCTAssertEqual(candidates.map(\.word), ["Wich", "lak", "bak"])
-        XCTAssertEqual(candidates.map(\.candidates), [["which"], ["lake"], []])
-
-        XCTAssertTrue(engine.supportsUnflaggedCorrection(of: "bak", to: "back", score: -1))
-        XCTAssertFalse(engine.supportsUnflaggedCorrection(of: "bak", to: "back", score: -5))
-        XCTAssertFalse(engine.supportsUnflaggedCorrection(of: "bak", to: "lake", score: -1))
-        XCTAssertFalse(engine.supportsCorrection(of: "lamington", to: "leamington", suggested: true, score: -27))
-        XCTAssertFalse(engine.supportsCorrection(of: "mor", to: "with", suggested: true, score: -3, capitalized: true))
-    }
-
-    func testSpellingEvidenceUsesChangedLettersAcrossDifferentWords() {
-        let missingLetter = SpellingEngine.channelEvidence(from: "stret", to: "street")
-        XCTAssertGreaterThan(missingLetter, 0)
-        XCTAssertEqual(missingLetter, SpellingEngine.channelEvidence(from: "slepy", to: "sleepy"))
-        XCTAssertEqual(SpellingEngine.channelEvidence(from: "first", to: "second"), 0)
+    func testSoundPairs() {
         XCTAssertTrue(SpellingEngine.soundPair("flour", "flower"))
         XCTAssertTrue(SpellingEngine.soundPair("flower", "flour"))
     }
@@ -120,6 +114,49 @@ final class PolishFidelityTests: XCTestCase {
         }
     }
     #endif
+
+    /// The keyboard pipeline, from the text field's text to what replaces it, with the installed model.
+    func testMisspelledSentencesWithInstalledModel() async throws {
+        try XCTSkipUnless(CleanupModel.isInstalled, "Requires the downloaded keyboard model")
+        let before = Self.memoryFootprint().phys_footprint
+        let runner = try EditTaggerRunner(bundleDirectory: CleanupModel.bundleDirectoryURL)
+        var times: [Double] = []
+        for (input, expected) in Self.misspelled {
+            let started = Date()
+            let result = try await CleanupModel.cleanCore(input, layout: .keepTheWriters, runner: runner)
+            times.append(Date().timeIntervalSince(started) * 1000)
+            XCTAssertEqual(result, expected, input)
+        }
+        // The test process is the whole app, so the increase is the model's share.
+        let megabyte = 1_048_576.0
+        let after = Self.memoryFootprint()
+        print(String(format: "misspelled sentences: median %.0f ms each, footprint %.1f MB before loading, %.1f MB after, %.1f MB at its peak",
+                     times.sorted()[times.count / 2], Double(before) / megabyte, Double(after.phys_footprint) / megabyte,
+                     Double(after.ledger_phys_footprint_peak) / megabyte))
+    }
+
+    private static func memoryFootprint() -> task_vm_info_data_t {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        precondition(status == KERN_SUCCESS)
+        return info
+    }
+
+    static let misspelled = [
+        ("I recieved your mesage yesterday.", "I received your message yesterday."),
+        ("We definately need to talk tommorow.", "We definitely need to talk tomorrow."),
+        ("Thier house is beatiful.", "Their house is beautiful."),
+        ("Can you beleive how quikly it went?", "Can you believe how quickly it went?"),
+        ("The resturant was realy good.", "The restaurant was really good."),
+        ("Please let me knwo if you have any questions.", "Please let me know if you have any questions."),
+        ("She is my freind from school.", "She is my friend from school."),
+        ("The weather is nice today.", "The weather is nice today."),
+    ]
 
     func testEnglishFidelityWithInstalledModel() async throws {
         try XCTSkipUnless(CleanupModel.isInstalled, "Requires the downloaded keyboard model")

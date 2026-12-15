@@ -99,7 +99,7 @@ dictation cleanup off.
 
 To test with a local copy of the same archive, without changing the installed model:
 
-    RUN_CLEANUP_IT=1 CLEANUP_ARCHIVE=/path/to/simplepolish-edittagger-v6.aar ./scripts/test.sh SimplePolishTests/CleanupModelIntegrationTests
+    RUN_CLEANUP_IT=1 CLEANUP_ARCHIVE=/path/to/simplepolish-edittagger-v7.aar ./scripts/test.sh SimplePolishTests/CleanupModelIntegrationTests
 
 ## Fix selected text (⌘⇧1)
 

@@ -7,12 +7,11 @@ import Foundation
 ///
 /// Memory design:
 /// - The 50,266 × 768 FP16 word embedding table (73.6 MB) is memory-mapped
-///   read-only (`mmap`) rather than embedded in the CoreML model, adding only
-///   ~0.1 MB of dirty RAM and serving both input embedding lookup and MLM
-///   candidate scoring.
-/// - Only the 12 Transformer layers + GECToR edit head + MLM dense/LayerNorm
-///   run inside CoreML (INT8 weights, ~86 MB on disk, ~23 MB runtime RAM,
-///   ~2.4 ms per forward pass on Apple Neural Engine).
+///   read-only (`mmap`) rather than embedded in the CoreML model, serving both
+///   input embedding lookup and word scoring.
+/// - Only the 12 Transformer layers, the edit-tag and error-flag outputs and
+///   the word output's dense layer and LayerNorm run inside CoreML (INT8
+///   weights, ~86 MB on disk). `scripts/training/export_coreml.py` writes the bundle.
 final class EditTaggerRunner: @unchecked Sendable {
     static let hiddenSize = 768
     static let vocabularySize = 50_266
@@ -36,9 +35,9 @@ final class EditTaggerRunner: @unchecked Sendable {
     }
 
     struct PassOutput {
-        let labelLogits: MLMultiArray   // (1, L, 5001)
+        let labelLogits: MLMultiArray   // (1, L, 5003)
         let detectLogits: MLMultiArray  // (1, L, 2)
-        let mlmVector: [Float]          // (768,)
+        let wordVectors: MLMultiArray   // (1, L, 768)
     }
 
     private let model: MLModel
@@ -48,7 +47,9 @@ final class EditTaggerRunner: @unchecked Sendable {
     private let positionEmbeddings: [Float16]    // 514 * 768
     private let tokenTypeZero: [Float16]         // 768
     private let mlmDecoderBias: [Float]          // 50265
-    private let editTags: [String]               // 5002 tags
+    private let editTags: [String]               // 5003 tags
+    private let spellTagId: Int
+    private let spellingSettings: SpellingDecision.Settings
     private let verbForms: [String: String]      // "word_TAG" -> inflected form
 
     /// Loads a compiled CoreML bundle directory containing `SimplePolishEditTagger.mlmodelc`
@@ -103,6 +104,14 @@ final class EditTaggerRunner: @unchecked Sendable {
             throw RunnerError.missingAsset("edit_tags.json")
         }
         self.editTags = tags
+        guard let spellTagId = tags.firstIndex(of: "$SPELL") else {
+            throw RunnerError.missingAsset("the $SPELL tag in edit_tags.json")
+        }
+        self.spellTagId = spellTagId
+        self.spellingSettings = try JSONDecoder().decode(
+            SpellingDecision.Settings.self,
+            from: Data(contentsOf: bundleDirectory.appendingPathComponent("spelling_settings.json"))
+        )
 
         self.verbForms = try Self.loadVerbForms(at: bundleDirectory.appendingPathComponent("verb_forms.tsv"))
     }
@@ -118,19 +127,20 @@ final class EditTaggerRunner: @unchecked Sendable {
     }
 
     /// Cleans a single paragraph line through all 4 blended stages:
-    /// 1) Layer 1 + MLM Noisy-Channel spelling correction
+    /// 1) Spelling: words the model tags `$SPELL` or Apple's spell checker flags
     /// 2) MLM Noisy-Channel real-word confusable / QWERTY-slip resolution
     /// 3) Iterative GECToR edit-tagging (grammar, tense, punctuation, fillers)
     /// 4) Mixed-case tech brands & light punctuation spacing polish
     func cleanLine(
         _ line: String,
-        spellingCandidates: [(word: String, candidates: [String], appleCandidates: Set<String>)]
+        appleGuesses: [String: [String]]
     ) throws -> String {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
 
         let joined = try joinBrokenWords(in: restoreWrittenNames(in: trimmed))
-        var working = try applyNoisyChannelSpelling(joined, candidates: spellingCandidates)
+        var working = try splitJoinedWords(in: joined, appleGuesses: appleGuesses)
+        working = try applySpelling(working, appleGuesses: appleGuesses)
         working = inferNameCasing(in: working)
         working = repairModalVerbs(in: working)
         working = try capitalizePlaceNames(in: working)
@@ -140,7 +150,7 @@ final class EditTaggerRunner: @unchecked Sendable {
         return working.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // MARK: - Stage 1: Noisy-Channel Spelling (Phonetic + QWERTY + Bidirectional MLM)
+    // MARK: - Stage 1: Spelling (the model's $SPELL tag + Apple's spell checker)
 
     private static let namePattern = try! NSRegularExpression(pattern: #"\b[A-Za-z]{4,}\b"#)
 
@@ -319,17 +329,11 @@ final class EditTaggerRunner: @unchecked Sendable {
         return result as String
     }
 
-    private typealias SpellingChoices = (word: String, candidates: [String], appleCandidates: Set<String>)
-    /// The misspelling whose replacement may also come from the words the
-    /// sentence itself predicts, and whether a similar sound is enough.
-    private typealias SpellingProposals = (original: String, includeSounds: Bool)
-
-    private func applyNoisyChannelSpelling(_ text: String, candidates: [SpellingChoices]) throws -> String {
+    /// Puts back a missing space where the sentence prefers the two words.
+    private func splitJoinedWords(in text: String, appleGuesses: [String: [String]]) throws -> String {
         let current = NSMutableString(string: text)
-        for item in candidates {
-            try Task.checkCancellation()
-            let escaped = NSRegularExpression.escapedPattern(for: item.word)
-            let regex = try NSRegularExpression(pattern: "\\b\(escaped)\\b")
+        for (word, split) in spellingEngine.missingSpaces(in: text, appleMap: appleGuesses) {
+            let regex = try NSRegularExpression(pattern: "\\b\(NSRegularExpression.escapedPattern(for: word))\\b")
             var searchStart = 0
             while searchStart < current.length {
                 try Task.checkCancellation()
@@ -337,121 +341,13 @@ final class EditTaggerRunner: @unchecked Sendable {
                 guard let match = regex.firstMatch(in: current as String, range: searchRange) else { break }
                 searchStart = NSMaxRange(match.range)
                 if SpellingEngine.isEmbeddedIdentifier(range: match.range, in: current, excludeApostrophes: true) { continue }
-                let prefix = current.substring(to: match.range.location)
-                if item.word.first?.isUppercase == true && !SpellingEngine.isSentenceStart(prefix),
-                   !SpellingEngine.calendarWords.contains(item.candidates.first ?? "") { continue }
-                guard let replacement = try spellingReplacement(item, prefix: prefix, suffix: current.substring(from: searchStart))
-                else { continue }
-                current.replaceCharacters(in: match.range, with: replacement)
-                searchStart = match.range.location + replacement.utf16.count
+                guard try prefersSplit(original: word, split: split, prefix: current.substring(to: match.range.location),
+                                       suffix: current.substring(from: searchStart)) else { continue }
+                current.replaceCharacters(in: match.range, with: split)
+                searchStart = match.range.location + split.utf16.count
             }
         }
         return current as String
-    }
-
-    private func spellingReplacement(_ written: SpellingChoices, prefix: String, suffix: String) throws -> String? {
-        let original = written.word.lowercased()
-        // Compare a capitalized word with capitalized alternatives: the
-        // sentence expects "Which" at its start, not "which".
-        var item = written
-        if written.word != original {
-            item.candidates = written.candidates.map { $0.prefix(1).uppercased() + $0.dropFirst() }
-        }
-        if let first = written.candidates.first, SpellingEngine.calendarWords.contains(first), item.word != original {
-            let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: [item.word, first])
-            guard let corrected = scores[first], corrected > -6, let unchanged = scores[item.word],
-                  corrected > unchanged + 8 else { return nil }
-            return first
-        }
-        if let first = item.candidates.first, first == original.dropLast() + "'s", original.hasSuffix("s") {
-            guard suffix.first == " ", suffix.dropFirst().first?.isLowercase == true else { return nil }
-            let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: [first, original])
-            guard let corrected = scores[first], let unchanged = scores[original],
-                  corrected > unchanged + 1 else { return nil }
-            return first
-        }
-        if let exact = item.candidates.first, exact.filter({ $0 != " " }).lowercased() == original {
-            if exact.contains(" "), try !prefersSplit(original: item.word, split: exact, prefix: prefix, suffix: suffix) {
-                return nil
-            }
-            return exact
-        }
-        let previous = prefix.split(whereSeparator: \.isWhitespace).last
-            .map { String($0).lowercased().trimmingCharacters(in: .punctuationCharacters) } ?? ""
-        let closeSuggestion = item.appleCandidates.contains {
-            spellingEngine.isCommonWord($0) && SpellingEngine.editDistanceWithin(original, $0, limit: 1)
-        }
-        let doubledLetter = closeSuggestion && item.appleCandidates.contains {
-            SpellingEngine.collapsingRepeats(original) == SpellingEngine.collapsingRepeats($0)
-        }
-        let unknown = original.count >= 5 && spellingEngine.zipfFrequency(original) == 0
-        // A known rare word is only compared with the listed suggestions.
-        let proposals: SpellingProposals? = spellingEngine.isCommonWord(original) ? nil
-            : (original, unknown)
-        // The margins for comparing real words were set with a leading space
-        // on every word, so only misspellings use the first word's own pieces.
-        let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: item.candidates,
-                                                  recoverSpelling: proposals, firstWordPieces: true)
-        var best: String?
-        var bestScore = -Double.infinity
-        for candidate in scores.keys.sorted() {
-            guard let context = scores[candidate] else { continue }
-            if closeSuggestion, !item.candidates.contains(candidate), candidate.first != original.first { continue }
-            if doubledLetter, !item.appleCandidates.contains(candidate.lowercased()),
-               SpellingEngine.qwertyDamerauDistance(original, candidate.lowercased()) > 2.5 { continue }
-            let score = context + Self.spellingEvidence(item, candidate: candidate, previous: previous)
-            if score <= bestScore { continue }
-            best = candidate
-            bestScore = score
-        }
-        if written.candidates.isEmpty, spellingEngine.zipfFrequency(original) > 0 {
-            guard let best, let context = scores[best],
-                  spellingEngine.supportsUnflaggedCorrection(of: original, to: best, score: context) else { return nil }
-            return best
-        }
-        // Even the best guess can be unlikely for a name or a regional word.
-        guard let best, best != item.word, let context = scores[best],
-              spellingEngine.supportsCorrection(of: original, to: best.lowercased(),
-                  suggested: item.appleCandidates.contains(best.lowercased()), score: context,
-                  capitalized: written.word != original) else { return nil }
-        if item.word.first?.isUppercase == true && best.first?.isLowercase == true {
-            return best.prefix(1).uppercased() + best.dropFirst()
-        }
-        return best
-    }
-
-    private static func spellingEvidence(_ item: SpellingChoices, candidate: String, previous: String) -> Double {
-        // A proposal from the sentence alone is either spelled like the
-        // original, and scored as a typing slip below, or sounds like it.
-        let original = item.word.lowercased()
-        let correction = candidate.lowercased()
-        let listed = item.candidates.contains(candidate)
-        if !listed, !SpellingEngine.isCloseSpelling(original, correction) {
-            let sound = SpellingEngine.speechKey(original)
-            return sound.count >= 3 && sound == SpellingEngine.speechKey(correction) ? 0 : -4
-        }
-        let distance = SpellingEngine.qwertyDamerauDistance(
-            original, correction, substitutionPenalty: item.appleCandidates.isEmpty ? 0.45 : 0
-        )
-        var score = SpellingEngine.channelEvidence(from: original, to: correction) - 3.8 * distance
-        let sound = SpellingEngine.phoneticKey(original)
-        if !sound.isEmpty && sound == SpellingEngine.phoneticKey(correction) { score += 2.6 }
-        if item.appleCandidates.contains(correction) { score += 1.8 }
-        if item.appleCandidates.contains(correction), original.count >= 6,
-           abs(correction.count - original.count) == 1, distance <= 0.91,
-           SpellingEngine.collapsingRepeats(original) == SpellingEngine.collapsingRepeats(correction) {
-            score += 4
-        }
-        if original.first == correction.first { score += 0.9 }
-        // An exact pronunciation is an alternative explanation to a series of
-        // key slips, not a series of additional reasons to penalize the word.
-        let softConsonant = original.first == "s" && correction.first == "c"
-        if sound.count >= 3, original.first == correction.first || softConsonant || item.appleCandidates.contains(correction),
-           SpellingEngine.speechKey(original) == SpellingEngine.speechKey(correction) {
-            score = max(score, item.appleCandidates.contains(correction) ? 0 : -1)
-        }
-        if previous.count >= 5 && previous.prefix(5) == correction.prefix(5) { score -= 5.5 }
-        return score
     }
 
     private func prefersSplit(original: String, split: String, prefix: String, suffix: String) throws -> Bool {
@@ -461,6 +357,57 @@ final class EditTaggerRunner: @unchecked Sendable {
         let extraPieces = tokenizer.encodeCandidate(original).count - tokenizer.encodeCandidate(split).count
         let minimum = split.split(separator: " ").allSatisfy { $0.count >= 4 } ? 4.0 : 2.0
         return separated - joined > minimum + Double(max(extraPieces, 0)) * 2
+    }
+
+    /// How many of the model's likeliest words are candidates for a flagged word.
+    private static let modelCandidateCount = 100
+
+    /// Decides every word the model tags `$SPELL` or Apple flags, from one
+    /// model pass, as `scripts/training/combine.py` does. `appleGuesses` maps
+    /// each word Apple flags to its guesses, best first.
+    func applySpelling(_ text: String, appleGuesses: [String: [String]]) throws -> String {
+        var words = ["$START"] + RoBERTaTokenizer.tokenizeGECToRLine(text)
+        let encoded = tokenizer.encodeGECToRWords(words, maxLength: Self.maxSequenceLength)
+        var changed = false
+        try autoreleasepool {
+            let output = try runForwardPass(tokenIds: encoded.tokenIds)
+            for (index, position) in encoded.wordStartIndices.enumerated().dropFirst() {
+                try Task.checkCancellation()
+                let typed = words[index]
+                let labelScores = try Self.row(of: output.labelLogits, at: position)
+                let tagged = labelScores.indices.max { labelScores[$0] < labelScores[$1] } == spellTagId
+                let guesses = appleGuesses[typed]
+                guard tagged || guesses != nil else { continue }
+                let scores = wordLogProbabilities(try Self.row(of: output.wordVectors, at: position))
+                var decision = SpellingDecision(typed: typed, taggedByModel: tagged, flaggedByApple: guesses != nil)
+                for identifier in Self.likeliest(Self.modelCandidateCount, in: scores) {
+                    guard let word = tokenizer.wholeWord(for: identifier) else { continue }
+                    decision.addModelWord(word, score: Double(scores[identifier]))
+                }
+                for (rank, guess) in (guesses ?? []).enumerated() {
+                    let pieces = tokenizer.encodeCandidate(guess)
+                    decision.addAppleGuess(guess, rank: rank, score: pieces.count == 1 ? Double(scores[pieces[0]]) : nil)
+                }
+                if let replacement = decision.replacement(settings: spellingSettings) {
+                    words[index] = replacement
+                    changed = true
+                }
+            }
+        }
+        return changed ? RoBERTaTokenizer.detokenizeGECToRLine(Array(words.dropFirst())) : text
+    }
+
+    /// The positions of the `count` largest values, largest first.
+    private static func likeliest(_ count: Int, in scores: [Float]) -> [Int] {
+        var best: [Int] = []
+        best.reserveCapacity(count + 1)
+        for (index, score) in scores.enumerated() {
+            if best.count == count, score <= scores[best[count - 1]] { continue }
+            let place = best.firstIndex { scores[$0] < score } ?? best.count
+            best.insert(index, at: place)
+            if best.count > count { best.removeLast() }
+        }
+        return best
     }
 
     // MARK: - Stage 2: Noisy-Channel Real-Word Confusable Resolution
@@ -689,7 +636,7 @@ final class EditTaggerRunner: @unchecked Sendable {
             guard encoded.wordStartIndices.count == inputWords.count else { break }
 
             let selectedTags = try autoreleasepool {
-                let output = try runForwardPass(tokenIds: encoded.tokenIds, maskIndex: 0)
+                let output = try runForwardPass(tokenIds: encoded.tokenIds)
                 return try decodeEditTags(
                     output: output,
                     words: inputWords,
@@ -785,7 +732,8 @@ final class EditTaggerRunner: @unchecked Sendable {
                         bestIdx = Self.keepLabelId
                     }
 
-                    let tag = bestIdx < editTags.count ? editTags[bestIdx] : "$KEEP"
+                    // The spelling stage has already decided the words tagged $SPELL.
+                    let tag = bestIdx < editTags.count && bestIdx != spellTagId ? editTags[bestIdx] : "$KEEP"
                     chosenTags.append(pBest < 0.88 && Self.needsStrongEvidence(tag, for: word) ? "$KEEP" : tag)
                 }
             }
@@ -1043,9 +991,6 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     // MARK: - CoreML Forward Pass & Exact Mmap'd MLM Log-Probability Math
 
-    /// Computes exact RoBERTa MLM log-probabilities for every candidate (supporting both
-    /// 1-subtoken and multi-subtoken words like `lessor` or `savor`) using the mmap'd
-    /// FP16 word embeddings (`0 MB` extra dirty RAM) and exact `logSumExp` normalization.
     private func encodeMaskedWindow(
         prefix: String,
         suffix: String,
@@ -1081,15 +1026,12 @@ final class EditTaggerRunner: @unchecked Sendable {
         prefix: String,
         suffix: String,
         candidates: [String],
-        needsAbsoluteLogProb: Bool = true,
-        recoverSpelling: SpellingProposals? = nil,
-        firstWordPieces: Bool = false
+        needsAbsoluteLogProb: Bool = true
     ) throws -> [String: Double] {
         var singleSubword: [(String, Int)] = []
         var multiSubword: [(String, [Int])] = []
-        let startsText = firstWordPieces && prefix.allSatisfy(\.isWhitespace)
         for candidate in candidates {
-            let subtokens = tokenizer.encodeCandidate(candidate, startsText: startsText)
+            let subtokens = tokenizer.encodeCandidate(candidate)
             if subtokens.count == 1 {
                 singleSubword.append((candidate, subtokens[0]))
             } else if subtokens.count > 1 && subtokens.count <= 4 {
@@ -1102,28 +1044,19 @@ final class EditTaggerRunner: @unchecked Sendable {
         let canUseRawLogits = !needsAbsoluteLogProb && multiSubword.isEmpty
 
         var scores: [String: Double] = [:]
-        if !singleSubword.isEmpty || recoverSpelling != nil,
+        if !singleSubword.isEmpty,
            let (tokenIds, maskIdx) = encodeMaskedWindow(prefix: prefix, suffix: suffix, maskCount: 1)
         {
-            let mlmVector = try runForwardPassMLMOnly(tokenIds: tokenIds, maskIndex: maskIdx)
-            let targetIds = singleSubword.map(\.1)
-            let logProbs = canUseRawLogits
-                ? rawCandidateLogits(mlmVector: mlmVector, targetIds: targetIds)
-                : exactLogSoftmax(mlmVector: mlmVector, targetIds: targetIds, includeLikely: recoverSpelling != nil)
-            for (candidate, tokenId) in singleSubword {
-                if let lp = logProbs[tokenId] {
-                    scores[candidate] = lp
+            let wordVector = try runForwardPassWordVector(tokenIds: tokenIds, at: maskIdx)
+            if canUseRawLogits {
+                let logits = rawCandidateLogits(mlmVector: wordVector, targetIds: singleSubword.map(\.1))
+                for (candidate, tokenId) in singleSubword {
+                    scores[candidate] = logits[tokenId]
                 }
-            }
-            if let (original, includeSounds) = recoverSpelling {
-                // The listed suggestions are ranked without the sentence. Also
-                // consider each likely word here that is spelled like the original.
-                for (identifier, score) in logProbs where score >= -7 {
-                    guard let word = tokenizer.wholeWord(for: identifier), word != original,
-                          spellingEngine.isCommonWord(word), !Self.fixedMeaning.contains(word),
-                          SpellingEngine.isCloseSpelling(original, word)
-                            || (includeSounds && SpellingEngine.soundsSimilar(original, word)) else { continue }
-                    scores[word] = score
+            } else {
+                let logProbabilities = wordLogProbabilities(wordVector)
+                for (candidate, tokenId) in singleSubword {
+                    scores[candidate] = Double(logProbabilities[tokenId])
                 }
             }
         }
@@ -1139,9 +1072,8 @@ final class EditTaggerRunner: @unchecked Sendable {
             var workingIds = baseIds
             var totalLogProb = 0.0
             for (offset, targetId) in subtokens.enumerated() {
-                let mlmVector = try runForwardPassMLMOnly(tokenIds: workingIds, maskIndex: firstMaskIdx + offset)
-                let lp = exactLogSoftmax(mlmVector: mlmVector, targetIds: [targetId])[targetId] ?? -25.0
-                totalLogProb += lp
+                let wordVector = try runForwardPassWordVector(tokenIds: workingIds, at: firstMaskIdx + offset)
+                totalLogProb += Double(wordLogProbabilities(wordVector)[targetId])
                 workingIds[firstMaskIdx + offset] = targetId
             }
             scores[candidate] = totalLogProb
@@ -1169,93 +1101,96 @@ final class EditTaggerRunner: @unchecked Sendable {
     }
 
     /// Computes exact `log_softmax` over all 50,265 RoBERTa vocabulary tokens using hardware-accelerated
-    /// `vImageConvert_Planar16FtoPlanarF` + `vDSP_mmul` in 2,048-row tiles (0 persistent RAM, ~2 ms).
-    private func exactLogSoftmax(mlmVector: [Float], targetIds: [Int], includeLikely: Bool = false) -> [Int: Double] {
-        let vocabCount = 50_265
+    /// `vImageConvert_Planar16FtoPlanarF` + `vDSP_mmul` in 2,048-row tiles (~2 ms).
+    private func wordLogProbabilities(_ wordVector: [Float]) -> [Float] {
+        let vocabCount = mlmDecoderBias.count
         let hidden = Self.hiddenSize
         let chunkRows = 2_048
         var tileBuffer = [Float](repeating: 0, count: chunkRows * hidden)
-        var chunkLogits = [Float](repeating: 0, count: chunkRows)
-        var targetLogits: [Int: Float] = [:]
-        let targetSet = Set(targetIds)
-
-        var maxLogit: Float = -Float.greatestFiniteMagnitude
-        var sumExp: Double = 0.0
+        var logits = [Float](repeating: 0, count: vocabCount)
 
         wordEmbeddingsData.withUnsafeBytes { rawBuffer in
             guard let baseRaw = rawBuffer.baseAddress else { return }
-
-            var rowStart = 0
-            while rowStart < vocabCount {
-                let rows = min(chunkRows, vocabCount - rowStart)
-                let srcPtr = UnsafeMutableRawPointer(mutating: baseRaw.advanced(by: rowStart * hidden * MemoryLayout<Float16>.stride))
-                tileBuffer.withUnsafeMutableBytes { dstBytes in
-                    var srcV = vImage_Buffer(
-                        data: srcPtr,
-                        height: vImagePixelCount(rows),
-                        width: vImagePixelCount(hidden),
-                        rowBytes: hidden * MemoryLayout<Float16>.stride
-                    )
-                    var dstV = vImage_Buffer(
-                        data: dstBytes.baseAddress!,
-                        height: vImagePixelCount(rows),
-                        width: vImagePixelCount(hidden),
-                        rowBytes: hidden * MemoryLayout<Float>.stride
-                    )
-                    vImageConvert_Planar16FtoPlanarF(&srcV, &dstV, 0)
-                }
-
-                vDSP_mmul(
-                    tileBuffer, 1,
-                    mlmVector, 1,
-                    &chunkLogits, 1,
-                    vDSP_Length(rows), 1, vDSP_Length(hidden)
-                )
-
-                for i in 0..<rows {
-                    let tokenId = rowStart + i
-                    let bias = tokenId < mlmDecoderBias.count ? mlmDecoderBias[tokenId] : 0.0
-                    let logit = chunkLogits[i] + bias
-                    if targetSet.contains(tokenId) || (includeLikely && logit >= maxLogit - 7) {
-                        targetLogits[tokenId] = logit
+            logits.withUnsafeMutableBufferPointer { logitsPointer in
+                var rowStart = 0
+                while rowStart < vocabCount {
+                    let rows = min(chunkRows, vocabCount - rowStart)
+                    let srcPtr = UnsafeMutableRawPointer(mutating: baseRaw.advanced(by: rowStart * hidden * MemoryLayout<Float16>.stride))
+                    tileBuffer.withUnsafeMutableBytes { dstBytes in
+                        var srcV = vImage_Buffer(
+                            data: srcPtr,
+                            height: vImagePixelCount(rows),
+                            width: vImagePixelCount(hidden),
+                            rowBytes: hidden * MemoryLayout<Float16>.stride
+                        )
+                        var dstV = vImage_Buffer(
+                            data: dstBytes.baseAddress!,
+                            height: vImagePixelCount(rows),
+                            width: vImagePixelCount(hidden),
+                            rowBytes: hidden * MemoryLayout<Float>.stride
+                        )
+                        vImageConvert_Planar16FtoPlanarF(&srcV, &dstV, 0)
                     }
-                    if logit > maxLogit {
-                        if sumExp > 0 {
-                            sumExp *= exp(Double(maxLogit - logit))
-                        }
-                        maxLogit = logit
-                    }
-                    sumExp += exp(Double(logit - maxLogit))
+                    vDSP_mmul(
+                        tileBuffer, 1,
+                        wordVector, 1,
+                        logitsPointer.baseAddress! + rowStart, 1,
+                        vDSP_Length(rows), 1, vDSP_Length(hidden)
+                    )
+                    rowStart += rows
                 }
-                rowStart += rows
             }
         }
 
-        let logZ = Double(maxLogit) + log(max(sumExp, 1e-30))
-        var result: [Int: Double] = [:]
-        for (tokenId, logit) in targetLogits {
-            result[tokenId] = Double(logit) - logZ
+        var maxLogit: Float = -Float.greatestFiniteMagnitude
+        for index in 0..<vocabCount {
+            logits[index] += mlmDecoderBias[index]
+            maxLogit = max(maxLogit, logits[index])
         }
-        return result
+        var sumExp = 0.0
+        for logit in logits { sumExp += exp(Double(logit - maxLogit)) }
+        let logZ = maxLogit + Float(log(sumExp))
+        for index in 0..<vocabCount { logits[index] -= logZ }
+        return logits
     }
 
     /// Runs one CoreML pass inside an `autoreleasepool` and returns only the 768-element
-    /// `mlmVector`, immediately freeing the 1.28 MB `logits_labels` output tensor.
-    private func runForwardPassMLMOnly(tokenIds: [Int], maskIndex: Int) throws -> [Float] {
+    /// word vector at one position, immediately freeing the 1.28 MB `logits_labels` output tensor.
+    private func runForwardPassWordVector(tokenIds: [Int], at position: Int) throws -> [Float] {
         try autoreleasepool {
-            try runForwardPass(tokenIds: tokenIds, maskIndex: maskIndex).mlmVector
+            try Self.row(of: runForwardPass(tokenIds: tokenIds).wordVectors, at: min(position, Self.maxSequenceLength - 1))
         }
     }
 
-    private func runForwardPass(tokenIds: [Int], maskIndex: Int) throws -> PassOutput {
+    /// One position's values from a (1, L, N) model output.
+    private static func row(of array: MLMultiArray, at position: Int) throws -> [Float] {
+        let count = array.shape[2].intValue
+        let strides = array.strides.map(\.intValue)
+        var row = [Float](repeating: 0, count: count)
+        switch array.dataType {
+        case .float16:
+            array.withUnsafeBytes { raw in
+                let values = raw.bindMemory(to: Float16.self)
+                for index in 0..<count { row[index] = Float(values[position * strides[1] + index * strides[2]]) }
+            }
+        case .float32:
+            array.withUnsafeBytes { raw in
+                let values = raw.bindMemory(to: Float.self)
+                for index in 0..<count { row[index] = values[position * strides[1] + index * strides[2]] }
+            }
+        default:
+            throw RunnerError.predictionFailed("Unexpected CoreML output dataType")
+        }
+        return row
+    }
+
+    private func runForwardPass(tokenIds: [Int]) throws -> PassOutput {
         let fixedLen = Self.maxSequenceLength
         let seqLen = min(tokenIds.count, fixedLen)
         let hidden = Self.hiddenSize
 
         let embedsArray = try MLMultiArray(shape: [1, NSNumber(value: fixedLen), NSNumber(value: hidden)], dataType: .float16)
         let maskArray = try MLMultiArray(shape: [1, NSNumber(value: fixedLen)], dataType: .float16)
-        let maskIndexArray = try MLMultiArray(shape: [1], dataType: .int32)
-        maskIndexArray[0] = NSNumber(value: Int32(min(maskIndex, fixedLen - 1)))
 
         embedsArray.withUnsafeMutableBytes { embedRaw, _ in
             maskArray.withUnsafeMutableBytes { maskRaw, _ in
@@ -1284,34 +1219,16 @@ final class EditTaggerRunner: @unchecked Sendable {
         let provider = try MLDictionaryFeatureProvider(dictionary: [
             "token_embeds": MLFeatureValue(multiArray: embedsArray),
             "attention_mask": MLFeatureValue(multiArray: maskArray),
-            "mask_index": MLFeatureValue(multiArray: maskIndexArray),
         ])
 
         let prediction = try model.prediction(from: provider)
         guard let labelLogits = prediction.featureValue(for: "logits_labels")?.multiArrayValue,
               let detectLogits = prediction.featureValue(for: "logits_d")?.multiArrayValue,
-              let mlmArray = prediction.featureValue(for: "mlm_vec")?.multiArrayValue
+              let wordVectors = prediction.featureValue(for: "mlm_vec")?.multiArrayValue
         else {
             throw RunnerError.predictionFailed("Missing expected output tensors")
         }
-
-        var mlmVec = [Float](repeating: 0, count: hidden)
-        switch mlmArray.dataType {
-        case .float16:
-            mlmArray.withUnsafeBytes { raw in
-                let ptr = raw.bindMemory(to: Float16.self)
-                for i in 0..<hidden { mlmVec[i] = Float(ptr[i]) }
-            }
-        case .float32:
-            mlmArray.withUnsafeBytes { raw in
-                let ptr = raw.bindMemory(to: Float.self)
-                for i in 0..<hidden { mlmVec[i] = ptr[i] }
-            }
-        default:
-            throw RunnerError.predictionFailed("Unexpected mlm_vec dataType")
-        }
-
-        return PassOutput(labelLogits: labelLogits, detectLogits: detectLogits, mlmVector: mlmVec)
+        return PassOutput(labelLogits: labelLogits, detectLogits: detectLogits, wordVectors: wordVectors)
     }
 
     private static func loadVerbForms(at url: URL) throws -> [String: String] {

@@ -5,17 +5,17 @@ import AppKit
 import UIKit
 #endif
 
-/// Layer 1 of SimplePolish's blended cleanup pipeline: combines Apple's on-device
-/// spell-checker with keyboard-layout-weighted edit distance (QWERTY), phonetic
+/// The word knowledge the cleanup pipeline's rules share: Apple's on-device
+/// spell-checker, keyboard-layout-weighted edit distance (QWERTY), phonetic
 /// matching (simplified Double Metaphone), a compact modern English lexicon, and
-/// general English confusable/homophone groups.
+/// general English confusable/homophone groups. `SpellingDecision` chooses
+/// the replacement for a misspelled word.
 ///
 /// Pure Swift, ~4 MB RAM when indexed, <2 ms per paragraph, shared by iPhone and Mac.
 final class SpellingEngine: @unchecked Sendable {
     private let frequencies: [String: Float]
     private let candidateWords: Set<String>
     private let byPhonetic: [String: [String]]
-    private let byLength: [Int: [String]]
 
     /// Loads a tab-separated `word\tzipf[\tis_candidate]` lexicon file.
     /// Every word's `zipf` protects modern English vocabulary (`normies`, `backend`, `debugging`,
@@ -26,7 +26,6 @@ final class SpellingEngine: @unchecked Sendable {
         var freqs: [String: Float] = [:]
         var candidates = Set<String>()
         var phonetic: [String: [String]] = [:]
-        var lengthBuckets: [Int: [String]] = [:]
         freqs.reserveCapacity(65_000)
         candidates.reserveCapacity(45_000)
 
@@ -38,7 +37,6 @@ final class SpellingEngine: @unchecked Sendable {
             freqs[word] = zipf
             if isCandidate {
                 candidates.insert(word)
-                lengthBuckets[word.count, default: []].append(word)
                 let code = Self.phoneticKey(word)
                 if !code.isEmpty {
                     phonetic[code, default: []].append(word)
@@ -48,7 +46,6 @@ final class SpellingEngine: @unchecked Sendable {
         self.frequencies = freqs
         self.candidateWords = candidates
         self.byPhonetic = phonetic
-        self.byLength = lengthBuckets
     }
 
     func zipfFrequency(_ word: String) -> Float {
@@ -67,99 +64,6 @@ final class SpellingEngine: @unchecked Sendable {
                 && (sound.count >= 3 || word.last == $0.last)
                 && $0.last != "s" && zipfFrequency($0) >= 3.6 && Self.editDistanceWithin(word, $0, limit: 2)
         }
-    }
-
-    /// Suggests ranked replacement candidates for a misspelled word by blending
-    /// Apple spell-checker guesses, phonetic matches, and QWERTY edit distance.
-    func suggest(for word: String, appleGuesses: [String] = [], limit: Int = 5) -> [String] {
-        let lower = word.lowercased()
-        let length = lower.count
-        guard length >= 2 else { return [] }
-
-        var pool = Set<String>()
-        var appleCasing: [String: String] = [:]
-        var appleRank: [String: Int] = [:]
-        for (index, guess) in appleGuesses.enumerated() {
-            let trimmedGuess = guess.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmedGuess.isEmpty else { continue }
-            if trimmedGuess.contains(" ") && trimmedGuess.replacingOccurrences(of: " ", with: "").lowercased() != lower {
-                continue
-            }
-            let guessLower = trimmedGuess.lowercased()
-            pool.insert(guessLower)
-            if appleCasing[guessLower] == nil { appleCasing[guessLower] = trimmedGuess }
-            if appleRank[guessLower] == nil { appleRank[guessLower] = index }
-        }
-
-        let targetCode = Self.phoneticKey(lower)
-        if !targetCode.isEmpty {
-            for candidate in byPhonetic[targetCode] ?? [] {
-                pool.insert(candidate)
-            }
-            if targetCode.count >= 3, let targetFirst = targetCode.first {
-                for (code, words) in byPhonetic where code.first == targetFirst && abs(code.count - targetCode.count) <= 2 {
-                    if Self.editDistanceWithin(targetCode, code, limit: 2) {
-                        for candidate in words.prefix(25) { pool.insert(candidate) }
-                    }
-                }
-            }
-        }
-
-        let maxLengthDiff = length >= 6 ? 2 : 1
-        let lowerChars = Set(lower)
-        let firstChar = lower.first
-        let secondChar = lower.dropFirst().first
-        for candidateLength in max(2, length - maxLengthDiff)...(length + maxLengthDiff) {
-            for candidate in byLength[candidateLength] ?? [] {
-                guard (frequencies[candidate] ?? 0) >= 2.6 else { continue }
-                let candFirst = candidate.first
-                let startsNearby = candFirst == firstChar || candFirst == secondChar
-                if !startsNearby {
-                    let overlap = candidate.reduce(0) { $0 + (lowerChars.contains($1) ? 1 : 0) }
-                    guard Double(overlap) >= Double(min(length, candidateLength)) * 0.5 else { continue }
-                }
-                pool.insert(candidate)
-            }
-        }
-
-        let maxDistance: Double = length >= 7 ? 3.6 : (length >= 5 ? 2.6 : 1.8)
-        var scored: [(word: String, score: Double)] = []
-        scored.reserveCapacity(pool.count)
-
-        for candidate in pool where candidate != lower {
-            let zipf = frequencies[candidate] ?? 0
-            let rank = appleRank[candidate]
-            if zipf < 1.8 && rank == nil { continue }
-            let distance = Self.qwertyDamerauDistance(lower, candidate, maxCost: maxDistance + 1.2)
-            let candCode = Self.phoneticKey(candidate)
-            var phoneticBonus = 0.0
-            if !targetCode.isEmpty && targetCode == candCode {
-                phoneticBonus = -0.95
-            } else if !targetCode.isEmpty && targetCode.first == candCode.first && Self.editDistanceWithin(targetCode, candCode, limit: 1) {
-                phoneticBonus = -0.45
-            }
-            if distance > maxDistance && phoneticBonus == 0.0 && rank == nil { continue }
-
-            let firstBonus = candidate.first == firstChar ? -0.25 : 0.0
-            let freqBonus = -0.22 * Double(max(0, zipf - 2.0))
-            let appleBonus = rank.map { -0.35 + 0.06 * Double($0) } ?? 0.0
-            scored.append((candidate, distance + phoneticBonus + firstBonus + freqBonus + appleBonus))
-        }
-
-        scored.sort { $0.score == $1.score ? $0.word < $1.word : $0.score < $1.score }
-        var results: [String] = []
-        var seen = Set<String>()
-        for entry in scored.prefix(limit) {
-            var display = appleCasing[entry.word] ?? entry.word
-            if word.first?.isUppercase == true && display.first?.isLowercase == true {
-                display = display.prefix(1).uppercased() + display.dropFirst()
-            }
-            let key = display.lowercased()
-            if seen.insert(key).inserted {
-                results.append(display)
-            }
-        }
-        return results
     }
 
     /// Returns true if the match sits inside a URL, dotted filename (`llama.cpp`),
@@ -198,185 +102,43 @@ final class SpellingEngine: @unchecked Sendable {
         return false
     }
 
-    /// An absent key means Apple didn't flag the word. An empty list means it
-    /// did, but had no guesses. Gaps in our small lexicon aren't typos: an
-    /// unflagged word is only offered what the sentence itself predicts.
-    /// Runs off the main actor so phonetic/QWERTY scoring never blocks the keyboard UI thread.
-    func spellingCandidates(
-        for text: String,
-        appleMap: [String: [String]],
-        maxWords: Int = 12
-    ) -> [(word: String, candidates: [String], appleCandidates: Set<String>)] {
-        guard !text.isEmpty else { return [] }
+    /// Words in `text` that are two words typed without the space between
+    /// them, each with the two words. `appleMap` holds Apple's guesses for
+    /// the words it flags. No single model tag splits a word in two.
+    func missingSpaces(in text: String, appleMap: [String: [String]]) -> [(word: String, split: String)] {
         let nsText = text as NSString
-        var results: [(word: String, candidates: [String], appleCandidates: Set<String>)] = []
-        var unflagged: [(word: String, candidates: [String], appleCandidates: Set<String>)] = []
+        var results: [(word: String, split: String)] = []
         var seen = Set<String>()
-
-        guard let regex = try? NSRegularExpression(pattern: "\\b[A-Za-z]{3,}\\b") else { return [] }
-        let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
-        for match in matches {
-            if results.count >= maxWords { break }
-            if Self.isEmbeddedIdentifier(range: match.range, in: nsText, excludeApostrophes: true) {
-                continue
-            }
-
+        for match in Self.spacedWord.matches(in: text, range: NSRange(location: 0, length: nsText.length)) {
+            if Self.isEmbeddedIdentifier(range: match.range, in: nsText, excludeApostrophes: true) { continue }
             let word = nsText.substring(with: match.range)
             let lower = word.lowercased()
-            guard !seen.contains(lower),
-                  !Self.skippedLowercaseAcronyms.contains(lower),
-                  !Self.uppercasedTechAcronyms.contains(lower),
-                  Self.mixedCaseBrands[lower] == nil
-            else { continue }
-            guard !word.dropFirst().contains(where: \.isUppercase) else { continue }
+            guard !seen.contains(lower), !Self.uppercasedTechAcronyms.contains(lower), Self.mixedCaseBrands[lower] == nil,
+                  !word.dropFirst().contains(where: \.isUppercase) else { continue }
             let suggestions = appleMap[word]
-            if word != lower, Self.isSentenceStart(nsText.substring(to: match.range.location)),
-               let split = missingSpace(in: lower, suggestions: nil),
-               split.split(separator: " ").allSatisfy({ Self.boundaryWords.contains(String($0)) }) {
-                let title = split.prefix(1).uppercased() + split.dropFirst()
-                seen.insert(lower)
-                results.append((word, [title], [title]))
-                continue
+            let startsSentence = word != lower && Self.isSentenceStart(nsText.substring(to: match.range.location))
+            var split: String?
+            if startsSentence, let parts = missingSpace(in: lower, suggestions: nil),
+               parts.split(separator: " ").allSatisfy({ Self.boundaryWords.contains(String($0)) }) {
+                split = parts.prefix(1).uppercased() + parts.dropFirst()
+            } else if startsSentence, let first = suggestions?.first, first.contains(" "), first.filter({ $0 != " " }) == word {
+                split = first
+            } else if word == lower, !candidateWords.contains(lower) || (word.hasPrefix("out") && zipfFrequency(lower) < 3.5) {
+                split = missingSpace(in: lower, suggestions: suggestions)
             }
-            if let first = suggestions?.first, first.contains(" "), first.filter({ $0 != " " }) == word,
-               word != lower, Self.isSentenceStart(nsText.substring(to: match.range.location)) {
-                seen.insert(lower)
-                results.append((word, [first], [first]))
-                continue
-            }
-            if word == lower, (!candidateWords.contains(lower) || (word.hasPrefix("out") && zipfFrequency(lower) < 3.5)),
-               let split = missingSpace(in: lower, suggestions: suggestions) {
-                seen.insert(lower)
-                results.append((word, [split], [split]))
-                continue
-            }
-            let wordZipf = frequencies[lower] ?? 0
-            guard let appleGuesses = suggestions else {
-                // Apple accepts fragments of foreign phrases and names, such
-                // as "bak" and "pas". With no suggestions, only a word the
-                // sentence strongly expects can replace one of these.
-                // Each costs a model pass, and must not crowd out flagged words.
-                if word == lower, wordZipf > 0, wordZipf < 3.9, !candidateWords.contains(lower), unflagged.count < 4 {
-                    seen.insert(lower)
-                    unflagged.append((word, [], []))
-                }
-                continue
-            }
-            if word == lower, word.hasSuffix("s"), let first = appleGuesses.first,
-               first == word.dropLast() + "'s", isCommonWord(String(word.dropLast())),
-               !isCommonWord(word) || Self.irregularPossessives.contains(word) {
-                seen.insert(lower)
-                results.append((word, [first], [first]))
-                continue
-            }
-            // A last name often appears near the end of a suggestion list
-            // for an ordinary word. Don't promote it above the common spelling.
-            if word == lower, !hasStrongSpellingSuggestion(for: word, suggestions: suggestions),
-               !candidateWords.contains(lower) || appleGuesses.first?.lowercased() == lower,
-               let name = appleGuesses.first(where: { $0.lowercased() == lower && $0 != word }) {
-                seen.insert(lower)
-                results.append((word, [name], [lower]))
-                continue
-            }
-            // Protect known modern English words (`normies`, `backend`, `debugging`, `codebase`, `lidar`, `handover`),
-            // while still catching frequent internet misspellings flagged by Apple (`independant`, `calender`)
-            // that are NOT in our clean candidate dictionary and have a very close Apple correction.
-            if candidateWords.contains(lower) && wordZipf >= 2.2 {
-                // The lexicon also holds rare entries Apple rejects, such as "lak".
-                // Offer only far more common suggestions one letter away.
-                let fixes = word == lower && wordZipf < 3 ? appleGuesses.filter {
-                    isCommonWord($0) && zipfFrequency($0) >= wordZipf + 1.5 && Self.editDistanceWithin(lower, $0, limit: 1)
-                } : []
-                guard !fixes.isEmpty else { continue }
-                seen.insert(lower)
-                results.append((word, fixes, Set(fixes)))
-                continue
-            }
-            if wordZipf >= 2.2 {
-                let hasCloseAppleFix = appleGuesses.contains {
-                    let g = $0.lowercased()
-                    return g != lower && Self.qwertyDamerauDistance(lower, g, maxCost: 1.5) <= 0.90 && (frequencies[g] ?? 0) > wordZipf + 0.8
-                }
-                if !hasCloseAppleFix { continue }
-            }
-
-            if word.first?.isUppercase == true {
-                if let first = appleGuesses.first, first.count >= 5, Self.calendarWords.contains(first),
-                   nsText.substring(to: match.range.location).range(of: #"(?i)\b(?:on|in|by|until|from|next|last|this|for) $"#,
-                                                                     options: .regularExpression) != nil,
-                   Self.editDistanceWithin(lower, first.lowercased(), limit: 2) {
-                    results.append((word, [first], [first.lowercased()]))
-                    seen.insert(lower)
-                    continue
-                }
-                // A sentence can start with an unfamiliar name. Require a close
-                // first suggestion that's a common word, not a different name.
-                guard Self.isSentenceStart(nsText.substring(to: match.range.location)) else { continue }
-                if let first = appleGuesses.first?.lowercased(), candidateWords.contains(first),
-                   zipfFrequency(first) >= 4,
-                   isLikelyTypingSlip(lower, correction: first) ||
-                     (appleGuesses.count == 1 && Self.isSingleKeySlip(lower, correction: first)) {
-                    results.append((word, [first], [first]))
-                    seen.insert(lower)
-                    continue
-                }
-                // Otherwise let the sentence choose among the commonest words
-                // a dropped, swapped or neighbouring key away ("Wich", "Which").
-                // A different letter on a distant key is more often a name ("Dav").
-                let nearby = appleGuesses.map { $0.lowercased() }.filter {
-                    candidateWords.contains($0) && zipfFrequency($0) >= 5.5 && Self.editDistanceWithin(lower, $0, limit: 1)
-                        && Self.qwertyDamerauDistance(lower, $0) <= ($0.count == lower.count ? 0.5 : 1)
-                }
-                guard !nearby.isEmpty else { continue }
-                results.append((word, nearby, Set(nearby)))
-                seen.insert(lower)
-                continue
-            }
-
-            let unknown = wordZipf == 0 && word.count >= 5
-            let ranked = plausibleSpellings(for: word, appleGuesses: appleGuesses, includeSounds: unknown)
-            guard !ranked.isEmpty || unknown else { continue }
+            guard let split else { continue }
             seen.insert(lower)
-            results.append((word, ranked, Set(appleGuesses.map { $0.lowercased() })))
+            results.append((word, split))
         }
-        return results + unflagged
+        return results
     }
 
-    private func plausibleSpellings(for word: String, appleGuesses: [String], includeSounds: Bool) -> [String] {
-        let proposed = suggest(for: word, appleGuesses: appleGuesses, limit: 12)
-        let ranked = proposed.prefix(6).filter {
-            Self.plausibleCorrection(of: word, to: $0.lowercased(), suggested: appleGuesses.contains($0))
-        }
-        if word.count == 4, let first = appleGuesses.first, !ranked.contains(first), isCommonWord(first),
-           Self.phoneticKey(word) == Self.phoneticKey(first), word.suffix(3) == first.suffix(3) {
-            return ranked + [first]
-        }
-        guard includeSounds else { return ranked }
-        let sound = Self.phoneticKey(word)
-        let matches = byPhonetic[sound, default: []].prefix(24)
-        var considered = Set(ranked)
-        var alternatives: [String] = []
-        for candidate in appleGuesses + proposed + Array(matches) {
-            guard considered.insert(candidate).inserted, isCommonWord(candidate) else { continue }
-            let sharedEnding = candidate == appleGuesses.first && word.count >= 8
-                && candidate.suffix(5) == word.suffix(5) && Self.phoneticKey(candidate).first == sound.first
-            if !sharedEnding && !Self.soundsSimilar(word, candidate) { continue }
-            alternatives.append(candidate)
-            if alternatives.count == 3 { break }
-        }
-        return ranked + alternatives
-    }
+    private static let spacedWord = try! NSRegularExpression(pattern: #"\b[A-Za-z]{3,}\b"#)
 
     private func hasStrongSpellingSuggestion(for word: String, suggestions: [String]?) -> Bool {
         guard let first = suggestions?.first, isCommonWord(first) else { return false }
         return Self.editDistanceWithin(word, first, limit: 1)
     }
-
-    static let calendarWords: Set<String> = [
-        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
-        "January", "February", "March", "April", "May", "June", "July", "August",
-        "September", "October", "November", "December",
-    ]
 
     // Without an explicit suggestion, require a common boundary word.
     // Two dictionary entries alone would break compounds and names.
@@ -409,90 +171,6 @@ final class SpellingEngine: @unchecked Sendable {
             if min(zipfFrequency(first), zipfFrequency(second)) >= 5.5 { return split }
         }
         return nil
-    }
-
-    /// Whether a word Apple accepted, but no dictionary of ours lists, may
-    /// become a common word the sentence strongly expects. Only a dropped
-    /// key or two swapped keys count; slang and names differ by more.
-    func supportsUnflaggedCorrection(of original: String, to correction: String, score: Double) -> Bool {
-        guard score >= -3, zipfFrequency(correction) >= 4,
-              zipfFrequency(correction) >= zipfFrequency(original) + 1 else { return false }
-        if original.count == correction.count { return original.sorted() == correction.sorted()
-            && Self.qwertyDamerauDistance(original, correction) < 0.5 }
-        guard correction.count == original.count + 1 else { return false }
-        return correction.indices.contains { index in
-            var shorter = correction
-            shorter.remove(at: index)
-            return shorter == original
-        }
-    }
-
-    func supportsCorrection(of original: String, to correction: String, suggested: Bool, score: Double,
-                            capitalized: Bool = false) -> Bool {
-        // A suggestion outside the dictionary is as likely a name or a rare
-        // word as the original ("leamington" for "lamington"). Keep the
-        // writer's word unless the sentence expects the other one.
-        if !isCommonWord(correction), score < -8 { return false }
-        // A short capitalized word may be a name such as "Mor". Unless two of
-        // its letters are swapped, the sentence must clearly expect the other word.
-        if capitalized, original.count <= 4, score < -2, original.sorted() != correction.sorted() { return false }
-        if original.count <= 4, original.first != correction.first, score < -6 { return false }
-        if suggested, zipfFrequency(original) == 0, Self.isSingleKeySlip(original, correction: correction) { return true }
-        if zipfFrequency(original) >= 1.85, score < -7.5 {
-            return suggested && original.count >= 6 && score >= -12 &&
-                Self.channelEvidence(from: original, to: correction) >= 2
-        }
-        // Several independent neighbouring-key slips in a long word can
-        // leave Apple without a suggestion and the word split into pieces.
-        if original.count >= 8, original.count == correction.count, original.prefix(2) == correction.prefix(2),
-           original.last == correction.last, zipfFrequency(correction) >= 4,
-           Self.qwertyDamerauDistance(original, correction) <= 0.22 * Double(original.count) { return true }
-        if original.count >= 5, !suggested, score < -10,
-           Self.speechKey(original) != Self.speechKey(correction),
-           !isLikelyTypingSlip(original, correction: correction) { return false }
-        if suggested, original.count >= 5, original.first == correction.first,
-           Self.phoneticKey(original) == Self.phoneticKey(correction),
-           Self.editDistanceWithin(original, correction, limit: 1) { return true }
-        // Long words may be scored as several pieces. For a short unknown
-        // word, a weak prediction needs a transposition or a repeated letter.
-        if original.count >= 8 || score >= -12 { return true }
-        return isLikelyTypingSlip(original, correction: correction)
-    }
-
-    private static func isSingleKeySlip(_ word: String, correction: String) -> Bool {
-        word.count >= 5 && word.count == correction.count && word.first == correction.first
-            && qwertyDamerauDistance(word, correction) < 0.5
-    }
-
-    private func isLikelyTypingSlip(_ original: String, correction: String) -> Bool {
-        let distance = Self.qwertyDamerauDistance(original, correction)
-        if distance <= 0.9 && (frequencies[original] != nil || original.sorted() == correction.sorted()) { return true }
-        // Doubled or missing consonants preserve the rest of the spelling.
-        guard original.count >= 6, distance <= 1.8 else { return false }
-        return Self.collapsingRepeats(original) == Self.collapsingRepeats(correction)
-    }
-
-    static func collapsingRepeats(_ word: String) -> String {
-        word.reduce(into: "") { if $0.last != $1 { $0.append($1) } }
-    }
-
-    /// Context favors ordinary words over names. Require independent evidence
-    /// from the spelling, sound, or keyboard before comparing probabilities.
-    static func plausibleCorrection(of word: String, to candidate: String, suggested: Bool) -> Bool {
-        if candidate.contains(" ") || candidate.contains("-") { return false }
-        let distance = qwertyDamerauDistance(word, candidate)
-        if distance <= 1 { return true }
-        if suggested, word.count >= 5, word.last == candidate.last,
-           phoneticKey(word) == phoneticKey(candidate), distance <= 2.5 { return true }
-        guard word.first == candidate.first else { return false }
-        let relativeDistance = distance / Double(word.count)
-        if suggested && word.count >= 5 && candidate.hasPrefix(word.prefix(3)) && relativeDistance <= 0.26 { return true }
-        if suggested && word.last == candidate.last && relativeDistance <= 0.35 { return true }
-        if word.last == candidate.last && relativeDistance <= 0.30, phoneticKey(word) == phoneticKey(candidate) { return true }
-        guard word.count >= 8 else { return false }
-        if candidate.hasPrefix(word.prefix(3)) && candidate.hasSuffix(word.suffix(4)) { return true }
-        return candidate.hasPrefix(word.prefix(2)) && relativeDistance <= 0.22
-            && (word.last == candidate.last || candidate.hasPrefix(word.prefix(4)))
     }
 
     static func isSentenceStart(_ prefix: String) -> Bool {
@@ -545,7 +223,7 @@ final class SpellingEngine: @unchecked Sendable {
             #else
             let rawGuesses: [String] = []
             #endif
-            output[word] = Array(rawGuesses.prefix(5))
+            output[word] = Array(rawGuesses.prefix(8))
         }
         return output
     }
@@ -1074,16 +752,4 @@ final class SpellingEngine: @unchecked Sendable {
         "waymo": "Waymo",
     ]
 
-    static let skippedLowercaseAcronyms: Set<String> = [
-        "svg", "api", "cli", "sql", "llm", "llms", "gpu", "gpus", "cpu", "cpus",
-        "ram", "ssh", "dns", "tls", "ssl", "url", "urls", "uri", "xml", "yml",
-        "yaml", "json", "html", "css", "sdk", "ide", "ota", "ios", "btc", "eth",
-        "agi", "fsd", "iam", "aws", "gcp", "ec2", "s3", "cdn", "vpc", "oom",
-        "jwt", "rpc", "grpc", "http", "https", "tcp", "udp", "npm", "pip",
-        "git", "png", "jpg", "jpeg", "webp", "pdf", "csv", "tsv", "txt", "md",
-        "ui", "ux", "qa", "qc", "ci", "cd", "pr", "prs", "kv", "os", "db", "ip",
-        "ngl", "tbh", "imo", "imho", "fyi", "btw", "lol", "lmao", "brb", "idk",
-        "smh", "irl", "afk", "tldr", "wtf", "omg", "asap", "eta", "eod", "wfh",
-        "ooo", "nvm", "thx", "pls", "plz", "rn", "bc", "wdym", "afaik", "iirc",
-    ]
 }

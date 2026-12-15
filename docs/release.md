@@ -1,5 +1,29 @@
 # Release log
 
+## 2026-12-15 — v7 correction model in the app's runtime (PR to `correction-training`, not released)
+
+- **For users:** Nothing ships yet. On this branch the keyboard and the Mac
+  app load a new model bundle, v7, in place of v6. Misspelled words are found
+  by the model's `$SPELL` tag or by Apple's spell checker and replaced by
+  the rule in `docs/spelling.md`; v6's spelling rules are deleted, except the one that
+  puts back a missing space. On the
+  frozen test set (Mac) the app fixes 61.7% of phone-typing sentences (v6
+  with PR #22: 50.5%) and 57 of the 362 severe ones (v6: 27), with 90.3% on
+  Wikipedia misspellings (v6: 92.9%), 87.3% on TOEFL-Spell (v6: 90.2%) and
+  98.1% of clean sentences left alone (v6: 97.9%). It is worse than v6 on
+  the hand-written development sets: it changes British spellings to American ones, adds a period to short
+  fragments ("Thanks") and rewrites some unfamiliar words ("braai").
+- **Operator:** The v7 archive is not uploaded, so a build from this branch
+  can't download its model: `CleanupPrompt` names
+  `simplepolish-edittagger-v7.aar` (154,326,083 bytes), which must be
+  uploaded to the `polish/` CloudFront path before any release. To build a
+  bundle from weights: `python3 scripts/training/export_coreml.py WEIGHTS
+  OUTPUT_DIRECTORY --assets UNPACKED_V6_BUNDLE`, then put the printed byte
+  count and SHA-256 in `Shared/CleanupPrompt.swift`. No training or cloud
+  cost in this change. Bundle 164 MB on disk, archive 147 MB; on a Mac the
+  command-line process peaks at 49.5 MiB and takes about 94 ms a sentence.
+  Not measured on an iPhone.
+
 ## 2026-12-14 — Spelling fixes chosen by the sentence ([#22](https://github.com/jonclegg/simplepolish/pull/22))
 
 - **For users:** When Polish or Record fixes a misspelled word, it can now
