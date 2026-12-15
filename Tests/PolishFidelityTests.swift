@@ -12,36 +12,70 @@ final class PolishFidelityTests: XCTestCase {
         }
     }
 
-    func testSpellingDecisionFollowsCombineScript() throws {
-        let settings = try JSONDecoder().decode(SpellingDecision.Settings.self, from: Data("""
-            {"likeness": 8.767, "first_guess": 8.405, "other_guess": 0.967, "long_word": -12.33,
-             "bar_both": -5.045, "bar_model": 5.779, "bar_apple": 6.666}
-            """.utf8))
-        // Apple's first guess wins over a likelier word that is spelled less like the typed one.
-        var both = SpellingDecision(typed: "Recieve", taggedByModel: true, flaggedByApple: true)
-        both.addModelWord("get", score: -0.5)
-        both.addModelWord("receive", score: -2)
-        both.addAppleGuess("receive", rank: 0, score: -2)
-        both.addAppleGuess("relieve", rank: 1, score: -9)
-        XCTAssertEqual(both.candidates.map(\.word), ["get", "receive", "relieve"])
-        XCTAssertEqual(both.score(of: both.candidates[1], settings: settings), -2 + 8.767 * 6 / 7 + 8.405, accuracy: 1e-9)
-        XCTAssertEqual(both.replacement(settings: settings), "Receive")
+    /// The numbers `vector` in scripts/training/ranker_experiment.py gives for the same word and candidates.
+    func testSpellingNumbersMatchThePythonReference() {
+        var decision = SpellingDecision(typed: "Recieve", taggedByModel: true, flaggedByApple: true, spellTag: -0.2, errorFlag: -0.1,
+                                        keepTag: -3, noErrorElsewhere: -0.4, typedWordScore: nil, common: 2.75)
+        decision.blank = SpellingDecision.Blank(score: -9.5, pieces: 3)
+        decision.addModelWord("receive", score: -2)
+        decision.addAppleGuess("receive", rank: 0, score: -2)
+        decision.addNearbyWord("relieved", score: nil)
+        decision.update(0) { candidate in
+            candidate.likeness = SpellingDecision.likeness("Recieve", "receive")
+            candidate.common = 4.9
+            candidate.blank = SpellingDecision.Blank(score: -1.5, pieces: 1)
+            candidate.inPlace = SpellingDecision.InPlace(keepTag: -0.05, noError: -0.02, noErrorElsewhere: -0.3)
+        }
+        decision.update(1) { $0.likeness = SpellingDecision.likeness("Recieve", "relieved") }
+        let expected: [[Double]] = [
+            [-0.2, 0.0, 0.857143, 1.0, 0.0, 0.0, 0.7, 0.0, -0.02, -0.01, 0.0, 1.0, 1.0, 0.392857, 1.0, 1.0, 0.7, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0,
+             1.0, 0.0, 0.0, -0.15, 0.0, 0.2, -0.95, 0.6, 0.8, 1.0, -0.01, -0.004, 0.02, 0.59, -0.6],
+            [0.0, 1.0, 0.8, 0.0, 0.0, 1.0, 0.0, 1.0, -0.02, -0.01, 0.0, 1.0, 1.0, 0.392857, 1.0, 1.0, 0.7, 0.2, 1.0, 0.0, 0.277259, 0.0, 1.0,
+             0.0, 1.0, 0.0, 0.0, 1.0, 1.4, -0.95, 0.6, -0.25, 0.0, 0.0, 0.0, 0.0, 0.0, -0.6],
+        ]
+        for (candidate, (rank, numbers)) in zip(decision.candidates, zip([0, 3], expected)) {
+            let found = decision.numbers(for: candidate, rank: rank)
+            XCTAssertEqual(found.count, numbers.count)
+            for (position, (one, other)) in zip(found, numbers).enumerated() {
+                XCTAssertEqual(one, other, accuracy: 1e-6, "\(candidate.word), number \(position)")
+            }
+        }
+    }
 
-        // A word only Apple flags needs more: a name with one far-off guess stays.
-        var name = SpellingDecision(typed: "Zorvex", taggedByModel: false, flaggedByApple: true)
-        name.addAppleGuess("Zones", rank: 0, score: -14)
-        XCTAssertNil(name.replacement(settings: settings))
+    func testTheBestCandidateMustBeatTheBar() throws {
+        // One network of one unit that looks only at likeness (the third number).
+        let weights = (0..<38).map { $0 == 2 ? "1" : "0" }.joined(separator: ",")
+        func ranker(bar: Double) throws -> SpellingDecision.Ranker {
+            try JSONDecoder().decode(SpellingDecision.Ranker.self, from: Data("""
+                {"bar": \(bar), "nets": [{"a_weight": [[\(weights)]], "a_bias": [0], "b_weight": [[2]], "b_bias": [0.5]}]}
+                """.utf8))
+        }
+        var decision = SpellingDecision(typed: "Teh", taggedByModel: true, flaggedByApple: false, spellTag: 0, errorFlag: 0,
+                                        keepTag: 0, noErrorElsewhere: 0, typedWordScore: nil, common: nil)
+        for word in ["Teh", "ten", "the"] { decision.addModelWord(word, score: -1) }
+        for index in 0..<3 { decision.update(index) { $0.likeness = SpellingDecision.likeness("Teh", $0.word) } }
+        let scores = try decision.scores(ranker: ranker(bar: 0))
+        XCTAssertEqual(scores.map(\.candidate.word), ["ten", "the"])
+        XCTAssertEqual(scores[0].score, 0.5 + 2 * tanh(2.0 / 3), accuracy: 1e-12)
+        // Equal scores: the first found wins. It is capitalized like the typed word.
+        XCTAssertEqual(try decision.replacement(ranker: ranker(bar: 0)), "Ten")
+        XCTAssertNil(try decision.replacement(ranker: ranker(bar: 0.5 + 2 * tanh(2.0 / 3))))
+        XCTAssertEqual(decision.candidatesToTryInPlace(modelWords: 8, nearbyWords: 6, most: 1).map { decision.candidates[$0].word }, ["ten"])
+    }
 
-        // A guess of several vocabulary pieces is scored with the long-word setting.
-        var long = SpellingDecision(typed: "acquaintences", taggedByModel: true, flaggedByApple: true)
-        long.addAppleGuess("acquaintances", rank: 0, score: nil)
-        XCTAssertEqual(long.score(of: long.candidates[0], settings: settings), -12.33 + 8.767 * 24 / 26 + 8.405, accuracy: 1e-9)
-        XCTAssertEqual(long.replacement(settings: settings), "acquaintances")
-
-        // The typed word itself is never its own replacement.
-        var same = SpellingDecision(typed: "there", taggedByModel: true, flaggedByApple: false)
-        same.addModelWord("there", score: -0.1)
-        XCTAssertNil(same.replacement(settings: settings))
+    func testNearbyWordsShareLettersAfterTakingAFewOut() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try ["the", "tech", "ten", "them", "he", "th", "other", "tea", "teeth", "e", "at", "receive", "relieve", "recipe", "believe",
+             "receiver", "receives", "deceive", "recite"].map { "\($0)\t4\t1" }.joined(separator: "\n")
+            .write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let engine = try SpellingEngine(lexiconURL: file)
+        // What `features` in scripts/training/combine.py finds through its table of shortened forms.
+        XCTAssertEqual(engine.nearbyWords("teh"), ["tea", "tech", "teeth", "ten", "th", "the"])
+        XCTAssertEqual(engine.nearbyWords("recieve"),
+                       ["believe", "deceive", "receive", "receiver", "receives", "recipe", "recite", "relieve"])
+        XCTAssertEqual(engine.listedFrequency("the"), 4)
+        XCTAssertNil(engine.listedFrequency("teh"))
     }
 
     func testSoundPairs() {

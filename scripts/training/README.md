@@ -175,32 +175,56 @@ apostrophes.
 
 ## Put trained weights in the app
 
-`export_coreml.py` turns the weights `train.py` saves into the bundle the
-app loads, and compares the exported model with PyTorch on 200 frozen-set
+`export_coreml.py` turns the weights `train.py` saves, and the scoring
+network `ranker_experiment.py fit` writes for them, into the bundle the app
+loads. It then compares the exported model with PyTorch on 200 tuning-set
 sentences. It needs `coremltools` beside the training packages, and an
 unpacked earlier bundle for the tokenizer, word list and verb table (the v6
 archive, `aa extract -i simplepolish-edittagger-v6.aar -d v6-bundle`).
 
 ```sh
-python3 scripts/training/export_coreml.py WEIGHTS.pt OUTPUT_DIRECTORY --assets v6-bundle \
-    --settings scripts/training/combine-settings.json
+python3 scripts/training/export_coreml.py WEIGHTS.pt OUTPUT_DIRECTORY --assets v6-bundle --ranker RANKER.json
 ```
 
 It writes `simplepolish-edittagger-v7-compiled/` (what the commands below
 and the simulator load), `simplepolish-edittagger-v7/` and
 `simplepolish-edittagger-v7.aar` (what the app downloads), and prints the
-archive's byte count and SHA-256 for `Shared/CleanupPrompt.swift`.
+archive's byte count and SHA-256 for `Shared/CleanupPrompt.swift`. The
+weights are stored in 8 bits; `--float16` keeps 16 (a bundle of 249 MB in
+place of 164 MB).
 
-Score the app's code on the frozen set, on a Mac:
+Check the app's code against Python on the tuning set, on a Mac. APPLE.json
+is the file of spell-checker guesses `combine.py features` read, and
+PYTHON_CANDIDATES.json the fifth argument of `ranker_experiment.py score`:
 
 ```sh
 swiftc -O -whole-module-optimization Shared/*.swift scripts/run-english.swift -o /tmp/run-english
-/tmp/run-english OUTPUT_DIRECTORY/simplepolish-edittagger-v7-compiled scripts/frozen/spelling-frozen.json /tmp/outputs.json
-python3 scripts/frozen/score.py /tmp/outputs.json
+BUNDLE=OUTPUT_DIRECTORY/simplepolish-edittagger-v7-compiled
+# The spelling stage alone, with the guesses Python used. Also prints milliseconds and model passes a sentence.
+/tmp/run-english $BUNDLE scripts/frozen/spelling-tuning.json /tmp/spelling.json --spelling-only --reference --apple APPLE.json
+python3 scripts/frozen/score.py /tmp/spelling.json --cases scripts/frozen/spelling-tuning.json
+# Every candidate's numbers and score for the first 300 cases, to compare with PYTHON_CANDIDATES.json.
+/tmp/run-english $BUNDLE scripts/frozen/spelling-tuning.json /tmp/spelling.json --spelling-only --reference --apple APPLE.json --candidates /tmp/candidates.json
+# The whole pipeline, as the keyboard runs it, asking this Mac's spell checker.
+/tmp/run-english $BUNDLE scripts/frozen/spelling-tuning.json /tmp/outputs.json
+python3 scripts/frozen/score.py /tmp/outputs.json --cases scripts/frozen/spelling-tuning.json
 ```
 
-Add `--spelling-only` to the second command to run just the spelling stage,
-which should match `combine.py` without its other tags almost word for word.
+`--reference` leaves out the app's rules that the Python reference lacks
+(see `docs/spelling.md`), so the outputs should match
+`ranker_experiment.py` without the model's other tags almost word for word.
+The app applies its own apostrophe rule where Python has
+`with_apostrophes`, and orders nearby words alphabetically where Python
+has the order of a set, which changes from run to run.
+
+The hand-written sets, which no model or network is fitted to:
+
+```sh
+swiftc -O -whole-module-optimization Shared/*.swift scripts/evaluate-english.swift -o /tmp/evaluate-english
+for suite in scripts/{spelling-development,english-development,sentence-endings,context-spelling}.json scripts/benchmarks/*.json; do
+    /tmp/evaluate-english $BUNDLE "$suite"
+done
+```
 
 To use the bundle in the iOS Simulator, build and install the app, then copy
 the compiled folder into the app group as `simplepolish-edittagger-v7`:
@@ -208,7 +232,8 @@ the compiled folder into the app group as `simplepolish-edittagger-v7`:
 ```sh
 GROUP=$(xcrun simctl get_app_container DEVICE com.jonclegg.SimplePolish groups | cut -f2)
 mkdir -p "$GROUP/cleanup-model"
-cp -R OUTPUT_DIRECTORY/simplepolish-edittagger-v7-compiled "$GROUP/cleanup-model/simplepolish-edittagger-v7"
+rm -rf "$GROUP/cleanup-model/simplepolish-edittagger-v7"
+cp -R $BUNDLE "$GROUP/cleanup-model/simplepolish-edittagger-v7"
 ```
 
 On a Mac the app reads

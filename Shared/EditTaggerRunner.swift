@@ -49,7 +49,9 @@ final class EditTaggerRunner: @unchecked Sendable {
     private let mlmDecoderBias: [Float]          // 50265
     private let editTags: [String]               // 5003 tags
     private let spellTagId: Int
-    private let spellingSettings: SpellingDecision.Settings
+    private let spellingRanker: SpellingDecision.Ranker
+    /// Model passes run since loading, for measuring what a cleanup costs.
+    private(set) var forwardPassCount = 0
     private let verbForms: [String: String]      // "word_TAG" -> inflected form
 
     /// Loads a compiled CoreML bundle directory containing `SimplePolishEditTagger.mlmodelc`
@@ -108,9 +110,9 @@ final class EditTaggerRunner: @unchecked Sendable {
             throw RunnerError.missingAsset("the $SPELL tag in edit_tags.json")
         }
         self.spellTagId = spellTagId
-        self.spellingSettings = try JSONDecoder().decode(
-            SpellingDecision.Settings.self,
-            from: Data(contentsOf: bundleDirectory.appendingPathComponent("spelling_settings.json"))
+        self.spellingRanker = try JSONDecoder().decode(
+            SpellingDecision.Ranker.self,
+            from: Data(contentsOf: bundleDirectory.appendingPathComponent("spelling_ranker.json"))
         )
 
         self.verbForms = try Self.loadVerbForms(at: bundleDirectory.appendingPathComponent("verb_forms.tsv"))
@@ -359,42 +361,229 @@ final class EditTaggerRunner: @unchecked Sendable {
         return separated - joined > minimum + Double(max(extraPieces, 0)) * 2
     }
 
-    /// How many of the model's likeliest words are candidates for a flagged word.
+    /// How many of the model's likeliest words are candidates for a looked-at word.
     private static let modelCandidateCount = 100
+    /// A word is also looked at when the model gives it at least this chance of being misspelled.
+    private static let lookAtSpellChance = 0.03
+    /// A candidate longer than this many vocabulary pieces isn't scored against the blanked-out word.
+    private static let longestBlankedCandidate = 6
+    /// How many candidates are put into the sentence for a model pass each, and how many
+    /// of those may come from the model's likeliest words and from the nearby words.
+    private static let triedInPlace = 16
+    private static let modelWordsTriedInPlace = 8
+    private static let nearbyWordsTriedInPlace = 6
 
-    /// Decides every word the model tags `$SPELL` or Apple flags, from one
-    /// model pass, as `scripts/training/combine.py` does. `appleGuesses` maps
-    /// each word Apple flags to its guesses, best first.
-    func applySpelling(_ text: String, appleGuesses: [String: [String]]) throws -> String {
+    private static let mistakenForContractions: Set<String> = ["their", "there", "your", "its", "were", "whose"]
+    private static let calendarWords: Set<String> = [
+        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+        "January", "February", "March", "April", "May", "June", "July", "August",
+        "September", "October", "November", "December",
+    ]
+
+    /// What one model pass says at each word's first piece.
+    private struct WordReadings {
+        /// Log-probabilities of the `$SPELL` and `$KEEP` tags, of the error flag and of no error.
+        var spellTag: [Double] = []
+        var keepTag: [Double] = []
+        var error: [Double] = []
+        var noError: [Double] = []
+        var taggedSpell: [Bool] = []
+    }
+
+    private func readings(of output: PassOutput, at positions: [Int], tagsAt wanted: Set<Int>? = nil) throws -> WordReadings {
+        var readings = WordReadings()
+        for (index, position) in positions.enumerated() {
+            let flags = Self.logProbabilities(try Self.row(of: output.detectLogits, at: position))
+            readings.noError.append(Double(flags[0]))
+            readings.error.append(Double(flags[1]))
+            guard wanted?.contains(index) != false else {
+                readings.spellTag.append(0)
+                readings.keepTag.append(0)
+                readings.taggedSpell.append(false)
+                continue
+            }
+            let tags = Self.logProbabilities(try Self.row(of: output.labelLogits, at: position))
+            readings.spellTag.append(Double(tags[spellTagId]))
+            readings.keepTag.append(Double(tags[Self.keepLabelId]))
+            readings.taggedSpell.append(tags.indices.max { tags[$0] < tags[$1] } == spellTagId)
+        }
+        return readings
+    }
+
+    private static func logProbabilities(_ scores: [Float]) -> [Float] {
+        let highest = scores.max() ?? 0
+        var sum = 0.0
+        for score in scores { sum += exp(Double(score - highest)) }
+        let total = highest + Float(log(sum))
+        return scores.map { $0 - total }
+    }
+
+    /// Decides every word the model tags `$SPELL` or gives some chance of
+    /// being misspelled, or Apple flags, as `features` in
+    /// `scripts/training/combine.py` and `scripts/training/ranker_experiment.py`
+    /// do. `appleGuesses` maps each word Apple flags to its guesses, best first.
+    /// `leavingNames` false looks at every word the Python reference looks at,
+    /// for comparing the two.
+    func applySpelling(_ text: String, appleGuesses: [String: [String]], leavingNames: Bool = true) throws -> String {
         var words = ["$START"] + RoBERTaTokenizer.tokenizeGECToRLine(text)
-        let encoded = tokenizer.encodeGECToRWords(words, maxLength: Self.maxSequenceLength)
         var changed = false
-        try autoreleasepool {
-            let output = try runForwardPass(tokenIds: encoded.tokenIds)
-            for (index, position) in encoded.wordStartIndices.enumerated().dropFirst() {
-                try Task.checkCancellation()
-                let typed = words[index]
-                let labelScores = try Self.row(of: output.labelLogits, at: position)
-                let tagged = labelScores.indices.max { labelScores[$0] < labelScores[$1] } == spellTagId
-                let guesses = appleGuesses[typed]
-                guard tagged || guesses != nil else { continue }
-                let scores = wordLogProbabilities(try Self.row(of: output.wordVectors, at: position))
-                var decision = SpellingDecision(typed: typed, taggedByModel: tagged, flaggedByApple: guesses != nil)
-                for identifier in Self.likeliest(Self.modelCandidateCount, in: scores) {
-                    guard let word = tokenizer.wholeWord(for: identifier) else { continue }
-                    decision.addModelWord(word, score: Double(scores[identifier]))
-                }
-                for (rank, guess) in (guesses ?? []).enumerated() {
-                    let pieces = tokenizer.encodeCandidate(guess)
-                    decision.addAppleGuess(guess, rank: rank, score: pieces.count == 1 ? Double(scores[pieces[0]]) : nil)
-                }
-                if let replacement = decision.replacement(settings: spellingSettings) {
-                    words[index] = replacement
-                    changed = true
-                }
+        for (index, decision) in try spellingDecisions(for: words, appleGuesses: appleGuesses, leavingNames: leavingNames) {
+            if let replacement = decision.replacement(ranker: spellingRanker) {
+                words[index] = replacement
+                changed = true
             }
         }
         return changed ? RoBERTaTokenizer.detokenizeGECToRLine(Array(words.dropFirst())) : text
+    }
+
+    /// Each looked-at word's candidates with the numbers the network scores and its score,
+    /// in the form `ranker_experiment.py score` writes, to compare the two.
+    func spellingCandidateReport(_ text: String, appleGuesses: [String: [String]], leavingNames: Bool) throws -> [[String: Any]] {
+        let words = ["$START"] + RoBERTaTokenizer.tokenizeGECToRLine(text)
+        return try spellingDecisions(for: words, appleGuesses: appleGuesses, leavingNames: leavingNames).map { index, decision in
+            let candidates = decision.candidates.filter { $0.word != decision.typed }.enumerated().map { rank, candidate in
+                let numbers = decision.numbers(for: candidate, rank: rank)
+                return ["word": candidate.word, "numbers": numbers, "score": spellingRanker.score(numbers)] as [String: Any]
+            }
+            return ["word": index, "typed": decision.typed, "candidates": candidates]
+        }
+    }
+
+    /// Every looked-at word of `words` (which start with `$START`), with its
+    /// candidates and what the model says of each.
+    func spellingDecisions(for words: [String], appleGuesses: [String: [String]],
+                           leavingNames: Bool) throws -> [(index: Int, decision: SpellingDecision)] {
+        let encoded = tokenizer.encodeGECToRWords(words, maxLength: Self.maxSequenceLength)
+        let starts = encoded.wordStartIndices
+        var lookedAt: [(index: Int, decision: SpellingDecision, scores: [Float])] = []
+        var wordVectors: [[Float]] = []
+        var looked: [Int] = []
+        var readings = WordReadings()
+        try autoreleasepool {
+            let output = try runForwardPass(tokenIds: encoded.tokenIds)
+            readings = try self.readings(of: output, at: starts)
+            for index in starts.indices.dropFirst() {
+                let typed = words[index]
+                let guesses = appleGuesses[typed]
+                // The word may be a contraction typed without its apostrophe ("Your going").
+                // The spelling stage can't write one, so the stage after it decides these.
+                if leavingNames, Self.mistakenForContractions.contains(typed.lowercased()) { continue }
+                // A capitalized word inside a sentence is usually a name, which no dictionary
+                // lists. Apple's flag alone is no reason to look at one, unless Apple reads
+                // it as a weekday or a month.
+                let name = leavingNames && typed.first?.isUppercase == true && !["$START", ".", "!", "?"].contains(words[index - 1])
+                    && !Self.calendarWords.contains(guesses?.first ?? "")
+                guard readings.taggedSpell[index] || (!name && guesses != nil)
+                        || (readings.spellTag[index] > log(Self.lookAtSpellChance) && typed.isAllLetters) else { continue }
+                wordVectors.append(try Self.row(of: output.wordVectors, at: starts[index]))
+                looked.append(index)
+            }
+        }
+        guard !looked.isEmpty else { return [] }
+        let noErrorEverywhere = readings.noError.reduce(0, +)
+        for (index, scores) in zip(looked, wordLogProbabilities(wordVectors)) {
+            let typed = words[index]
+            let pieces = tokenizer.encodeCandidate(typed)
+            let decision = SpellingDecision(
+                typed: typed, taggedByModel: readings.taggedSpell[index], flaggedByApple: appleGuesses[typed] != nil,
+                spellTag: readings.spellTag[index], errorFlag: readings.error[index], keepTag: readings.keepTag[index],
+                noErrorElsewhere: noErrorEverywhere - readings.noError[index],
+                typedWordScore: pieces.count == 1 ? Double(scores[pieces[0]]) : nil,
+                common: spellingEngine.listedFrequency(typed.lowercased())
+            )
+            lookedAt.append((index, decision, scores))
+        }
+
+        var decisions: [(index: Int, decision: SpellingDecision)] = []
+        for (index, start, scores) in lookedAt {
+            try Task.checkCancellation()
+            var decision = start
+            let typed = decision.typed
+            func score(of word: String) -> Double? {
+                let pieces = tokenizer.encodeCandidate(word)
+                return pieces.count == 1 ? Double(scores[pieces[0]]) : nil
+            }
+            for identifier in Self.likeliest(Self.modelCandidateCount, in: scores) {
+                guard let word = tokenizer.wholeWord(for: identifier) else { continue }
+                decision.addModelWord(word, score: Double(scores[identifier]))
+            }
+            for (rank, guess) in (appleGuesses[typed] ?? []).enumerated() {
+                decision.addAppleGuess(guess, rank: rank, score: score(of: guess))
+            }
+            let lower = typed.lowercased()
+            if lower.isAllLetters, lower.unicodeScalars.count <= 20 {
+                for word in spellingEngine.nearbyWords(lower)
+                where !decision.contains(word) && SpellingDecision.likeness(lower, word) >= 0.6 {
+                    decision.addNearbyWord(word, score: score(of: word))
+                }
+            }
+
+            // How well each candidate fits the sentence with the typed word blanked out.
+            // This also scores words longer than one vocabulary piece.
+            let span = starts[index]..<(index + 1 < starts.count ? starts[index + 1] : encoded.tokenIds.count - 1)
+            var byLength: [Int: [(word: String, pieces: [Int])]] = [:]
+            for word in decision.candidates.map(\.word) + [typed] {
+                let pieces = tokenizer.encodeCandidate(word)
+                if (1...Self.longestBlankedCandidate).contains(pieces.count) {
+                    byLength[pieces.count, default: []].append((word, pieces))
+                }
+            }
+            var blanks: [String: SpellingDecision.Blank] = [:]
+            var blankVectors: [[Float]] = []
+            var blankLengths: [Int] = []
+            for length in byLength.keys.sorted() {
+                let blanked = Array(encoded.tokenIds[..<span.lowerBound]) + [Int](repeating: tokenizer.maskTokenId, count: length)
+                    + Array(encoded.tokenIds[span.upperBound...])
+                guard blanked.count <= Self.maxSequenceLength else { continue }
+                try autoreleasepool {
+                    let output = try runForwardPass(tokenIds: blanked)
+                    for offset in 0..<length {
+                        blankVectors.append(try Self.row(of: output.wordVectors, at: span.lowerBound + offset))
+                    }
+                }
+                blankLengths.append(length)
+            }
+            let filled = blankVectors.isEmpty ? [] : wordLogProbabilities(blankVectors)
+            var first = 0
+            for length in blankLengths {
+                for candidate in byLength[length]! {
+                    let total = candidate.pieces.enumerated().reduce(0.0) { $0 + Double(filled[first + $1.offset][$1.element]) }
+                    blanks[candidate.word] = SpellingDecision.Blank(score: total / Double(length), pieces: length)
+                }
+                first += length
+            }
+            decision.blank = blanks[typed]
+            for candidateIndex in decision.candidates.indices {
+                decision.update(candidateIndex) { candidate in
+                    candidate.likeness = SpellingDecision.likeness(typed, candidate.word)
+                    candidate.common = spellingEngine.listedFrequency(candidate.word.lowercased())
+                    candidate.blank = blanks[candidate.word]
+                }
+            }
+
+            // Put the likeliest candidates into the sentence and ask the model whether
+            // the word, and the sentence around it, now look right.
+            for candidateIndex in decision.candidatesToTryInPlace(
+                modelWords: Self.modelWordsTriedInPlace, nearbyWords: Self.nearbyWordsTriedInPlace, most: Self.triedInPlace
+            ) {
+                var swapped = words
+                swapped[index] = SpellingDecision.capitalized(decision.candidates[candidateIndex].word, like: typed)
+                let again = tokenizer.encodeGECToRWords(swapped, maxLength: Self.maxSequenceLength)
+                guard again.wordStartIndices.count > index else { continue }
+                try autoreleasepool {
+                    let swappedReadings = try self.readings(of: runForwardPass(tokenIds: again.tokenIds),
+                                                            at: again.wordStartIndices, tagsAt: [index])
+                    decision.update(candidateIndex) { candidate in
+                        candidate.inPlace = SpellingDecision.InPlace(
+                            keepTag: swappedReadings.keepTag[index], noError: swappedReadings.noError[index],
+                            noErrorElsewhere: swappedReadings.noError.reduce(0, +) - swappedReadings.noError[index]
+                        )
+                    }
+                }
+            }
+            decisions.append((index, decision))
+        }
+        return decisions
     }
 
     /// The positions of the `count` largest values, largest first.
@@ -824,6 +1013,9 @@ final class EditTaggerRunner: @unchecked Sendable {
         }
         if tag.hasPrefix("$APPEND_") {
             let added = String(tag.dropFirst("$APPEND_".count)).lowercased()
+            // How a text ends is for `finishingSentence`, which knows a fragment, a
+            // heading, a list item and a link from a sentence.
+            if index == words.count - 1, [".", "!", "?"].contains(added) { return "$KEEP" }
             // Don't turn an already finite past-tense verb into a passive.
             if ["was", "were"].contains(added), index + 1 < words.count,
                verbForms["\(words[index + 1])_VBD_VB"] != nil { return "$KEEP" }
@@ -1100,57 +1292,72 @@ final class EditTaggerRunner: @unchecked Sendable {
         return result
     }
 
-    /// Computes exact `log_softmax` over all 50,265 RoBERTa vocabulary tokens using hardware-accelerated
-    /// `vImageConvert_Planar16FtoPlanarF` + `vDSP_mmul` in 2,048-row tiles (~2 ms).
     private func wordLogProbabilities(_ wordVector: [Float]) -> [Float] {
+        wordLogProbabilities([wordVector])[0]
+    }
+
+    /// Computes exact `log_softmax` over all 50,265 RoBERTa vocabulary tokens for each word vector,
+    /// using hardware-accelerated `vImageConvert_Planar16FtoPlanarF` + `vDSP_mmul` in 2,048-row tiles.
+    /// Reading the 74 MB table is most of the cost, so several vectors share one reading of it.
+    private func wordLogProbabilities(_ wordVectors: [[Float]]) -> [[Float]] {
         let vocabCount = mlmDecoderBias.count
         let hidden = Self.hiddenSize
         let chunkRows = 2_048
+        let count = wordVectors.count
         var tileBuffer = [Float](repeating: 0, count: chunkRows * hidden)
-        var logits = [Float](repeating: 0, count: vocabCount)
+        var tileLogits = [Float](repeating: 0, count: chunkRows * count)
+        // One column for each vector.
+        var columns = [Float](repeating: 0, count: hidden * count)
+        for (column, vector) in wordVectors.enumerated() {
+            for row in 0..<hidden { columns[row * count + column] = vector[row] }
+        }
+        var logits = [[Float]](repeating: [Float](repeating: 0, count: vocabCount), count: count)
 
         wordEmbeddingsData.withUnsafeBytes { rawBuffer in
             guard let baseRaw = rawBuffer.baseAddress else { return }
-            logits.withUnsafeMutableBufferPointer { logitsPointer in
-                var rowStart = 0
-                while rowStart < vocabCount {
-                    let rows = min(chunkRows, vocabCount - rowStart)
-                    let srcPtr = UnsafeMutableRawPointer(mutating: baseRaw.advanced(by: rowStart * hidden * MemoryLayout<Float16>.stride))
-                    tileBuffer.withUnsafeMutableBytes { dstBytes in
-                        var srcV = vImage_Buffer(
-                            data: srcPtr,
-                            height: vImagePixelCount(rows),
-                            width: vImagePixelCount(hidden),
-                            rowBytes: hidden * MemoryLayout<Float16>.stride
-                        )
-                        var dstV = vImage_Buffer(
-                            data: dstBytes.baseAddress!,
-                            height: vImagePixelCount(rows),
-                            width: vImagePixelCount(hidden),
-                            rowBytes: hidden * MemoryLayout<Float>.stride
-                        )
-                        vImageConvert_Planar16FtoPlanarF(&srcV, &dstV, 0)
-                    }
-                    vDSP_mmul(
-                        tileBuffer, 1,
-                        wordVector, 1,
-                        logitsPointer.baseAddress! + rowStart, 1,
-                        vDSP_Length(rows), 1, vDSP_Length(hidden)
+            var rowStart = 0
+            while rowStart < vocabCount {
+                let rows = min(chunkRows, vocabCount - rowStart)
+                let srcPtr = UnsafeMutableRawPointer(mutating: baseRaw.advanced(by: rowStart * hidden * MemoryLayout<Float16>.stride))
+                tileBuffer.withUnsafeMutableBytes { dstBytes in
+                    var srcV = vImage_Buffer(
+                        data: srcPtr,
+                        height: vImagePixelCount(rows),
+                        width: vImagePixelCount(hidden),
+                        rowBytes: hidden * MemoryLayout<Float16>.stride
                     )
-                    rowStart += rows
+                    var dstV = vImage_Buffer(
+                        data: dstBytes.baseAddress!,
+                        height: vImagePixelCount(rows),
+                        width: vImagePixelCount(hidden),
+                        rowBytes: hidden * MemoryLayout<Float>.stride
+                    )
+                    vImageConvert_Planar16FtoPlanarF(&srcV, &dstV, 0)
                 }
+                vDSP_mmul(
+                    tileBuffer, 1,
+                    columns, 1,
+                    &tileLogits, 1,
+                    vDSP_Length(rows), vDSP_Length(count), vDSP_Length(hidden)
+                )
+                for column in 0..<count {
+                    for row in 0..<rows { logits[column][rowStart + row] = tileLogits[row * count + column] }
+                }
+                rowStart += rows
             }
         }
 
-        var maxLogit: Float = -Float.greatestFiniteMagnitude
-        for index in 0..<vocabCount {
-            logits[index] += mlmDecoderBias[index]
-            maxLogit = max(maxLogit, logits[index])
+        for column in 0..<count {
+            var maxLogit: Float = -Float.greatestFiniteMagnitude
+            for index in 0..<vocabCount {
+                logits[column][index] += mlmDecoderBias[index]
+                maxLogit = max(maxLogit, logits[column][index])
+            }
+            var sumExp = 0.0
+            for logit in logits[column] { sumExp += exp(Double(logit - maxLogit)) }
+            let logZ = maxLogit + Float(log(sumExp))
+            for index in 0..<vocabCount { logits[column][index] -= logZ }
         }
-        var sumExp = 0.0
-        for logit in logits { sumExp += exp(Double(logit - maxLogit)) }
-        let logZ = maxLogit + Float(log(sumExp))
-        for index in 0..<vocabCount { logits[index] -= logZ }
         return logits
     }
 
@@ -1185,6 +1392,7 @@ final class EditTaggerRunner: @unchecked Sendable {
     }
 
     private func runForwardPass(tokenIds: [Int]) throws -> PassOutput {
+        forwardPassCount += 1
         let fixedLen = Self.maxSequenceLength
         let seqLen = min(tokenIds.count, fixedLen)
         let hidden = Self.hiddenSize

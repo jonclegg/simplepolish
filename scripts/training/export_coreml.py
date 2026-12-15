@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exports trained correction model weights to the bundle the app loads.
 
-Usage: python3 scripts/training/export_coreml.py WEIGHTS OUTPUT_DIRECTORY --assets BUNDLE [options]
+Usage: python3 scripts/training/export_coreml.py WEIGHTS OUTPUT_DIRECTORY --assets BUNDLE --ranker RANKER.json [options]
 
 WEIGHTS is the state dict train.py saves (final/weights.pt). Written into
 OUTPUT_DIRECTORY:
@@ -19,11 +19,11 @@ the input pieces and for scoring candidate words.
 The tokenizer, word list and verb table are copied from BUNDLE, an earlier
 bundle such as the unpacked v6 archive: they don't depend on the weights.
 edit_tags.json is that bundle's tag list with $SPELL added at the index the
-model was trained with. spelling_settings.json is the settings file
-combine.py chose (--settings).
+model was trained with. spelling_ranker.json is RANKER.json, the scoring
+network ranker_experiment.py fitted for these weights.
 
 Unless --verify 0, the exported model is then compared with PyTorch on
-sentences spread evenly through the frozen test set: the tag chosen for
+sentences spread evenly through the tuning set: the tag chosen for
 each word, and the word output's scores at the words tagged $SPELL.
 8-bit weights move those scores by about 0.14 on average, which reorders
 close candidates; --float16 keeps 16-bit weights (about twice the model
@@ -52,6 +52,7 @@ SEQUENCE_LENGTH = 128
 WORD_COUNT = 50265  # vocabulary entries the word output can name; the table has one more row, $START
 HERE = pathlib.Path(__file__).parent
 COPIED = ["vocab.json", "merges.txt", "lexicon.tsv", "verb_forms.tsv"]
+RANKER_NUMBERS = 38  # what SpellingDecision.swift and vector() in ranker_experiment.py compute for a candidate
 MODEL_CANDIDATES = 100  # as combine.py: how many of the word output's likeliest words are candidates
 
 
@@ -99,7 +100,7 @@ def folder_megabytes(folder):
     return sum(file.stat().st_size for file in folder.rglob("*") if file.is_file()) / 2**20
 
 
-def export(model, assets, settings, output, float16):
+def export(model, assets, ranker, output, float16):
     bundle, compiled = output / NAME, output / f"{NAME}-compiled"
     for folder in (bundle, compiled):
         if folder.exists():
@@ -118,7 +119,10 @@ def export(model, assets, settings, output, float16):
     tags = [tag for tag in json.loads((assets / "edit_tags.json").read_text()) if tag != train.SPELL] + [train.SPELL]
     assert len(tags) == model.label_proj_layer.out_features, "the weights were trained with a different tag list"
     (bundle / "edit_tags.json").write_text(json.dumps(tags))
-    shutil.copyfile(settings, bundle / "spelling_settings.json")
+    saved = json.loads(ranker.read_text())
+    assert isinstance(saved["bar"], float) and all(len(net["a_weight"][0]) == RANKER_NUMBERS for net in saved["nets"]), \
+        f"{ranker} is not a scoring network over {RANKER_NUMBERS} numbers"
+    shutil.copyfile(ranker, bundle / "spelling_ranker.json")
 
     core = Core(model).eval()
     with torch.no_grad():
@@ -155,7 +159,7 @@ def export(model, assets, settings, output, float16):
 
 def verify(model, package, bundle, count):
     """Compares the exported model, run as the app runs it, with PyTorch."""
-    cases = json.loads((HERE.parent / "frozen" / "spelling-frozen.json").read_text())
+    cases = json.loads((HERE.parent / "frozen" / "spelling-tuning.json").read_text())
     cases = cases[::max(1, len(cases) // count)][:count]
     tokenizer = AutoTokenizer.from_pretrained(train.TAGGER, add_prefix_space=True)
     labels = dict(AutoConfig.from_pretrained(train.TAGGER).label2id)
@@ -228,15 +232,15 @@ def main():
     parser.add_argument("output", type=pathlib.Path)
     parser.add_argument("--assets", type=pathlib.Path, required=True,
                         help="an earlier bundle to copy the tokenizer, word list and verb table from")
-    parser.add_argument("--settings", type=pathlib.Path, default=HERE / "combine-settings.json",
-                        help="the settings combine.py chose for these weights")
+    parser.add_argument("--ranker", type=pathlib.Path, required=True,
+                        help="the scoring network ranker_experiment.py fitted for these weights")
     parser.add_argument("--float16", action="store_true", help="keep 16-bit weights instead of 8-bit")
-    parser.add_argument("--verify", type=int, default=200, help="how many frozen-set sentences to compare with PyTorch; 0 for none")
+    parser.add_argument("--verify", type=int, default=200, help="how many tuning-set sentences to compare with PyTorch; 0 for none")
     arguments = parser.parse_args()
     for name in COPIED + ["edit_tags.json"]:
         assert (arguments.assets / name).exists(), f"{arguments.assets} has no {name}"
     model = load_model(arguments.weights)
-    package, bundle = export(model, arguments.assets, arguments.settings, arguments.output, arguments.float16)
+    package, bundle = export(model, arguments.assets, arguments.ranker, arguments.output, arguments.float16)
     if arguments.verify:
         verify(model, package, bundle, arguments.verify)
 

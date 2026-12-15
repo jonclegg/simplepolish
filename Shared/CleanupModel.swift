@@ -41,7 +41,7 @@ enum CleanupModel {
         "vocab.json",
         "merges.txt",
         "edit_tags.json",
-        "spelling_settings.json",
+        "spelling_ranker.json",
         "verb_forms.tsv",
         "lexicon.tsv",
     ]

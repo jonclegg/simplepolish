@@ -16,6 +16,8 @@ final class SpellingEngine: @unchecked Sendable {
     private let frequencies: [String: Float]
     private let candidateWords: Set<String>
     private let byPhonetic: [String: [String]]
+    /// Every listed word made of letters, by its length: the words' letters end to end.
+    private let lettersByLength: [Int: [UInt32]]
 
     /// Loads a tab-separated `word\tzipf[\tis_candidate]` lexicon file.
     /// Every word's `zipf` protects modern English vocabulary (`normies`, `backend`, `debugging`,
@@ -26,6 +28,7 @@ final class SpellingEngine: @unchecked Sendable {
         var freqs: [String: Float] = [:]
         var candidates = Set<String>()
         var phonetic: [String: [String]] = [:]
+        var letters: [Int: [UInt32]] = [:]
         freqs.reserveCapacity(65_000)
         candidates.reserveCapacity(45_000)
 
@@ -34,6 +37,10 @@ final class SpellingEngine: @unchecked Sendable {
             guard parts.count >= 2, let zipf = Float(parts[1]) else { continue }
             let word = String(parts[0])
             let isCandidate = parts.count < 3 || parts[2] == "1"
+            if freqs[word] == nil, word.isAllLetters {
+                let scalars = word.unicodeScalars.map(\.value)
+                letters[scalars.count, default: []].append(contentsOf: scalars)
+            }
             freqs[word] = zipf
             if isCandidate {
                 candidates.insert(word)
@@ -46,10 +53,50 @@ final class SpellingEngine: @unchecked Sendable {
         self.frequencies = freqs
         self.candidateWords = candidates
         self.byPhonetic = phonetic
+        self.lettersByLength = letters
     }
 
     func zipfFrequency(_ word: String) -> Float {
         frequencies[word.lowercased()] ?? 0
+    }
+
+    /// How common the list says a word is, or nil when it isn't listed.
+    func listedFrequency(_ lower: String) -> Double? {
+        frequencies[lower].map(Double.init)
+    }
+
+    /// Listed words a letter or two from `lower`: taking out up to two
+    /// letters of each (one, for a word of four letters or fewer) can leave
+    /// the same letters. In alphabetical order.
+    func nearbyWords(_ lower: String) -> [String] {
+        let typed = lower.unicodeScalars.map(\.value)
+        let typedRemovals = typed.count <= 4 ? 1 : 2
+        var found: [String] = []
+        var previous = [Int](repeating: 0, count: typed.count + 1)
+        var current = previous
+        for length in max(2, typed.count - typedRemovals)...(typed.count + 2) {
+            guard let letters = lettersByLength[length] else { continue }
+            let removals = length <= 4 ? 1 : 2
+            // Both must keep at least this many letters, in the same order.
+            let shared = max(typed.count - typedRemovals, length - removals)
+            guard shared <= min(typed.count, length) else { continue }
+            for start in stride(from: 0, to: letters.count, by: length) {
+                for index in previous.indices { previous[index] = 0 }
+                for offset in 0..<length {
+                    let letter = letters[start + offset]
+                    current[0] = 0
+                    for position in 0..<typed.count {
+                        current[position + 1] = typed[position] == letter ? previous[position] + 1
+                            : max(previous[position + 1], current[position])
+                    }
+                    swap(&previous, &current)
+                }
+                guard previous[typed.count] >= shared else { continue }
+                let word = String(String.UnicodeScalarView(letters[start..<(start + length)].compactMap(Unicode.Scalar.init)))
+                if word != lower { found.append(word) }
+            }
+        }
+        return found.sorted()
     }
 
     func isCommonWord(_ lower: String) -> Bool {
@@ -178,9 +225,29 @@ final class SpellingEngine: @unchecked Sendable {
         return last.isNewline || ".!?".contains(last)
     }
 
+    /// Apple's other English dictionaries that this device has. A word any of
+    /// them accepts is not a misspelling, whatever the American one says.
+    @MainActor
+    private static let regionalDictionaries: [String] = {
+        #if os(macOS)
+        let available = NSSpellChecker.shared.availableLanguages
+        #elseif os(iOS)
+        let available = UITextChecker.availableLanguages
+        #else
+        let available: [String] = []
+        #endif
+        // Not Singapore's: it accepts "teh" (tea), the commonest typing slip in English.
+        return ["en_GB", "en_AU", "en_CA", "en_IN", "en_NZ", "en_ZA"].filter(available.contains)
+    }()
+
+    /// Set by tests and evaluation scripts to supply recorded guesses, so a
+    /// result doesn't depend on the machine's spell checker.
+    nonisolated(unsafe) static var appleSpellGuessesOverride: ((String) -> [String: [String]])?
+
     /// Queries Apple's on-device spell-checker (`UITextChecker` / `NSSpellChecker`).
     @MainActor
     static func appleSpellGuesses(for text: String) -> [String: [String]] {
+        if let appleSpellGuessesOverride { return appleSpellGuessesOverride(text) }
         let nsText = text as NSString
         var output: [String: [String]] = [:]
         var offset = 0
@@ -216,6 +283,19 @@ final class SpellingEngine: @unchecked Sendable {
 
             let word = nsText.substring(with: range)
             guard output[word] == nil else { continue }
+            // "favourite", "braai" and "arvo" are spelled right somewhere English is written.
+            let acceptedElsewhere = regionalDictionaries.contains { language in
+                #if os(macOS)
+                checker.checkSpelling(of: word, startingAt: 0, language: language, wrap: false,
+                                      inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
+                #elseif os(iOS)
+                checker.rangeOfMisspelledWord(in: word, range: NSRange(location: 0, length: range.length),
+                                              startingAt: 0, wrap: false, language: language).location == NSNotFound
+                #else
+                false
+                #endif
+            }
+            if acceptedElsewhere { continue }
             #if os(macOS)
             let rawGuesses = checker.guesses(forWordRange: range, in: text, language: "en_US", inSpellDocumentWithTag: 0) ?? []
             #elseif os(iOS)

@@ -76,7 +76,11 @@ v6 with PR #21 fixes 27 (7.5%), v6 with PR #22 fixes 27 and
 mindtype-tagger-v1.6 fixes 22 (6.1%). Some can't be fixed by anyone: the
 typist wrote "Saturday" where the sentence said "Sunday".
 
-## Results for v7, 2026-12-15
+## Results for v7 with the seven-setting decision, 2026-12-15
+
+These are for the gector-2 weights and the first decision stage, which the
+scoring network in `docs/spelling.md` has replaced. The frozen set has not
+been scored with the network from this branch.
 
 Run on a Mac with the gector-2 weights exported by
 `scripts/training/export_coreml.py` (8-bit weights). "Python" is

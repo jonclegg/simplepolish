@@ -1,93 +1,214 @@
 import Foundation
 
-/// Chooses the replacement for one word the model tagged `$SPELL` or Apple's
-/// spell checker flagged, as `decide` in `scripts/training/combine.py` does.
-/// The settings come from that script's tuning and ship in the model bundle
-/// as `spelling_settings.json`.
+/// Chooses the replacement for one word the keyboard looks at: a word the
+/// model tagged `$SPELL` or gave some chance of being misspelled, or one
+/// Apple's spell checker flagged.
+///
+/// `EditTaggerRunner.applySpelling` gathers the candidates and what the model
+/// says about each, as `features` in `scripts/training/combine.py` does.
+/// This type turns them into the numbers a small network scores, as `vector`
+/// and `choices` in `scripts/training/ranker_experiment.py` do. The network
+/// ships in the model bundle as `spelling_ranker.json`. A new signal is a new
+/// property here, a new entry in `numbers(for:rank:)` and a refitted network.
 struct SpellingDecision {
-    struct Settings: Decodable {
-        /// Multiplies how alike a candidate and the typed word are, from 0 to 1.
-        let likeness: Double
-        /// Added for Apple's first guess, and for any later one.
-        let firstGuess: Double
-        let otherGuess: Double
-        /// Stands in for the model's score of a candidate longer than one vocabulary piece.
-        let longWord: Double
-        /// What the best candidate must reach, by who flagged the word.
-        let barBoth: Double
-        let barModel: Double
-        let barApple: Double
+    /// The average of several small networks, each 38 numbers -> tanh layer -> one score.
+    struct Ranker: Decodable {
+        struct Network: Decodable {
+            let firstWeights: [[Double]]
+            let firstBiases: [Double]
+            let secondWeights: [[Double]]
+            let secondBiases: [Double]
+
+            enum CodingKeys: String, CodingKey {
+                case firstWeights = "a_weight"
+                case firstBiases = "a_bias"
+                case secondWeights = "b_weight"
+                case secondBiases = "b_bias"
+            }
+
+            func score(_ numbers: [Double]) -> Double {
+                var score = secondBiases[0]
+                for (unit, weights) in firstWeights.enumerated() {
+                    precondition(weights.count == numbers.count, "The scoring network expects \(weights.count) numbers")
+                    var sum = firstBiases[unit]
+                    for (weight, number) in zip(weights, numbers) { sum += weight * number }
+                    score += secondWeights[0][unit] * tanh(sum)
+                }
+                return score
+            }
+        }
+
+        /// The best candidate replaces the typed word when it scores above this.
+        let bar: Double
+        let networks: [Network]
 
         enum CodingKeys: String, CodingKey {
-            case likeness
-            case firstGuess = "first_guess"
-            case otherGuess = "other_guess"
-            case longWord = "long_word"
-            case barBoth = "bar_both"
-            case barModel = "bar_model"
-            case barApple = "bar_apple"
+            case bar
+            case networks = "nets"
         }
+
+        func score(_ numbers: [Double]) -> Double {
+            networks.reduce(0) { $0 + $1.score(numbers) } / Double(networks.count)
+        }
+    }
+
+    /// How well a word fits where the typed word was blanked out: the mean
+    /// log-probability of its vocabulary pieces, and how many there are.
+    struct Blank {
+        let score: Double
+        let pieces: Int
+    }
+
+    /// What the model says of the sentence with a candidate put in: the
+    /// log-probabilities that the word should be kept, that it is no error,
+    /// and that every other word is no error (summed).
+    struct InPlace {
+        let keepTag: Double
+        let noError: Double
+        let noErrorElsewhere: Double
     }
 
     struct Candidate {
         let word: String
-        /// The model's log-probability of the word here; nil when it is more than one vocabulary piece.
+        /// The model's log-probability of the word at the typed word's place; nil when it is more than one vocabulary piece.
         let modelScore: Double?
         /// Its place among Apple's guesses, 0 for the first; nil when Apple didn't guess it.
         var appleRank: Int?
+        /// From the word list, a letter or two from the typed word.
+        let isNearbyWord: Bool
+        var likeness = 0.0
+        /// How common the word list says it is (Zipf scale); nil when it isn't listed.
+        var common: Double?
+        var blank: Blank?
+        var inPlace: InPlace?
     }
 
     let typed: String
     let taggedByModel: Bool
     let flaggedByApple: Bool
-    /// In the order they were found: the first of two equal scores wins.
+    /// Log-probabilities at the typed word: the `$SPELL` tag, the error flag, the `$KEEP` tag.
+    let spellTag: Double
+    let errorFlag: Double
+    let keepTag: Double
+    /// The summed log-probability that every other word is no error.
+    let noErrorElsewhere: Double
+    /// The model's log-probability of the typed word itself; nil when it is more than one vocabulary piece.
+    let typedWordScore: Double?
+    let common: Double?
+    var blank: Blank?
+    /// In the order they were found, which the network sees as a candidate's rank.
     private(set) var candidates: [Candidate] = []
 
-    init(typed: String, taggedByModel: Bool, flaggedByApple: Bool) {
+    init(typed: String, taggedByModel: Bool, flaggedByApple: Bool, spellTag: Double, errorFlag: Double, keepTag: Double,
+         noErrorElsewhere: Double, typedWordScore: Double?, common: Double?) {
         self.typed = typed
         self.taggedByModel = taggedByModel
         self.flaggedByApple = flaggedByApple
+        self.spellTag = spellTag
+        self.errorFlag = errorFlag
+        self.keepTag = keepTag
+        self.noErrorElsewhere = noErrorElsewhere
+        self.typedWordScore = typedWordScore
+        self.common = common
+    }
+
+    func contains(_ word: String) -> Bool {
+        candidates.contains { $0.word == word }
     }
 
     mutating func addModelWord(_ word: String, score: Double) {
-        guard !candidates.contains(where: { $0.word == word }) else { return }
-        candidates.append(Candidate(word: word, modelScore: score, appleRank: nil))
+        guard !contains(word) else { return }
+        candidates.append(Candidate(word: word, modelScore: score, appleRank: nil, isNearbyWord: false))
     }
 
     mutating func addAppleGuess(_ word: String, rank: Int, score: Double?) {
         if let index = candidates.firstIndex(where: { $0.word == word }) {
             candidates[index].appleRank = rank
         } else {
-            candidates.append(Candidate(word: word, modelScore: score, appleRank: rank))
+            candidates.append(Candidate(word: word, modelScore: score, appleRank: rank, isNearbyWord: false))
         }
     }
 
-    func score(of candidate: Candidate, settings: Settings) -> Double {
-        var score = candidate.modelScore ?? settings.longWord
-        score += settings.likeness * Self.likeness(typed, candidate.word)
-        if let rank = candidate.appleRank {
-            score += rank == 0 ? settings.firstGuess : settings.otherGuess
-        }
-        return score
+    mutating func addNearbyWord(_ word: String, score: Double?) {
+        guard !contains(word) else { return }
+        candidates.append(Candidate(word: word, modelScore: score, appleRank: nil, isNearbyWord: true))
     }
 
-    func bar(settings: Settings) -> Double {
-        if taggedByModel && flaggedByApple { return settings.barBoth }
-        return taggedByModel ? settings.barModel : settings.barApple
+    mutating func update(_ index: Int, _ change: (inout Candidate) -> Void) {
+        change(&candidates[index])
+    }
+
+    /// The candidates worth a model pass each with the candidate put into the
+    /// sentence: Apple's guesses, the model's likeliest and the nearby words
+    /// spelled most like the typed one.
+    func candidatesToTryInPlace(modelWords: Int, nearbyWords: Int, most: Int) -> [Int] {
+        let byScore = candidates.indices.sorted { (candidates[$0].modelScore ?? -99, $1) > (candidates[$1].modelScore ?? -99, $0) }
+        let nearby = candidates.indices.filter { candidates[$0].isNearbyWord }
+            .sorted { (candidates[$0].likeness, $1) > (candidates[$1].likeness, $0) }
+        var tried: [Int] = []
+        for index in candidates.indices.filter({ candidates[$0].appleRank != nil }) + byScore.prefix(modelWords) + nearby.prefix(nearbyWords)
+        where candidates[index].word != typed && !tried.contains(index) {
+            tried.append(index)
+        }
+        return Array(tried.prefix(most))
+    }
+
+    /// What the network scores for one candidate. The order and scaling are those of `vector` in ranker_experiment.py.
+    func numbers(for candidate: Candidate, rank: Int) -> [Double] {
+        let typedLetters = Array(typed.lowercased().unicodeScalars)
+        let letters = Array(candidate.word.lowercased().unicodeScalars)
+        let appleRank = candidate.appleRank
+        func flag(_ condition: Bool) -> Double { condition ? 1 : 0 }
+        var numbers = [
+            (candidate.modelScore ?? 0) / 10, flag(candidate.modelScore == nil), candidate.likeness,
+            flag(appleRank == 0), flag((appleRank ?? 0) > 0), Double(min(appleRank ?? 8, 8)) / 8,
+            (candidate.common ?? 0) / 7, flag(candidate.common == nil),
+            spellTag / 10, errorFlag / 10,
+            (typedWordScore ?? 0) / 10, flag(typedWordScore == nil),
+            flag(common != nil), (common ?? 0) / 7,
+            flag(taggedByModel), flag(flaggedByApple),
+            Double(typedLetters.count) / 10, Double(letters.count - typedLetters.count) / 5,
+            flag(typedLetters.first == letters.first), flag(typedLetters.last == letters.last),
+            log1p(Double(rank)) / 5, ((candidate.modelScore ?? -12) - (typedWordScore ?? -12)) / 10,
+            flag(typed.first?.isUppercase == true),
+            flag(typedLetters.sorted { $0.value < $1.value } == letters.sorted { $0.value < $1.value }),
+            flag(candidate.isNearbyWord), flag(appleRank == nil && !candidate.isNearbyWord),
+        ]
+        numbers += [
+            (candidate.blank?.score ?? 0) / 10, flag(candidate.blank == nil), Double(candidate.blank?.pieces ?? 7) / 5,
+            (blank?.score ?? 0) / 10, Double(blank?.pieces ?? 7) / 5,
+            ((candidate.blank?.score ?? -12) - (blank?.score ?? -12)) / 10,
+        ]
+        if let inPlace = candidate.inPlace {
+            numbers += [1, inPlace.keepTag / 5, inPlace.noError / 5, (inPlace.noErrorElsewhere - noErrorElsewhere) / 5,
+                        (inPlace.keepTag - keepTag) / 5]
+        } else {
+            numbers += [0, 0, 0, 0, 0]
+        }
+        numbers.append(keepTag / 5)
+        return numbers
+    }
+
+    /// Every candidate but the typed word itself, with its score, in rank order.
+    func scores(ranker: Ranker) -> [(candidate: Candidate, score: Double)] {
+        candidates.filter { $0.word != typed }.enumerated().map { rank, candidate in
+            (candidate, ranker.score(numbers(for: candidate, rank: rank)))
+        }
     }
 
     /// The word to write instead, capitalized like the typed one, or nil to leave it.
-    func replacement(settings: Settings) -> String? {
+    func replacement(ranker: Ranker) -> String? {
         var best: (word: String, score: Double)?
-        for candidate in candidates where candidate.word != typed {
-            let score = score(of: candidate, settings: settings)
-            if best == nil || score > best!.score { best = (candidate.word, score) }
+        for (candidate, score) in scores(ranker: ranker) where best == nil || score > best!.score {
+            best = (candidate.word, score)
         }
-        guard let best, best.score >= bar(settings: settings) else { return nil }
-        if typed.first?.isUppercase == true, best.word.first?.isLowercase == true {
-            return best.word.prefix(1).uppercased() + best.word.dropFirst()
-        }
-        return best.word
+        guard let best, best.score > ranker.bar else { return nil }
+        return Self.capitalized(best.word, like: typed)
+    }
+
+    static func capitalized(_ word: String, like typed: String) -> String {
+        guard typed.first?.isUppercase == true, word.first?.isLowercase == true else { return word }
+        return word.prefix(1).uppercased() + word.dropFirst()
     }
 
     /// Python's `difflib.SequenceMatcher(None, a.lower(), b.lower(), autojunk=False).ratio()`:
@@ -122,5 +243,17 @@ struct SpellingDecision {
         return bestLength
             + sharedLetters(left[..<bestLeft], right[..<bestRight])
             + sharedLetters(left[(bestLeft + bestLength)...], right[(bestRight + bestLength)...])
+    }
+}
+
+extension String {
+    /// Python's `str.isalpha`: not empty, and every character a letter.
+    var isAllLetters: Bool {
+        !isEmpty && unicodeScalars.allSatisfy {
+            switch $0.properties.generalCategory {
+            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter: true
+            default: false
+            }
+        }
     }
 }

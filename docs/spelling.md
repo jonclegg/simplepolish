@@ -5,30 +5,59 @@ choice. No message history is used to train the app.
 
 The model reads the sentence once and gives each word a tag. One tag,
 `$SPELL`, means "this word is misspelled". Apple's spell checker
-(`UITextChecker` on iPhone, `NSSpellChecker` on Mac) flags words too. A word
-that either of them flags is looked at:
+(`UITextChecker` on iPhone, `NSSpellChecker` on Mac) flags words too. A
+word is looked at when the model tags it `$SPELL`, when the model gives it
+at least a 3% chance of that tag, or when Apple flags it.
 
-- Its candidates are Apple's guesses (up to eight) and the 100 words the
-  model finds likeliest at that place in the sentence.
-- Each candidate's score is the model's log-probability for it there, plus
-  `likeness` times how alike it and the typed word are (Python's `difflib`
-  ratio, 0 to 1), plus a bonus when it is Apple's first guess or a later
-  one. A candidate longer than one vocabulary piece, which the model can't
-  score in one step, gets the fixed `long_word` score in place of a
-  log-probability.
-- The best candidate replaces the typed word when its score reaches a bar.
-  The bar depends on who flagged the word: both, the model only, or Apple only.
+A looked-at word's candidates are:
 
-Before that, a rule puts back a missing space ("pickme up", "onthe
+- the 100 words the model finds likeliest at that place in the sentence,
+- Apple's guesses (up to eight),
+- nearby words from the word list: those that become the same letters as
+  the typed word after taking up to two letters out of each (one, for words
+  of four letters or fewer), and are at least 0.6 alike.
+
+For each candidate the keyboard collects what the model says about it:
+
+- its log-probability at the typed word's place,
+- how well it fills the gap when the typed word is blanked out, which also
+  scores words longer than one vocabulary piece (one model pass for each
+  length in pieces, up to six),
+- for up to 16 candidates, what the model makes of the sentence with the
+  candidate put in: whether it would keep the word, and whether the word
+  and the rest of the sentence still look wrong (one model pass each).
+
+These, with how alike the candidate and the typed word are (Python's
+`difflib` ratio), how common each is in the word list, and Apple's ranking,
+make 38 numbers. A small network (38 numbers, 16 hidden units, one score;
+the average of several copies) scores every candidate. The best one
+replaces the typed word when its score is above a bar.
+
+The network and the bar are `spelling_ranker.json` in the model bundle.
+`features` in `scripts/training/combine.py` and
+`scripts/training/ranker_experiment.py` are the Python reference, fitted on
+`scripts/frozen/spelling-tuning.json`. `EditTaggerRunner.spellingDecisions`
+gathers the same numbers in the app and `Shared/SpellingDecision.swift`
+scores them. `scripts/training/export_coreml.py` builds the bundle from
+trained weights and a fitted network.
+
+Three rules sit around that decision in the app and not in the Python
+reference:
+
+- A word Apple's American dictionary flags is not treated as flagged when
+  one of Apple's other English dictionaries accepts it ("favourite",
+  "braai", "arvo"): British, Australian, Canadian, Indian, New Zealand and
+  South African. Singapore's is left out because it accepts "teh".
+- Apple's flag alone is no reason to look at a capitalized word inside a
+  sentence, unless Apple's first guess is a weekday or a month. Names are
+  in no dictionary.
+- "their", "there", "your", "its", "were" and "whose" are left to the next
+  stage, which can write the contraction they may stand for ("Your going").
+
+Before all this, a rule puts back a missing space ("pickme up", "onthe
 table"): no single tag splits a word in two. It needs two dictionary words,
 one of them a common short word or Apple's own suggestion, and the sentence
 must prefer the pair.
-
-The seven numbers are in `spelling_settings.json` in the model bundle.
-`scripts/training/combine.py` is the Python reference and chooses them on
-`scripts/frozen/spelling-tuning.json`; `Shared/SpellingDecision.swift` is the
-same decision in the app. `scripts/training/export_coreml.py` builds the
-bundle from trained weights.
 
 For a word that's spelled correctly, the keyboard compares it with possible
 alternatives in context. It considers the earlier corrections in the line.
