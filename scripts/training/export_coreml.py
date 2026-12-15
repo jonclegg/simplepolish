@@ -103,6 +103,7 @@ def folder_megabytes(folder):
 def export(model, assets, ranker, output, float16):
     bundle, compiled = output / NAME, output / f"{NAME}-compiled"
     for folder in (bundle, compiled):
+        assert not assets.resolve().is_relative_to(folder.resolve()), f"--assets is inside {folder}, which this export replaces"
         if folder.exists():
             shutil.rmtree(folder)
     bundle.mkdir(parents=True)

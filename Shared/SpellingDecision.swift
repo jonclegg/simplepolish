@@ -29,7 +29,6 @@ struct SpellingDecision {
             func score(_ numbers: [Double]) -> Double {
                 var score = secondBiases[0]
                 for (unit, weights) in firstWeights.enumerated() {
-                    precondition(weights.count == numbers.count, "The scoring network expects \(weights.count) numbers")
                     var sum = firstBiases[unit]
                     for (weight, number) in zip(weights, numbers) { sum += weight * number }
                     score += secondWeights[0][unit] * tanh(sum)
@@ -45,6 +44,25 @@ struct SpellingDecision {
         enum CodingKeys: String, CodingKey {
             case bar
             case networks = "nets"
+        }
+
+        /// Reads `spelling_ranker.json`, refusing a file whose networks are missing or
+        /// not the shape `numbers(for:rank:)` feeds, so a bad bundle fails when it loads.
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            bar = try container.decode(Double.self, forKey: .bar)
+            networks = try container.decode([Network].self, forKey: .networks)
+            let wellFormed = !networks.isEmpty && networks.allSatisfy { network in
+                !network.firstWeights.isEmpty && network.firstWeights.allSatisfy { $0.count == SpellingDecision.numberCount }
+                    && network.firstBiases.count == network.firstWeights.count
+                    && network.secondWeights.count == 1 && network.secondWeights[0].count == network.firstWeights.count
+                    && network.secondBiases.count == 1
+            }
+            guard wellFormed else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .networks, in: container,
+                    debugDescription: "Expected at least one network scoring \(SpellingDecision.numberCount) numbers")
+            }
         }
 
         func score(_ numbers: [Double]) -> Double {
@@ -154,6 +172,9 @@ struct SpellingDecision {
         }
         return Array(tried.prefix(most))
     }
+
+    /// How many numbers `numbers(for:rank:)` gives the network.
+    static let numberCount = 40
 
     /// What the network scores for one candidate. The order and scaling are those of `vector` in ranker_experiment.py.
     func numbers(for candidate: Candidate, rank: Int) -> [Double] {

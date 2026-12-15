@@ -384,6 +384,9 @@ final class EditTaggerRunner: @unchecked Sendable {
     /// How many candidates are put into the sentence for a model pass each, and how many
     /// of those may come from the model's likeliest words and from the nearby words.
     private static let triedInPlace = 8
+    /// How many words of one chunk (at most 108 pieces) are looked at. No tuning-set
+    /// sentence has more than 5; this bounds the cost of text that isn't English.
+    private static let mostWordsLookedAt = 12
     private static let modelWordsTriedInPlace = 8
     private static let nearbyWordsTriedInPlace = 6
 
@@ -476,9 +479,10 @@ final class EditTaggerRunner: @unchecked Sendable {
         }
         let encoded = tokenizer.encodeGECToRWords(words, maxLength: Self.maxSequenceLength)
         let starts = encoded.wordStartIndices
-        var lookedAt: [(index: Int, decision: SpellingDecision, scores: [Float])] = []
         var wordVectors: [[Float]] = []
         var looked: [Int] = []
+        // Apple's guesses for a word as they stood when the word was reached.
+        var guessesAt: [Int: [String]] = [:]
         var readings = WordReadings()
         try autoreleasepool {
             let output = try runForwardPass(tokenIds: encoded.tokenIds)
@@ -505,32 +509,43 @@ final class EditTaggerRunner: @unchecked Sendable {
                 let after = " " + words[(index + 1)...].joined(separator: " ")
                 if typed == typed.lowercased() ? spellingEngine.singularPossessive(typed, before: before, after: after) != nil
                     : possessiveName(typed.lowercased()) != nil { continue }
+                // A literal's marker, a number, a brand or an identifier is never a misspelling.
+                if Self.isLiteral(typed) { continue }
                 guard readings.taggedSpell[index] || appleGuesses[typed] != nil
                         || (readings.spellTag[index] > log(Self.lookAtSpellChance) && typed.isAllLetters) else { continue }
-                wordVectors.append(try Self.row(of: output.wordVectors, at: starts[index]))
+                guessesAt[index] = appleGuesses[typed]
                 looked.append(index)
             }
+            // Text that isn't English can have every word looked at, each costing a
+            // 200 KB row of scores and up to 14 model passes. Keep the words with the
+            // strongest evidence: the model's tag, then Apple's flag, then the model's chance.
+            if looked.count > Self.mostWordsLookedAt {
+                func evidence(_ index: Int) -> (Int, Int, Double) {
+                    (readings.taggedSpell[index] ? 1 : 0, guessesAt[index] != nil ? 1 : 0, readings.spellTag[index])
+                }
+                looked = Array(looked.sorted { evidence($0) > evidence($1) }.prefix(Self.mostWordsLookedAt)).sorted()
+            }
+            wordVectors = try looked.map { try Self.row(of: output.wordVectors, at: starts[$0]) }
         }
         guard !looked.isEmpty else { return [] }
         let noErrorEverywhere = readings.noError.reduce(0, +)
-        for (index, scores) in zip(looked, wordLogProbabilities(wordVectors)) {
-            let typed = words[index]
-            let pieces = tokenizer.encodeCandidate(typed)
-            let decision = SpellingDecision(
-                typed: typed, taggedByModel: readings.taggedSpell[index], flaggedByApple: appleGuesses[typed] != nil,
-                spellTag: readings.spellTag[index], errorFlag: readings.error[index], keepTag: readings.keepTag[index],
-                noErrorElsewhere: noErrorEverywhere - readings.noError[index],
-                typedWordScore: pieces.count == 1 ? Double(scores[pieces[0]]) : nil,
-                common: spellingEngine.listedFrequency(typed.lowercased())
-            )
-            lookedAt.append((index, decision, scores))
-        }
+        var scoreRows = wordLogProbabilities(wordVectors)
 
         var decisions: [(index: Int, decision: SpellingDecision)] = []
-        for (index, start, scores) in lookedAt {
+        for (number, index) in looked.enumerated() {
             try Task.checkCancellation()
-            var decision = start
-            let typed = decision.typed
+            let typed = words[index]
+            // This word's row is let go once the word is decided.
+            let scores = scoreRows[number]
+            scoreRows[number] = []
+            let ownPieces = tokenizer.encodeCandidate(typed)
+            var decision = SpellingDecision(
+                typed: typed, taggedByModel: readings.taggedSpell[index], flaggedByApple: guessesAt[index] != nil,
+                spellTag: readings.spellTag[index], errorFlag: readings.error[index], keepTag: readings.keepTag[index],
+                noErrorElsewhere: noErrorEverywhere - readings.noError[index],
+                typedWordScore: ownPieces.count == 1 ? Double(scores[ownPieces[0]]) : nil,
+                common: spellingEngine.listedFrequency(typed.lowercased())
+            )
             func score(of word: String) -> Double? {
                 let pieces = tokenizer.encodeCandidate(word)
                 return pieces.count == 1 ? Double(scores[pieces[0]]) : nil
@@ -539,7 +554,7 @@ final class EditTaggerRunner: @unchecked Sendable {
                 guard let word = tokenizer.wholeWord(for: identifier) else { continue }
                 decision.addModelWord(word, score: Double(scores[identifier]))
             }
-            for (rank, guess) in (appleGuesses[typed] ?? []).enumerated() {
+            for (rank, guess) in (guessesAt[index] ?? []).enumerated() {
                 decision.addAppleGuess(guess, rank: rank, score: score(of: guess))
             }
             let lower = typed.lowercased()
@@ -984,15 +999,21 @@ final class EditTaggerRunner: @unchecked Sendable {
         return tag.hasPrefix("$TRANSFORM_VERB_") && tag != "$TRANSFORM_VERB_VB_VBZ" && tag != "$TRANSFORM_VERB_VBZ_VB"
     }
 
-    private func isProtected(_ word: String, after previous: String) -> Bool {
+    /// A literal's marker ("SP0Text"), a number, a brand or an identifier: text no stage rewrites.
+    private static func isLiteral(_ word: String) -> Bool {
         if word.contains(where: \.isNumber) || word.dropFirst().contains(where: \.isUppercase) { return true }
+        if SpellingEngine.mixedCaseBrands[word.lowercased()] != nil { return true }
+        return word.contains(where: \.isLetter) && word.contains(where: { "@/._#<>`".contains($0) })
+    }
+
+    private func isProtected(_ word: String, after previous: String) -> Bool {
+        if Self.isLiteral(word) { return true }
         let lower = word.lowercased()
-        if SpellingEngine.mixedCaseBrands[lower] != nil || Self.fixedMeaning.contains(lower) { return true }
+        if Self.fixedMeaning.contains(lower) { return true }
         if word.first?.isUppercase == true {
             let startsSentence = ["$START", ".", "!", "?"].contains(previous)
             if !startsSentence || spellingEngine.zipfFrequency(lower) < 4 { return true }
         }
-        if word.contains(where: \.isLetter) && word.contains(where: { "@/._#<>`".contains($0) }) { return true }
         return word.count >= 3 && word.allSatisfy(\.isLetter) && spellingEngine.zipfFrequency(lower) == 0
     }
 
@@ -1098,7 +1119,8 @@ final class EditTaggerRunner: @unchecked Sendable {
         result.reserveCapacity(inputWords.count + 4)
 
         var index = 0
-        // Whether the word before this one was itself rewritten or removed in this pass.
+        // Whether the word before this one was itself replaced, removed or given another
+        // verb form or number in this pass. A change of capitals doesn't count.
         var previousChanged = false
         while index < inputWords.count {
             let token = inputWords[index]
@@ -1108,7 +1130,8 @@ final class EditTaggerRunner: @unchecked Sendable {
             if tags[index] == "$DELETE", Self.contractionPieces.contains(token.lowercased()) {
                 tag = previousChanged ? "$DELETE" : "$KEEP"
             }
-            previousChanged = tag == "$DELETE" || tag.hasPrefix("$REPLACE_") || tag.hasPrefix("$TRANSFORM_")
+            previousChanged = tag == "$DELETE" || tag.hasPrefix("$REPLACE_")
+                || tag.hasPrefix("$TRANSFORM_VERB_") || tag.hasPrefix("$TRANSFORM_AGREEMENT_")
 
             if index == 0 && token == "$START" {
                 if tag.hasPrefix("$APPEND_") {

@@ -33,6 +33,19 @@ final class CleanupModelTests: XCTestCase {
         }
     }
 
+    func testScoringNetworkFileMustHaveTheRightShape() throws {
+        func ranker(_ json: String) throws -> SpellingDecision.Ranker {
+            try JSONDecoder().decode(SpellingDecision.Ranker.self, from: Data(json.utf8))
+        }
+        let weights = Array(repeating: "0", count: SpellingDecision.numberCount).joined(separator: ",")
+        let good = try ranker(#"{"bar": 0.5, "nets": [{"a_weight": [[\#(weights)]], "a_bias": [0], "b_weight": [[2]], "b_bias": [1]}]}"#)
+        XCTAssertEqual(good.score(Array(repeating: 1, count: SpellingDecision.numberCount)), 1)
+        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "nets": []}"#))
+        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "nets": [{"a_weight": [[0, 0]], "a_bias": [0], "b_weight": [[2]], "b_bias": [1]}]}"#))
+        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "nets": [{"a_weight": [[\#(weights)]], "a_bias": [], "b_weight": [[2]], "b_bias": [1]}]}"#))
+        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "nets": [{"a_weight": [[\#(weights)]], "a_bias": [0], "b_weight": [[]], "b_bias": [1]}]}"#))
+    }
+
     func testSharedModelMetadata() {
         XCTAssertEqual(CleanupModel.displayName, "SimplePolish v7")
         XCTAssertEqual(CleanupModel.fileName, "simplepolish-edittagger-v7.aar")
