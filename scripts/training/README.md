@@ -155,6 +155,49 @@ directly. Pairs with a missing space are skipped, because no single tag
 splits a word in two; the existing rules keep handling those and missing
 apostrophes.
 
+## Three held-out sets
+
+`scripts/frozen/build.py` makes three sets the same way, each from its own
+fifth of the words and phone sentences. Training uses none of them.
+
+| Set | File | Used for |
+| --- | --- | --- |
+| frozen | `spelling-frozen.json` | Scored only. Nothing is chosen by looking at it. |
+| tuning | `spelling-tuning.json` | Choosing settings and watching training runs. |
+| fitting | `spelling-fitting.json` | Fitting the decision step. |
+
+Wrong spellings of held-out words still occur in the Stack Exchange text.
+`typo_tables.py` lists them in `listed-misspellings.txt` and `generate.py`
+drops any text containing one, so a test misspelling is never shown to the
+model as correct text. The pairs themselves are never used.
+
+`phone_pairs.py` adds sentences people really typed on phones (the ITE
+study's attempts at sentences outside the three sets). They are mixed in
+eight times over, about 5% of the training pairs.
+
+## The decision step
+
+The model alone replaces a flagged word with a word that fits the sentence
+but is often not what was typed. `combine.py` and `ranker_experiment.py`
+decide each replacement from more evidence:
+
+1. A word is looked at when the model tags it `$SPELL`, gives it at least
+   a 3% chance of that tag, or Apple's spell checker flags it
+   (`apple-guesses.swift` collects Apple's guesses).
+2. Its candidates are Apple's guesses, the model's 100 likeliest words and
+   dictionary words within two letter changes.
+3. Each candidate gets 40 numbers: the model's score for it, how alike it
+   and the typed word are, Apple's rank, how common each word is, how well
+   it fits when the typed word is blanked out, and whether the model still
+   sees a mistake when the candidate is put in the sentence.
+4. A small network (40 numbers to 16 to 1, three copies averaged) scores
+   each candidate. The best one replaces the typed word if it beats a bar.
+
+The network is fitted on the fitting set and the bar is the lowest that
+keeps as much clean tuning text unchanged as the Mac's 4B model does.
+`ranker_experiment.py` is the working version of steps 3 and 4; the app's
+`SpellingDecision.swift` (PR #27) is the same calculation.
+
 ## Limits
 
 - The grammar mistakes follow a short list of rules. They cover what the
