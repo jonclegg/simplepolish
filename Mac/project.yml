@@ -7,7 +7,7 @@ options:
 
 settings:
   base:
-    # The v6 runner uses Swift Float16, unavailable on Intel Macs.
+    # The cleanup runner uses Swift Float16, unavailable on Intel Macs.
     ARCHS: arm64
 
 packages:

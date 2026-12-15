@@ -76,7 +76,54 @@ v6 with PR #21 fixes 27 (7.5%), v6 with PR #22 fixes 27 and
 mindtype-tagger-v1.6 fixes 22 (6.1%). Some can't be fixed by anyone: the
 typist wrote "Saturday" where the sentence said "Sunday".
 
-What the numbers say:
+## Results for v7, 2026-12-15
+
+The app's whole pipeline on a Mac with the shipped v7 bundle (gector-6
+weights, 8-bit, this Mac's spell checker), scored once after every setting
+was fixed on the tuning set. The Mac's earlier 4B model was run with
+llama.cpp using the app's prompt and Apple's hints, without the app's
+output clean-up.
+
+| System | Phone typing (1,168) | Phone severe (362) | Wikipedia (352) | TOEFL-Spell (410) | Clean left alone (500) | Clean phone text left alone (293) |
+| --- | --- | --- | --- | --- | --- | --- |
+| v7, app pipeline | 872, 74.7% | 128, 35.4% | 334, 94.9% | 377, 92.0% | 493, 98.6% | 275, 93.9% |
+| SimplePolish 4B (2.49 GB) | 816, 69.9% | 81, 22.4% | 343, 97.4% | 386, 94.1% | 487, 97.4% | 275, 93.9% |
+| v6 with PR #22 | 590, 50.5% | 27, 7.5% | 327, 92.9% | 370, 90.2% | 776 of 793, 97.9% (both clean groups) | |
+
+The frozen set was also scored once for each of five earlier candidate
+models during the work, each after its settings were fixed; those results
+are in PR #26. No setting was chosen from any of them.
+
+## Earlier results for v7 with the seven-setting decision
+
+These are for the gector-2 weights and the first decision stage, which the
+scoring network in `docs/spelling.md` has replaced.
+
+Run on a Mac with the gector-2 weights exported by
+`scripts/training/export_coreml.py` (8-bit weights). "Python" is
+`scripts/training/combine.py`: one pass, the model with Apple's guesses,
+then the model's other tags. "Spelling stage" rows apply only the spelling
+decisions, to compare the app's code with the Python reference.
+
+| System | Phone typing (1,168) | Phone severe (362) | Wikipedia (352) | TOEFL-Spell (410) | Clean left alone (793) |
+| --- | --- | --- | --- | --- | --- |
+| Python, spelling stage only | 632, 54.1% | 55, 15.2% | 319, 90.6% | 359, 87.6% | 779, 98.2% |
+| App, spelling stage only (`--spelling-only`) | 631, 54.0% | 56, 15.5% | 318, 90.3% | 358, 87.3% | 779, 98.2% |
+| Python, all tags | 652, 55.8% | 59, 16.3% | 319, 90.6% | 359, 87.6% | 777, 98.0% |
+| App, whole pipeline | 721, 61.7% | 57, 15.7% | 318, 90.3% | 358, 87.3% | 778, 98.1% |
+
+The app's spelling stage and the Python reference give different words for
+17 of the 3,085 sentences. The 8-bit weights move the model's word scores by
+about 0.14, which changes the winner when two candidates are close.
+
+The whole pipeline fixes 69 more phone-typing sentences than Python. It
+fixes 78 that Python doesn't and misses 9 that Python fixes. Nearly all 78
+come from rules the app already had and the Python reference lacks: missing
+apostrophes ("cant", "im", "doesnt", which Python turns into "ca", "I",
+"does"), and correctly spelled wrong words chosen by the sentence ("the
+always do this" to "they", "would live to" to "love").
+
+What the v6 numbers say:
 
 - The keyboard handles classic misspellings well, about nine in ten.
 - It fixes half of real phone typing mistakes. Of the 1,168, PR #22 leaves

@@ -1,10 +1,14 @@
 # Training pairs for the correction model
 
-Step 1 of `docs/correction-model-design.md`. These scripts write pairs of a
-clean text and the same text with mistakes put in: misspellings, grammar
-mistakes, and missing capitals and punctuation. Nothing here trains a model
-and none of the output is committed: it is rebuilt from public downloads in
-about eight minutes on a Mac.
+These scripts write pairs of a clean text and the same text with mistakes
+put in (misspellings, grammar mistakes, and missing capitals and
+punctuation), train the correction model on them, and fit the step that
+decides each correction. None of the generated data is committed: the pairs
+are rebuilt from public downloads in about fifteen minutes on a Mac.
+
+Python packages: `torch`, `transformers` 4.57, `safetensors`,
+`huggingface_hub` and `numpy` for training and the decision step;
+`coremltools` for the export.
 
 ## Build
 
@@ -196,7 +200,26 @@ decide each replacement from more evidence:
 The network is fitted on the fitting set and the bar is the lowest that
 keeps as much clean tuning text unchanged as the Mac's 4B model does.
 `ranker_experiment.py` is the working version of steps 3 and 4; the app's
-`SpellingDecision.swift` (PR #27) is the same calculation.
+`SpellingDecision.swift` is the same calculation.
+
+```sh
+swiftc -O scripts/training/apple-guesses.swift -o apple-guesses
+for name in fitting tuning; do
+  ./apple-guesses scripts/frozen/spelling-$name.json apple-$name.json
+  python3 scripts/training/combine.py features WORK WEIGHTS.pt scripts/frozen/spelling-$name.json apple-$name.json $name.pickle LEXICON.tsv
+done
+NETS=3 KEPT='{"unchanged":0.96,"phone-unchanged":0.955}' \
+  python3 scripts/training/ranker_experiment.py fit2 fitting.pickle,tuning.pickle tuning.pickle RANKER.json 16 100
+```
+
+`WORK` holds `verb-form-vocab.txt` (from
+[grammarly/gector](https://github.com/grammarly/gector), `data/verb-form-vocab.txt`)
+and a clone of [gotutiyan/gector](https://github.com/gotutiyan/gector) in
+`gector-repo/`. `LEXICON.tsv` is `lexicon.tsv` from a model bundle. `fit2`
+fits on its first argument and chooses the bar on its second; the two
+limits are the least share of each clean tuning group to leave unchanged.
+`launch.sh` also takes a `grammar-rows.jsonl` of ready-made tag rows from
+v6's training; an empty file trains on the pairs alone.
 
 ## Limits
 
@@ -215,3 +238,66 @@ keeps as much clean tuning text unchanged as the Mac's 4B model does.
   the typo table mixes CC BY and CC BY-SA sources. A model trained on them
   needs attribution; whether share-alike reaches a trained model is
   unsettled.
+
+## Put trained weights in the app
+
+Two commands: export, then evaluate. Both run on a Mac.
+
+```sh
+python3 scripts/training/export_coreml.py WEIGHTS.pt OUTPUT_DIRECTORY --assets v6-bundle --ranker RANKER.json
+scripts/evaluate-bundle.sh OUTPUT_DIRECTORY/simplepolish-edittagger-v7-compiled APPLE_TUNING.json PYTHON_SPELLING_OUTPUTS.json
+```
+
+`export_coreml.py` turns the weights `train.py` saves, and the scoring
+network `ranker_experiment.py` writes for them, into the bundle the app
+loads. It then compares the exported model with PyTorch on 200 tuning-set
+sentences. It needs `coremltools` beside the training packages, and an
+unpacked earlier bundle for the tokenizer, word list and verb table (any
+earlier archive, for example
+`https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v7.aar`,
+unpacked with `aa extract -i ARCHIVE -d v6-bundle`). It
+writes `simplepolish-edittagger-v7-compiled/` (what the evaluation and the
+simulator load), `simplepolish-edittagger-v7/` and
+`simplepolish-edittagger-v7.aar` (what the app downloads), and prints the
+archive's byte count and SHA-256 for `Shared/CleanupPrompt.swift`. The
+weights are stored in 8 bits; `--float16` keeps 16 (a bundle of 249 MB in
+place of 164 MB). The network must score the 40 numbers
+`Shared/SpellingDecision.swift` computes; the export refuses another width.
+
+`scripts/evaluate-bundle.sh` compiles the app's code and prints, for the
+bundle: exact matches on the seven hand-written sets with speed and peak
+memory, and the tuning set's groups for the whole pipeline with
+milliseconds and model passes a sentence. The last two arguments are
+optional. With APPLE_TUNING.json, the guesses file `combine.py features`
+read, it also runs the spelling stage alone on those guesses. With
+PYTHON_SPELLING_OUTPUTS.json it counts how many of those outputs differ in
+their words from Python's. That file must hold the network's choices without
+the model's other tags, which the app applies in a later pass; the outputs
+`ranker_experiment.py score` writes have them applied. It never reads the
+frozen set. It takes about 20 minutes.
+
+To see every candidate's numbers and score for the first 300 cases, in the
+form of the fifth argument of `ranker_experiment.py score`:
+
+```sh
+swiftc -O -whole-module-optimization Shared/*.swift scripts/run-english.swift -o /tmp/run-english
+/tmp/run-english BUNDLE scripts/frozen/spelling-tuning.json /tmp/spelling.json --spelling-only --apple APPLE_TUNING.json --candidates /tmp/candidates.json
+```
+
+Where the app and `combine.py` knowingly differ: the app uses its own
+apostrophe rule where Python has `with_apostrophes`, and the guards listed
+under "Words the spelling stage leaves alone" in `docs/spelling.md` that
+Python does not have yet.
+
+To use the bundle in the iOS Simulator, build and install the app, then copy
+the compiled folder into the app group as `simplepolish-edittagger-v7`:
+
+```sh
+GROUP=$(xcrun simctl get_app_container DEVICE com.jonclegg.SimplePolish groups | cut -f2)
+mkdir -p "$GROUP/cleanup-model"
+rm -rf "$GROUP/cleanup-model/simplepolish-edittagger-v7"
+cp -R OUTPUT_DIRECTORY/simplepolish-edittagger-v7-compiled "$GROUP/cleanup-model/simplepolish-edittagger-v7"
+```
+
+On a Mac the app reads
+`~/Library/Application Support/SimplePolish/Models/cleanup/simplepolish-edittagger-v7`.

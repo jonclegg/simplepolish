@@ -25,13 +25,16 @@ final class RoBERTaTokenizer: @unchecked Sendable {
             throw NSError(domain: "RoBERTaTokenizer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid vocab.json"])
         }
         self.encoder = decoded
+        self.byteEncoder = Self.buildByteEncoder()
         // RoBERTa's byte encoding marks a space with Ġ. Only decode entire
-        // lowercase words, never a suffix or a fragment of a proper noun.
+        // words made of letters, never a suffix, a number or punctuation.
+        let byteDecoder = Dictionary(uniqueKeysWithValues: byteEncoder.map { ($1, $0) })
         var words: [Int: String] = [:]
         for (piece, identifier) in decoded where piece.first == "Ġ" {
-            let word = piece.dropFirst()
-            guard word.count >= 4, word.allSatisfy({ $0.isASCII && $0.isLowercase }) else { continue }
-            words[identifier] = String(word)
+            let bytes = piece.dropFirst().compactMap { byteDecoder[$0] }
+            guard bytes.count == piece.count - 1, let word = String(bytes: bytes, encoding: .utf8),
+                  word.isAllLetters else { continue }
+            words[identifier] = word
         }
         wholeWords = words
         self.startTokenId = decoded["$START"] ?? 50265
@@ -47,7 +50,6 @@ final class RoBERTaTokenizer: @unchecked Sendable {
             rank += 1
         }
         self.bpeRanks = ranks
-        self.byteEncoder = Self.buildByteEncoder()
         self.splitRegex = try NSRegularExpression(
             pattern: "'s|'t|'re|'ve|'m|'ll|'d| ?\\p{L}+| ?\\p{N}+| ?[^\\s\\p{L}\\p{N}]+|\\s+(?!\\S)|\\s+"
         )
@@ -94,12 +96,12 @@ final class RoBERTaTokenizer: @unchecked Sendable {
         return (tokenIds, wordStarts)
     }
 
-    /// Encodes a candidate word with a leading space (`add_prefix_space=True`),
-    /// except the first word of a text, which has none and its own pieces.
-    func encodeCandidate(_ candidate: String, startsText: Bool = false) -> [Int] {
-        encodeWordPiece(startsText ? candidate : " " + candidate)
+    /// Encodes a candidate word with a leading space (`add_prefix_space=True`).
+    func encodeCandidate(_ candidate: String) -> [Int] {
+        encodeWordPiece(" " + candidate)
     }
 
+    /// The word a vocabulary piece spells when it is a whole word after a space.
     func wholeWord(for identifier: Int) -> String? { wholeWords[identifier] }
 
     private func encodeWordPiece(_ text: String) -> [Int] {

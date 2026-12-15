@@ -1,8 +1,6 @@
 import Foundation
 
 extension SpellingEngine {
-    static let irregularPossessives: Set<String> = ["childrens", "mens", "womens"]
-
     // Run on prose only, after the literal masker. Don't normalize indentation,
     // columns, decimals, version numbers or arbitrary dotted identifiers.
     static func repairProseSpacing(_ text: String) -> String {
@@ -30,25 +28,6 @@ extension SpellingEngine {
         guard let last = stem.last, "bdgklmnprst".contains(last),
               let vowel = stem.dropLast().last, "aeiou".contains(vowel) else { return nil }
         return String(stem) + String(last) + word.suffix(endingSize)
-    }
-
-    /// Reward familiar typing errors independently of how often a word
-    /// occurs in prose. A rare word can be a much closer match than a
-    /// frequent one. Only the letters that changed enter this model.
-    static func channelEvidence(from source: String, to target: String) -> Double {
-        let start = source.commonPrefix(with: target).count
-        var removed = source.dropFirst(start)
-        var added = target.dropFirst(start)
-        while let last = removed.last, last == added.last {
-            removed.removeLast()
-            added.removeLast()
-        }
-        guard removed.count <= 3, added.count <= 3 else { return 0 }
-        let observations = spellingEdits["\(removed)>\(added)", default: 0]
-        // A deletion can match many shorter dictionary entries, whereas
-        // a swap identifies the precise two letters the writer supplied.
-        let maximum = added.isEmpty ? 1.0 : 3.5
-        return min(maximum, log1p(Double(observations)))
     }
 
     /// Consider a missing apostrophe only with a singular determiner or
@@ -127,47 +106,6 @@ extension SpellingEngine {
 
     static func soundPair(_ first: String, _ second: String) -> Bool {
         soundAlikes[first]?.contains(second) == true
-    }
-
-    /// Compare the sound of a misspelling against alternatives independently
-    /// from its distance on a keyboard. Only used on flagged spellings.
-    static func speechKey(_ word: String) -> String {
-        var normalized = word
-        for (pattern, replacement) in [
-            ("ough", "uf"), ("tion", "shun"), ("tien", "shun"), ("ch", "k"), ("eipt", "eet"),
-            ("qu", "k"), ("ck", "k"), ("th", "f"), ("wh", "w"),
-        ] {
-            normalized = normalized.replacingOccurrences(of: pattern, with: replacement)
-        }
-        return phoneticKey(normalized).filter { $0 != "W" && $0 != "Y" }
-    }
-
-    static func soundsSimilar(_ original: String, _ candidate: String) -> Bool {
-        guard original.count >= 5, candidate.count >= 4,
-              abs(original.count - candidate.count) <= 3 else { return false }
-        let source = speechKey(original)
-        let target = speechKey(candidate)
-        if source.count >= 3, source == target { return true }
-        if source.count == 2, source == target, original.hasSuffix("e"),
-           original.dropLast().last == candidate.last {
-            return true
-        }
-        if source.count >= 5, source.sorted() == target.sorted(),
-           editDistanceWithin(source, target, limit: 2) { return true }
-        return source.count >= 3 && original.first == candidate.first &&
-            original.last == candidate.last && editDistanceWithin(source, target, limit: 1)
-    }
-
-    /// Whether a word the sentence predicts is near enough to a misspelling
-    /// to be what the writer meant: one slip away, or about two when it has
-    /// the same consonant sounds ("wate" for "wait"). Anything looser rewrites
-    /// unfamiliar real words such as "braai" and "prepone".
-    static func isCloseSpelling(_ original: String, _ candidate: String) -> Bool {
-        guard let first = original.first, let start = candidate.first,
-              first == start || qwertySubstitutionCost(first, start) < 0.5 else { return false }
-        let distance = qwertyDamerauDistance(original, candidate, maxCost: 2.7)
-        if distance <= 1 { return true }
-        return distance <= (original.count >= 7 ? 2.7 : 1.8) && phoneticKey(original) == phoneticKey(candidate)
     }
 
     private static let adjacentKeys: [Character: [Character]] = {

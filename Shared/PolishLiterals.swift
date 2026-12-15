@@ -10,6 +10,10 @@ struct PolishLiterals {
     // prevents a following period from ending the sentence.
     private static let marker = try! NSRegularExpression(pattern: #"SP\d+Text"#)
 
+    static func containsMarker(_ word: String) -> Bool {
+        marker.firstMatch(in: word, range: NSRange(word.startIndex..., in: word)) != nil
+    }
+
     static func endsInLiteral(_ masked: String) -> Bool {
         let range = NSRange(masked.startIndex..., in: masked)
         return marker.matches(in: masked, range: range).last.map { NSMaxRange($0.range) == range.length } ?? false
