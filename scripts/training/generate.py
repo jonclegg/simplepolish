@@ -17,6 +17,8 @@ Four kinds of misspelling:
   disaster     a longer word typed mostly wrong: three to six slips at once
   autocorrect  a different real word that starts the same way, as a phone
                substitutes for a badly typed one ("accords" for "across")
+  neighbour    a real word one or two letters away ("carrier" for "career"),
+               which only the sentence can show to be wrong
 The shares are set so that check.py's comparison with real phone mistakes,
 which the generator never sees, comes out close.
 
@@ -60,6 +62,9 @@ MISSPELLING_RATIO = 50  # a known wrong spelling this much rarer than the right 
 REAL_SHARE = 0.45
 DISASTER_SHARE = 0.20
 AUTOCORRECT_SHARE = 0.10
+NEIGHBOUR_SHARE = 0.12
+RENAMED_SHARE = 0.7
+BETWEEN = {"never", "already", "just", "ever", "not", "always", "also", "really", "still"}  # may stand between "have" and its verb
 REAL_WORD_WEIGHT = 4
 COMMON = 20  # times a word must appear in lower case to count as an ordinary word
 CONFUSABLES = ["their there they're", "your you're", "its it's", "to too", "then than", "affect effect", "lose loose",
@@ -187,6 +192,8 @@ def other_mistake(rng, kind, words, gaps, free, tables):
 
     for at in free:
         word, before = lower[at], lower[at - 1] if at and gaps[at] == " " else ""
+        if before in BETWEEN and at >= 2 and gaps[at - 1] == " " and lower[at - 2] in HAVE:
+            before = lower[at - 2]  # "have never seen" is "have seen" for this purpose
         after = lower[at + 1] if at + 1 < len(words) and gaps[at + 1] == " " else ""
         if word in held_words:
             continue
@@ -282,6 +289,15 @@ def surface_mistakes(rng, words, gaps, starts, edits, plain):
         words[:], gaps[:] = [word.lower() for word in words], [gap.lower() for gap in gaps]
 
 
+def without_letters(word, most):
+    """The word with up to `most` letters taken out, every way."""
+    found, edge = {word}, {word}
+    for _ in range(most):
+        edge = {text[:at] + text[at + 1:] for text in edge for at in range(len(text))}
+        found |= edge
+    return found
+
+
 def main():
     data, tables, output = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
     # Neither the frozen test set nor the tuning set is used.
@@ -333,6 +349,12 @@ def main():
     # The same for wrong spellings of held-out words: text containing one is dropped, never learned from.
     misspelled |= {wrong for wrong in (tables / "listed-misspellings.txt").read_text().split("\n")
                    if wrong and wrong not in real and checked[wrong] < 3 and ordinary[wrong] < COMMON}
+    # Real words one or two letters apart share a form with a letter or two taken out.
+    shortened = collections.defaultdict(list)
+    for word, count in sorted(ordinary.items()):
+        if count >= COMMON and len(word) >= 3 and word.isalpha() and word not in misspelled:
+            for form in without_letters(word, 1 if len(word) <= 4 else 2):
+                shortened[form].append(word)
     forms = inflections(ordinary)
     stem_of = {form: stem for stem, endings in forms.items() for form in endings.values()}
     stem_of.update({word: "be" for word in ("is", "are", "was", "were", "am", "be", "been")})
@@ -357,6 +379,7 @@ def main():
                {f["ing"]: stem for stem, f in forms.items() if "ing" in f},
                {f["ed"]: stem for stem, f in forms.items() if "ed" in f}, confusable, ordinary, held_words)
 
+    names = (pathlib.Path(__file__).parent / "names.txt").read_text().split()
     written = collections.Counter()
     with open(output, "w") as target:
         for source, group in paragraphs.items():
@@ -367,14 +390,18 @@ def main():
                     size = pick(rng, SENTENCES_PER_TEXT)
                     texts.append(" ".join(paragraph[:size]))
                     paragraph = paragraph[size:]
-            for clean in texts:
-                matches = list(TOKEN.finditer(clean))
-                if any(match.group().lower() in misspelled for match in matches):
+            for original in texts:
+                if any(match.group().lower() in misspelled for match in TOKEN.finditer(original)):
                     written["skipped for a misspelling in the source"] += 1
                     continue
-                ends = [match.end() for match in matches]
                 for copy in range(COPIES[source]):
-                    rng = random.Random(hashlib.sha1(f"{copy}:{clean}".encode()).digest())
+                    rng = random.Random(hashlib.sha1(f"{copy}:{original}".encode()).digest())
+                    # Tatoeba's people are nearly all called Tom or Mary. Other names take their
+                    # place most of the time, so an unfamiliar name is seen as correct text.
+                    renamed = {name: rng.choice(names) for name in ("Tom", "Mary")} if rng.random() < RENAMED_SHARE else {}
+                    clean = re.sub(r"\b(Tom|Mary)\b", lambda match: renamed.get(match.group(), match.group()), original)
+                    matches = list(TOKEN.finditer(clean))
+                    ends = [match.end() for match in matches]
                     words = [match.group() for match in matches]
                     gaps = [clean[a:b.start()] for a, b in zip([0] + ends, matches)] + [clean[ends[-1]:]]
                     starts = {at for at in range(len(words)) if at == 0 or gaps[at].strip()[-1:] in tuple(".?!")}
@@ -407,6 +434,13 @@ def main():
                                 typed, kind = pick(rng, real[lower]), "real"
                             elif len(lower) >= 5 and roll > 1 - DISASTER_SHARE:
                                 typed, kind = disaster(rng, lower, kinds), "disaster"
+                            elif len(lower) >= 3 and lower.isalpha() and 1 - DISASTER_SHARE - AUTOCORRECT_SHARE - NEIGHBOUR_SHARE < roll <= 1 - DISASTER_SHARE - AUTOCORRECT_SHARE:
+                                near = sorted({w for form in without_letters(lower, 1 if len(lower) <= 4 else 2) for w in shortened.get(form, [])
+                                               if w != lower and difflib.SequenceMatcher(None, w, lower).ratio() >= 0.7})
+                                typed, kind = (rng.choice(near), "neighbour") if near else (lower, "slips")
+                                if kind == "slips":
+                                    for _ in range(pick(rng, slip_counts)):
+                                        typed = slip(rng, typed, pick(rng, kinds))
                             elif len(lower) >= 4 and roll > 1 - DISASTER_SHARE - AUTOCORRECT_SHARE and similar.get(lower[:2]):
                                 near = [w for w in rng.sample(similar[lower[:2]], min(40, len(similar[lower[:2]])))
                                         if w != lower and abs(len(w) - len(lower)) <= 3

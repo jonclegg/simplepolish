@@ -44,6 +44,8 @@ def vector(word, cand, entry, rank):
                                      jellyfish.damerau_levenshtein_distance(typed, c) / max(len(c), 1), jellyfish.jaro_winkler_similarity(typed, c)]),
     ]
 
+RECASED = {}
+
 def groups(data):
     """For every looked-at word: (case index, word position, candidates, feature matrix, target index or -1 for keep)."""
     out = []
@@ -53,6 +55,10 @@ def groups(data):
             cands = [(c, e) for c, e in word["candidates"].items() if c.lower() != word["typed"].lower()]
             if not cands: continue
             feats = torch.tensor([vector(word, c, e, r) for r, (c, e) in enumerate(cands)])
+            # The typed word with other capitals ("Sunday" for "sunday") is not offered, but if the model
+            # finds it likelier than the chosen replacement the word is left for the capitals edit.
+            recased = [e["score"] for c, e in word["candidates"].items() if c.lower() == word["typed"].lower() and c != word["typed"] and e["score"] is not None]
+            RECASED[id(feats)] = (max(recased) if recased else None, [e["score"] for _, e in cands])
             right = wanted.get(word["typed"].lower())
             target = next((i for i, (c, _) in enumerate(cands) if right and c.lower() == right), -1)
             out.append((index, at, [c for c, _ in cands], feats, target))
@@ -107,6 +113,9 @@ def choices(net, items, bar):
     with torch.no_grad():
         for index, at, cands, feats, _ in items:
             scores = net(feats); best = int(scores.argmax())
+            recased, own = RECASED[id(feats)]
+            if recased is not None and (own[best] is None or recased > own[best]):
+                continue
             if float(scores[best]) > bar: picked[(index, at)] = cands[best]
     return picked
 
