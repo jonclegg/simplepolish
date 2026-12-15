@@ -28,36 +28,50 @@ For each candidate the keyboard collects what the model says about it:
   and the rest of the sentence still look wrong (one model pass each).
 
 These, with how alike the candidate and the typed word are (Python's
-`difflib` ratio), how common each is in the word list, and Apple's ranking,
-make 38 numbers. A small network (38 numbers, 16 hidden units, one score;
-the average of several copies) scores every candidate. The best one
-replaces the typed word when its score is above a bar.
+`difflib` ratio, and how many letters they share at each end), how common
+each is in the word list, and Apple's ranking, make 40 numbers. A small
+network (40 numbers, 16 hidden units, one score; the average of several
+copies) scores every candidate. The best one replaces the typed word when
+its score is above a bar.
 
 The network and the bar are `spelling_ranker.json` in the model bundle.
 `features` in `scripts/training/combine.py` and
-`scripts/training/ranker_experiment.py` are the Python reference, fitted on
-`scripts/frozen/spelling-tuning.json`. `EditTaggerRunner.spellingDecisions`
-gathers the same numbers in the app and `Shared/SpellingDecision.swift`
-scores them. `scripts/training/export_coreml.py` builds the bundle from
-trained weights and a fitted network.
+`scripts/training/ranker_experiment.py` are the Python reference.
+`EditTaggerRunner.spellingDecisions` gathers the same numbers in the app
+and `Shared/SpellingDecision.swift` scores them.
+`scripts/training/export_coreml.py` builds the bundle from trained weights
+and a fitted network; `scripts/evaluate-bundle.sh` scores it.
 
-Three rules sit around that decision in the app and not in the Python
-reference:
+## Words the spelling stage leaves alone
+
+In the app and in the Python reference:
 
 - A word Apple's American dictionary flags is not treated as flagged when
   one of Apple's other English dictionaries accepts it ("favourite",
   "braai", "arvo"): British, Australian, Canadian, Indian, New Zealand and
   South African. Singapore's is left out because it accepts "teh".
 - Apple's flag alone is no reason to look at a capitalized word inside a
-  sentence, unless Apple's first guess is a weekday or a month. Names are
-  in no dictionary.
+  sentence, unless one of Apple's guesses is a weekday or a month. Names
+  are in no dictionary.
 - "their", "there", "your", "its", "were" and "whose" are left to the next
   stage, which can write the contraction they may stand for ("Your going").
 
-Before all this, a rule puts back a missing space ("pickme up", "onthe
-table"): no single tag splits a word in two. It needs two dictionary words,
-one of them a common short word or Apple's own suggestion, and the sentence
-must prefer the pair.
+In the app only, so far:
+
+- The first half of a contraction Apple accepts ("you" in "you're", "ai"
+  in "ain't"). The contraction is spelled right; whether it is the wrong
+  word ("you're mother") is for the next stage. Without this the stage
+  wrote "your're".
+- A word that may be a possessive typed without its apostrophe ("my
+  sisters passport", "Emmas"), by the next stage's own test.
+- A word the model finds likelier as itself with other capitals than as
+  the chosen replacement ("sunday": "Sunday" is likelier than
+  "Saturday"). Capitals are decided later.
+
+Before the spelling stage, two rules put back what no single tag can: a
+missing space ("pickme up", "onthe table") and a possessive's apostrophe
+that Apple suggests ("the babys bottle"). Each needs the sentence to
+prefer the repaired text.
 
 For a word that's spelled correctly, the keyboard compares it with possible
 alternatives in context. It considers the earlier corrections in the line.

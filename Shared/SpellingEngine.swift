@@ -67,7 +67,7 @@ final class SpellingEngine: @unchecked Sendable {
 
     /// Listed words a letter or two from `lower`: taking out up to two
     /// letters of each (one, for a word of four letters or fewer) can leave
-    /// the same letters. In alphabetical order.
+    /// the same letters. In code-point order.
     func nearbyWords(_ lower: String) -> [String] {
         let typed = lower.unicodeScalars.map(\.value)
         let typedRemovals = typed.count <= 4 ? 1 : 2
@@ -96,7 +96,8 @@ final class SpellingEngine: @unchecked Sendable {
                 if word != lower { found.append(word) }
             }
         }
-        return found.sorted()
+        // The order Python's sorted() gives: by code point.
+        return found.sorted { $0.unicodeScalars.lexicographicallyPrecedes($1.unicodeScalars) }
     }
 
     func isCommonWord(_ lower: String) -> Bool {
@@ -179,6 +180,19 @@ final class SpellingEngine: @unchecked Sendable {
         }
         return results
     }
+
+    /// Words in `text` that Apple reads as a possessive typed without its
+    /// apostrophe ("babys", "childrens"), each with Apple's spelling.
+    func missingPossessives(in text: String, appleMap: [String: [String]]) -> [(word: String, possessive: String)] {
+        appleMap.compactMap { word, guesses in
+            guard word == word.lowercased(), word.hasSuffix("s"), let first = guesses.first, first == word.dropLast() + "'s",
+                  isCommonWord(String(word.dropLast())), !isCommonWord(word) || Self.irregularPossessives.contains(word)
+            else { return nil }
+            return (word, first)
+        }.sorted { $0.word < $1.word }
+    }
+
+    private static let irregularPossessives: Set<String> = ["childrens", "mens", "womens"]
 
     private static let spacedWord = try! NSRegularExpression(pattern: #"\b[A-Za-z]{3,}\b"#)
 

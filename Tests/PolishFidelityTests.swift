@@ -29,9 +29,9 @@ final class PolishFidelityTests: XCTestCase {
         decision.update(1) { $0.likeness = SpellingDecision.likeness("Recieve", "relieved") }
         let expected: [[Double]] = [
             [-0.2, 0.0, 0.857143, 1.0, 0.0, 0.0, 0.7, 0.0, -0.02, -0.01, 0.0, 1.0, 1.0, 0.392857, 1.0, 1.0, 0.7, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0,
-             1.0, 0.0, 1.0, -0.15, 0.0, 0.2, -0.95, 0.6, 0.8, 1.0, -0.01, -0.004, 0.02, 0.59, -0.6],
+             1.0, 0.0, 1.0, -0.15, 0.0, 0.2, -0.95, 0.6, 0.8, 1.0, -0.01, -0.004, 0.02, 0.59, -0.6, 0.5, 0.75],
             [0.0, 1.0, 0.8, 0.0, 0.0, 1.0, 0.0, 1.0, -0.02, -0.01, 0.0, 1.0, 1.0, 0.392857, 1.0, 1.0, 0.7, 0.2, 1.0, 0.0, 0.277259, 0.0, 1.0,
-             0.0, 1.0, 0.0, 0.0, 1.0, 1.4, -0.95, 0.6, -0.25, 0.0, 0.0, 0.0, 0.0, 0.0, -0.6],
+             0.0, 1.0, 0.0, 0.0, 1.0, 1.4, -0.95, 0.6, -0.25, 0.0, 0.0, 0.0, 0.0, 0.0, -0.6, 0.0, 0.5],
         ]
         for (candidate, (rank, numbers)) in zip(decision.candidates, zip([0, 3], expected)) {
             let found = decision.numbers(for: candidate, rank: rank)
@@ -44,7 +44,7 @@ final class PolishFidelityTests: XCTestCase {
 
     func testTheBestCandidateMustBeatTheBar() throws {
         // One network of one unit that looks only at likeness (the third number).
-        let weights = (0..<38).map { $0 == 2 ? "1" : "0" }.joined(separator: ",")
+        let weights = (0..<40).map { $0 == 2 ? "1" : "0" }.joined(separator: ",")
         func ranker(bar: Double) throws -> SpellingDecision.Ranker {
             try JSONDecoder().decode(SpellingDecision.Ranker.self, from: Data("""
                 {"bar": \(bar), "nets": [{"a_weight": [[\(weights)]], "a_bias": [0], "b_weight": [[2]], "b_bias": [0.5]}]}
@@ -61,6 +61,15 @@ final class PolishFidelityTests: XCTestCase {
         XCTAssertEqual(try decision.replacement(ranker: ranker(bar: 0)), "Ten")
         XCTAssertNil(try decision.replacement(ranker: ranker(bar: 0.5 + 2 * tanh(2.0 / 3))))
         XCTAssertEqual(decision.candidatesToTryInPlace(modelWords: 8, nearbyWords: 6, most: 1).map { decision.candidates[$0].word }, ["teh"])
+
+        // The model finds "Sunday" likelier than "Saturday": the word is spelled right, and capitals are decided later.
+        var weekday = SpellingDecision(typed: "sunday", taggedByModel: true, flaggedByApple: true, spellTag: 0, errorFlag: 0,
+                                       keepTag: 0, noErrorElsewhere: 0, typedWordScore: nil, common: nil)
+        weekday.addModelWord("Sunday", score: -0.1)
+        weekday.addModelWord("Saturday", score: -2)
+        weekday.update(1) { $0.likeness = SpellingDecision.likeness("sunday", "Saturday") }
+        XCTAssertEqual(try weekday.scores(ranker: ranker(bar: 0)).map(\.candidate.word), ["Saturday"])
+        XCTAssertNil(try weekday.replacement(ranker: ranker(bar: 0)))
     }
 
     func testNearbyWordsShareLettersAfterTakingAFewOut() throws {

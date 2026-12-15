@@ -52,7 +52,7 @@ SEQUENCE_LENGTH = 128
 WORD_COUNT = 50265  # vocabulary entries the word output can name; the table has one more row, $START
 HERE = pathlib.Path(__file__).parent
 COPIED = ["vocab.json", "merges.txt", "lexicon.tsv", "verb_forms.tsv"]
-RANKER_NUMBERS = 38  # what SpellingDecision.swift and vector() in ranker_experiment.py compute for a candidate
+RANKER_NUMBERS = 40  # what SpellingDecision.swift and vector() in ranker_experiment.py compute for a candidate
 MODEL_CANDIDATES = 100  # as combine.py: how many of the word output's likeliest words are candidates
 
 

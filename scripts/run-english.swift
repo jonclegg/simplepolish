@@ -6,8 +6,6 @@ import Foundation
 // Run: /tmp/run-english /path/to/compiled-model cases.json outputs.json [options]
 //   --spelling-only         run just the apostrophe rule and the spelling stage: what
 //                           scripts/training/ranker_experiment.py scores, without the model's other tags
-//   --reference             with --spelling-only, leave out the app's rules that the Python reference
-//                           lacks (names and possible contractions are looked at too)
 //   --apple APPLE.json      use these spell-checker guesses (the file the Python scripts read: for each
 //                           case, a list of [word, guesses]) in place of asking NSSpellChecker
 //   --candidates OUT.json   with --spelling-only, also write every looked-at word's candidates, their
@@ -25,8 +23,7 @@ struct RunEnglish {
         let applePath = option("--apple")
         let candidatesPath = option("--candidates")
         let spellingOnly = arguments.contains("--spelling-only")
-        let reference = arguments.contains("--reference")
-        arguments.removeAll { $0 == "--spelling-only" || $0 == "--reference" }
+        arguments.removeAll { $0 == "--spelling-only" }
         precondition(arguments.count == 4, "Expected a compiled model directory, a JSON test set and an output path")
         let data = try Data(contentsOf: URL(fileURLWithPath: arguments[2]))
         let cases = try JSONSerialization.jsonObject(with: data) as! [[String: Any]]
@@ -44,9 +41,9 @@ struct RunEnglish {
             if spellingOnly {
                 let text = SpellingEngine.restoreMissingApostrophes(in: input)
                 let guesses = await MainActor.run { SpellingEngine.appleSpellGuesses(for: text) }
-                outputs.append(try runner.applySpelling(text, appleGuesses: guesses, leavingNames: !reference))
+                outputs.append(try runner.applySpelling(text, appleGuesses: guesses))
                 if candidatesPath != nil, number < 300 {
-                    for var word in try runner.spellingCandidateReport(text, appleGuesses: guesses, leavingNames: !reference) {
+                    for var word in try runner.spellingCandidateReport(text, appleGuesses: guesses) {
                         word["case"] = number
                         candidates.append(word)
                     }

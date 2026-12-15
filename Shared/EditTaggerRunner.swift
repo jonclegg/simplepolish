@@ -142,7 +142,7 @@ final class EditTaggerRunner: @unchecked Sendable {
         guard !trimmed.isEmpty else { return "" }
 
         let joined = try joinBrokenWords(in: restoreWrittenNames(in: trimmed))
-        var working = try splitJoinedWords(in: joined, appleGuesses: appleGuesses)
+        var working = try restoreBoundaries(in: joined, appleGuesses: appleGuesses)
         working = try applySpelling(working, appleGuesses: appleGuesses)
         working = inferNameCasing(in: working)
         working = repairModalVerbs(in: working)
@@ -332,10 +332,13 @@ final class EditTaggerRunner: @unchecked Sendable {
         return result as String
     }
 
-    /// Puts back a missing space where the sentence prefers the two words.
-    private func splitJoinedWords(in text: String, appleGuesses: [String: [String]]) throws -> String {
+    /// Puts back a missing space, or a possessive's apostrophe, where the
+    /// sentence prefers it. No single model tag does either.
+    private func restoreBoundaries(in text: String, appleGuesses: [String: [String]]) throws -> String {
         let current = NSMutableString(string: text)
-        for (word, split) in spellingEngine.missingSpaces(in: text, appleMap: appleGuesses) {
+        let splits = spellingEngine.missingSpaces(in: text, appleMap: appleGuesses).map { ($0.word, $0.split, false) }
+        let possessives = spellingEngine.missingPossessives(in: text, appleMap: appleGuesses).map { ($0.word, $0.possessive, true) }
+        for (word, replacement, possessive) in splits + possessives {
             let regex = try NSRegularExpression(pattern: "\\b\(NSRegularExpression.escapedPattern(for: word))\\b")
             var searchStart = 0
             while searchStart < current.length {
@@ -344,10 +347,18 @@ final class EditTaggerRunner: @unchecked Sendable {
                 guard let match = regex.firstMatch(in: current as String, range: searchRange) else { break }
                 searchStart = NSMaxRange(match.range)
                 if SpellingEngine.isEmbeddedIdentifier(range: match.range, in: current, excludeApostrophes: true) { continue }
-                guard try prefersSplit(original: word, split: split, prefix: current.substring(to: match.range.location),
-                                       suffix: current.substring(from: searchStart)) else { continue }
-                current.replaceCharacters(in: match.range, with: split)
-                searchStart = match.range.location + split.utf16.count
+                let prefix = current.substring(to: match.range.location)
+                let suffix = current.substring(from: searchStart)
+                if possessive {
+                    // Something must follow for it to be owned.
+                    guard suffix.first == " ", suffix.dropFirst().first?.isLowercase == true else { continue }
+                    let scores = try scoreCandidatesInContext(prefix: prefix, suffix: suffix, candidates: [replacement, word])
+                    guard let corrected = scores[replacement], let unchanged = scores[word], corrected > unchanged + 1 else { continue }
+                } else {
+                    guard try prefersSplit(original: word, split: replacement, prefix: prefix, suffix: suffix) else { continue }
+                }
+                current.replaceCharacters(in: match.range, with: replacement)
+                searchStart = match.range.location + replacement.utf16.count
             }
         }
         return current as String
@@ -375,10 +386,11 @@ final class EditTaggerRunner: @unchecked Sendable {
     private static let nearbyWordsTriedInPlace = 6
 
     private static let mistakenForContractions: Set<String> = ["their", "there", "your", "its", "were", "whose"]
+    private static let contractionEndings: Set<String> = ["n't", "'re", "'ve", "'ll", "'d", "'m"]
     private static let calendarWords: Set<String> = [
-        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
-        "January", "February", "March", "April", "May", "June", "July", "August",
-        "September", "October", "November", "December",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "january", "february", "march", "april", "may", "june", "july", "august",
+        "september", "october", "november", "december",
     ]
 
     /// What one model pass says at each word's first piece.
@@ -423,12 +435,10 @@ final class EditTaggerRunner: @unchecked Sendable {
     /// being misspelled, or Apple flags, as `features` in
     /// `scripts/training/combine.py` and `scripts/training/ranker_experiment.py`
     /// do. `appleGuesses` maps each word Apple flags to its guesses, best first.
-    /// `leavingNames` false looks at every word the Python reference looks at,
-    /// for comparing the two.
-    func applySpelling(_ text: String, appleGuesses: [String: [String]], leavingNames: Bool = true) throws -> String {
+    func applySpelling(_ text: String, appleGuesses: [String: [String]]) throws -> String {
         var words = ["$START"] + RoBERTaTokenizer.tokenizeGECToRLine(text)
         var changed = false
-        for (index, decision) in try spellingDecisions(for: words, appleGuesses: appleGuesses, leavingNames: leavingNames) {
+        for (index, decision) in try spellingDecisions(for: words, appleGuesses: appleGuesses) {
             if let replacement = decision.replacement(ranker: spellingRanker) {
                 words[index] = replacement
                 changed = true
@@ -439,9 +449,9 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     /// Each looked-at word's candidates with the numbers the network scores and its score,
     /// in the form `ranker_experiment.py score` writes, to compare the two.
-    func spellingCandidateReport(_ text: String, appleGuesses: [String: [String]], leavingNames: Bool) throws -> [[String: Any]] {
+    func spellingCandidateReport(_ text: String, appleGuesses: [String: [String]]) throws -> [[String: Any]] {
         let words = ["$START"] + RoBERTaTokenizer.tokenizeGECToRLine(text)
-        return try spellingDecisions(for: words, appleGuesses: appleGuesses, leavingNames: leavingNames).map { index, decision in
+        return try spellingDecisions(for: words, appleGuesses: appleGuesses).map { index, decision in
             let candidates = decision.scores(ranker: spellingRanker).enumerated().map { rank, scored in
                 ["word": scored.candidate.word, "numbers": decision.numbers(for: scored.candidate, rank: rank),
                  "score": scored.score] as [String: Any]
@@ -452,8 +462,7 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     /// Every looked-at word of `words` (which start with `$START`), with its
     /// candidates and what the model says of each.
-    func spellingDecisions(for words: [String], appleGuesses flagged: [String: [String]],
-                           leavingNames: Bool) throws -> [(index: Int, decision: SpellingDecision)] {
+    func spellingDecisions(for words: [String], appleGuesses flagged: [String: [String]]) throws -> [(index: Int, decision: SpellingDecision)] {
         // Apple may flag one part of a hyphenated word; the model sees the whole of it.
         var appleGuesses = flagged
         for whole in words where whole.contains("-") {
@@ -473,16 +482,27 @@ final class EditTaggerRunner: @unchecked Sendable {
             readings = try self.readings(of: output, at: starts)
             for index in starts.indices.dropFirst() {
                 let typed = words[index]
-                let guesses = appleGuesses[typed]
+                // A capitalized word inside a sentence is probably a name, which no dictionary
+                // lists: Apple's flag alone is no reason to look at it, unless Apple reads
+                // it as a weekday or a month.
+                let startsSentence = index <= 1 || ".?!\"“:-".contains(words[index - 1].last ?? " ")
+                if let guesses = appleGuesses[typed], typed.first?.isUppercase == true, !startsSentence,
+                   !guesses.contains(where: { Self.calendarWords.contains($0.lowercased()) }) {
+                    appleGuesses[typed] = nil
+                }
                 // The word may be a contraction typed without its apostrophe ("Your going").
                 // The spelling stage can't write one, so the stage after it decides these.
-                if leavingNames, Self.mistakenForContractions.contains(typed.lowercased()) { continue }
-                // A capitalized word inside a sentence is usually a name, which no dictionary
-                // lists. Apple's flag alone is no reason to look at one, unless Apple reads
-                // it as a weekday or a month.
-                let name = leavingNames && typed.first?.isUppercase == true && !["$START", ".", "!", "?"].contains(words[index - 1])
-                    && !Self.calendarWords.contains(guesses?.first ?? "")
-                guard readings.taggedSpell[index] || (!name && guesses != nil)
+                if Self.mistakenForContractions.contains(typed.lowercased()) { continue }
+                // A contraction Apple accepts is spelled right ("you're", "ain't"). Whether it
+                // is the wrong word ("you're mother") is also for the stage after.
+                if index + 1 < words.count, Self.contractionEndings.contains(words[index + 1].lowercased()),
+                   appleGuesses[typed + words[index + 1]] == nil { continue }
+                // So is a word that may be a possessive typed without its apostrophe ("my sisters passport").
+                let before = words[1..<index].joined(separator: " ") + " "
+                let after = " " + words[(index + 1)...].joined(separator: " ")
+                if typed == typed.lowercased() ? spellingEngine.singularPossessive(typed, before: before, after: after) != nil
+                    : possessiveName(typed.lowercased()) != nil { continue }
+                guard readings.taggedSpell[index] || appleGuesses[typed] != nil
                         || (readings.spellTag[index] > log(Self.lookAtSpellChance) && typed.isAllLetters) else { continue }
                 wordVectors.append(try Self.row(of: output.wordVectors, at: starts[index]))
                 looked.append(index)
@@ -946,7 +966,9 @@ final class EditTaggerRunner: @unchecked Sendable {
     private static func needsStrongEvidence(_ tag: String, for word: String) -> Bool {
         if tag == "$DELETE" { return articles.contains(word.lowercased()) || word == "of" }
         if tag.hasPrefix("$APPEND_") {
-            if word.lowercased() == "it", tag == "$APPEND_'s" { return false }
+            // A possessive's apostrophe adds no word. The model writes "my sisters passport"
+            // as "sister" and then "'s"; stopping the second step leaves "my sister passport".
+            if tag == "$APPEND_'s" { return false }
             return !tag.dropFirst("$APPEND_".count).allSatisfy(\.isPunctuation)
         }
         if tag.hasPrefix("$REPLACE_") {

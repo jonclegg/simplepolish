@@ -11,7 +11,7 @@ import Foundation
 /// ships in the model bundle as `spelling_ranker.json`. A new signal is a new
 /// property here, a new entry in `numbers(for:rank:)` and a refitted network.
 struct SpellingDecision {
-    /// The average of several small networks, each 38 numbers -> tanh layer -> one score.
+    /// The average of several small networks, each 40 numbers -> tanh layer -> one score.
     struct Ranker: Decodable {
         struct Network: Decodable {
             let firstWeights: [[Double]]
@@ -188,7 +188,14 @@ struct SpellingDecision {
             numbers += [0, 0, 0, 0, 0]
         }
         numbers.append(keepTag / 5)
+        numbers += [Double(Self.sharedStart(typedLetters.reversed(), letters.reversed())) / 4,
+                    Double(Self.sharedStart(typedLetters, letters)) / 4]
         return numbers
+    }
+
+    /// How many letters two words share at the start, up to four.
+    private static func sharedStart(_ first: [Unicode.Scalar], _ second: [Unicode.Scalar]) -> Int {
+        zip(first, second).prefix(4).prefix { $0 == $1 }.count
     }
 
     /// Every candidate but the typed word itself, with its score, in rank order.
@@ -201,12 +208,16 @@ struct SpellingDecision {
 
     /// The word to write instead, capitalized like the typed one, or nil to leave it.
     func replacement(ranker: Ranker) -> String? {
-        var best: (word: String, score: Double)?
+        var best: (candidate: Candidate, score: Double)?
         for (candidate, score) in scores(ranker: ranker) where best == nil || score > best!.score {
-            best = (candidate.word, score)
+            best = (candidate, score)
         }
         guard let best, best.score > ranker.bar else { return nil }
-        return Self.capitalized(best.word, like: typed)
+        // When the model finds the typed word itself likelier with other capitals
+        // ("sunday", "Sunday"), the word is spelled right; capitals are decided later.
+        let sameLetters = candidates.filter { $0.word != typed && $0.word.lowercased() == typed.lowercased() }.compactMap(\.modelScore)
+        if let likeliest = sameLetters.max(), likeliest > best.candidate.modelScore ?? -.infinity { return nil }
+        return Self.capitalized(best.candidate.word, like: typed)
     }
 
     static func capitalized(_ word: String, like typed: String) -> String {
