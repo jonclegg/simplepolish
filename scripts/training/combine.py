@@ -31,6 +31,7 @@ import re
 import sys
 
 MODEL_CANDIDATES = 100
+TRIED_IN_PLACE = 16
 SETTINGS = {"likeness": 10.0, "first_guess": 3.0, "other_guess": 1.0, "long_word": -6.0,
             "bar_both": -5.0, "bar_model": -2.0, "bar_apple": -2.0, "bar_neither": 20.0,
             "spell_tag": 0.0, "error_flag": 0.0, "typed_word": 0.0, "typed_long_word": -12.0,
@@ -39,8 +40,33 @@ LOOK_AT = 0.03  # also look at words the model gives at least this chance of bei
 CLEAN_KEPT = 0.979  # what v6 keeps unchanged; settings that keep less are not considered
 
 
+# Contractions typed without their apostrophe, where the bare spelling is not itself a common word.
+# The app's rules already repair these before the model runs ("ill", "were", "its" and "hes" need the sentence).
+APOSTROPHES = {"cant": "can't", "dont": "don't", "doesnt": "doesn't", "didnt": "didn't", "isnt": "isn't", "wasnt": "wasn't",
+               "arent": "aren't", "werent": "weren't", "wouldnt": "wouldn't", "couldnt": "couldn't", "shouldnt": "shouldn't",
+               "havent": "haven't", "hasnt": "hasn't", "hadnt": "hadn't", "im": "I'm", "ive": "I've", "youre": "you're",
+               "youve": "you've", "youll": "you'll", "theyre": "they're", "theyve": "they've", "thats": "that's",
+               "whats": "what's", "theres": "there's", "heres": "here's", "wont": "won't", "aint": "ain't", "weve": "we've"}
+
+
+def with_apostrophes(text):
+    def repaired(match):
+        fixed = APOSTROPHES[match.group().lower()]
+        return fixed[0].upper() + fixed[1:] if match.group()[0].isupper() else fixed
+    return re.sub(r"\b(?:" + "|".join(APOSTROPHES) + r")\b", repaired, text, flags=re.IGNORECASE)
+
+
 def likeness(typed, word):
     return difflib.SequenceMatcher(None, typed.lower(), word.lower(), autojunk=False).ratio()
+
+
+def without_letters(word, most):
+    """The word with up to `most` letters taken out, every way."""
+    found, edge = {word}, {word}
+    for _ in range(most):
+        edge = {text[:at] + text[at + 1:] for text in edge for at in range(len(text))}
+        found |= edge
+    return found
 
 
 def features(work, weights, cases_path, apple_path, output, lexicon_path):
@@ -60,11 +86,17 @@ def features(work, weights, cases_path, apple_path, output, lexicon_path):
     model.load_state_dict(torch.load(weights, map_location="cpu"))
     model = model.to(device).eval()
     common = {line.split("\t")[0]: float(line.split("\t")[1]) for line in pathlib.Path(lexicon_path).read_text().splitlines()}
+    # Words of the list that are within two letter changes of a typed word share a shortened form with it.
+    shortened = {}
+    for known in common:
+        if known.isalpha() and len(known) >= 2:
+            for form in without_letters(known, 1 if len(known) <= 4 else 2):
+                shortened.setdefault(form, []).append(known)
     cases, apple = json.loads(pathlib.Path(cases_path).read_text()), json.loads(pathlib.Path(apple_path).read_text())
     rows = []
     with torch.no_grad():
         for start in range(0, len(cases), 64):
-            group = [["$START"] + train.split_words(case["input"]) for case in cases[start:start + 64]]
+            group = [["$START"] + train.split_words(with_apostrophes(case["input"])) for case in cases[start:start + 64]]
             encoded = tokenizer(group, is_split_into_words=True, truncation=True, max_length=train.MAXIMUM_PIECES,
                                 padding=True, return_tensors="pt").to(device)
             hidden = model.encode(encoded["input_ids"], encoded["attention_mask"])
@@ -93,14 +125,66 @@ def features(work, weights, cases_path, apple_path, output, lexicon_path):
                             pieces = tokenizer.encode(" " + guess, add_special_tokens=False)
                             entry = candidates.setdefault(guess, {"score": float(scores[pieces[0]]) if len(pieces) == 1 else None})
                             entry["apple"] = rank
+                        for entry in candidates.values():
+                            entry["model"] = "apple" not in entry or len(entry) > 2
+                        lower = typed.lower()
+                        if lower.isalpha() and len(lower) <= 20:
+                            near = {known for form in without_letters(lower, 1 if len(lower) <= 4 else 2) for known in shortened.get(form, [])}
+                            for known in near - {lower}:
+                                if known not in candidates and likeness(lower, known) >= 0.6:
+                                    pieces = tokenizer.encode(" " + known, add_special_tokens=False)
+                                    candidates[known] = {"score": float(scores[pieces[0]]) if len(pieces) == 1 else None, "near": True}
+                        # How well each candidate fits the sentence with the typed word blanked out.
+                        # This also scores words longer than one vocabulary piece.
+                        span = [at for at, owner in enumerate(encoded.word_ids(row)) if owner == word]
+                        ids = encoded["input_ids"][row][encoded["attention_mask"][row].bool()].tolist()
+                        by_length = {}
+                        for candidate in list(candidates) + [typed]:
+                            pieces = tokenizer.encode(" " + candidate, add_special_tokens=False)
+                            if len(pieces) <= 6:
+                                by_length.setdefault(len(pieces), []).append((candidate, pieces))
+                        blank_of = {}
+                        for length, same_length in by_length.items():
+                            blanked = ids[:span[0]] + [tokenizer.mask_token_id] * length + ids[span[-1] + 1:]
+                            filled = model.words(model.encode(torch.tensor([blanked], device=device),
+                                                              torch.ones(1, len(blanked), dtype=torch.long, device=device))[0, span[0]:span[0] + length])
+                            chances = torch.log_softmax(filled.float(), -1).cpu()
+                            for candidate, pieces in same_length:
+                                blank_of[candidate] = (sum(float(chances[at, piece]) for at, piece in enumerate(pieces)) / length, length)
                         for candidate, entry in candidates.items():
                             entry["likeness"] = likeness(typed, candidate)
                             entry["common"] = common.get(candidate.lower())
+                            entry["blank"] = blank_of.get(candidate)
+                        # Put the likeliest candidates into the sentence and ask the model whether
+                        # the word, and the sentence around it, now look right.
+                        ordered = sorted(candidates, key=lambda c: -(candidates[c]["score"] if candidates[c]["score"] is not None else -99))
+                        tried = [c for c in candidates if "apple" in candidates[c]] + ordered[:8] + \
+                            sorted((c for c in candidates if candidates[c].get("near")), key=lambda c: -candidates[c]["likeness"])[:6]
+                        tried = [c for c in dict.fromkeys(tried) if c != typed][:TRIED_IN_PLACE]
+                        if tried:
+                            swapped = [words[:word] + [c[0].upper() + c[1:] if typed[:1].isupper() and c[:1].islower() else c] + words[word + 1:] for c in tried]
+                            again = tokenizer(swapped, is_split_into_words=True, truncation=True, max_length=train.MAXIMUM_PIECES,
+                                              padding=True, return_tensors="pt").to(device)
+                            hidden_again = model.encode(again["input_ids"], again["attention_mask"])
+                            tags_again = torch.log_softmax(model.label_proj_layer(hidden_again).float(), -1).cpu()
+                            errors_again = torch.log_softmax(model.d_proj_layer(hidden_again).float(), -1).cpu()
+                            for number, candidate in enumerate(tried):
+                                owners = again.word_ids(number)
+                                firsts = [at for at, owner in enumerate(owners) if owner is not None and (at == 0 or owners[at - 1] != owner)]
+                                here = next(at for at in firsts if owners[at] == word)
+                                others = [at for at in firsts if owners[at] != word]
+                                candidates[candidate]["in_place"] = (
+                                    float(tags_again[number, here, labels["$KEEP"]]), float(errors_again[number, here, 0]),
+                                    float(errors_again[number, others, 0].sum()) if others else 0.0)
+                        firsts = [at for at, owner in enumerate(encoded.word_ids(row)) if owner is not None and (at == 0 or encoded.word_ids(row)[at - 1] != owner)]
+                        rest = [at for at in firsts if encoded.word_ids(row)[at] != word]
+                        rest_now = float(torch.log_softmax(model.d_proj_layer(hidden[row, rest]).float(), -1)[:, 0].sum()) if rest else 0.0
                         own = tokenizer.encode(" " + typed, add_special_tokens=False)
                         looked_at[len(tags)] = {"typed": typed, "model": tag == train.SPELL, "apple": typed in guesses,
                                                 "candidates": candidates, "spell_tag": spell_chance,
                                                 "error_flag": float(error_chances[row, position]),
-                                                "common": common.get(typed.lower()),
+                                                "common": common.get(typed.lower()), "blank": blank_of.get(typed),
+                                                "keep_tag": float(tag_chances[row, position, labels["$KEEP"]]), "rest": rest_now,
                                                 "typed_word": float(scores[own[0]]) if len(own) == 1 else None}
                         if tag == train.SPELL:
                             tag = "$KEEP"
