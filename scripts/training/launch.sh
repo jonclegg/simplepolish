@@ -30,7 +30,7 @@ if ! aws s3 ls "$data/pairs.jsonl.gz" >/dev/null; then
   aws s3 cp "$grammar_rows" "$data/grammar-rows.jsonl" --only-show-errors
 fi
 aws s3 cp "$here/train.py" "$store/code/scripts/training/train.py" --only-show-errors
-aws s3 sync "$here/../frozen" "$store/code/scripts/frozen" --exclude "*" --include score.py --include spelling-frozen.json --only-show-errors
+aws s3 sync "$here/../frozen" "$store/code/scripts/frozen" --exclude "*" --include score.py --include spelling-tuning.json --only-show-errors
 
 user_data=$(sed -e "s|__STORE__|$store|" -e "s|__DATA__|$data|" -e "s|__DEADLINE__|$deadline|" \
   -e "s|__TRAIN_ARGUMENTS__|$*|" "$here/box.sh" | base64 | tr -d '\n')

@@ -49,7 +49,8 @@ SPELL = "$SPELL"
 MAXIMUM_PIECES = 128
 GRAMMAR_ROW_SHARE = 0.08
 BLANK_SHARE = 0.15
-BLANK_LOSS_WEIGHT = 0.3
+BLANK_LOSS_WEIGHT = 0.3  # --blank-weight changes it
+BLANK_TEXTS = 0.5  # share of each batch's clean texts that are also used for filling blanks
 CLOSE_SPELLING = 0.5  # how alike a typed word and its replacement must be, from 0 to 1
 FROZEN = pathlib.Path(__file__).parent.parent / "frozen"
 
@@ -267,7 +268,7 @@ def collate(batch, tokenizer):
     pieces = padded("pieces", tokenizer.pad_token_id)
     result = {"pieces": pieces, "mask": (pieces != tokenizer.pad_token_id).long(),
               "tags": padded("tags", -100), "words": padded("words", -100)}
-    clean = [row["clean"] for row in batch if row["clean"]][:len(batch) // 2]
+    clean = [row["clean"] for row in batch if row["clean"]][:int(len(batch) * BLANK_TEXTS)]
     if clean:  # clean text with some words blanked out, to be filled in
         encoded = tokenizer(clean, truncation=True, max_length=MAXIMUM_PIECES, padding=True, return_tensors="pt")
         blanked, mask = encoded["input_ids"].clone(), encoded["attention_mask"]
@@ -342,18 +343,20 @@ def correct(model, tokenizer, labels, apply_tags, texts, device, passes=3, batch
 
 
 def test(model, tokenizer, labels, apply_tags, device, limit, work, store, step):
-    cases = json.loads((FROZEN / "spelling-frozen.json").read_text())
+    # Progress is watched on the tuning set. The frozen set is scored once, afterwards.
+    cases = json.loads((FROZEN / "spelling-tuning.json").read_text())
     model.eval()
     outputs = correct(model, tokenizer, labels, apply_tags, [case["input"] for case in (cases[:limit] if limit else cases)], device)
     model.train()
     outputs += [case["input"] for case in cases[len(outputs):]]  # with a limit, the rest count as untouched
-    path = work / f"frozen-step-{step}.json"
+    path = work / f"tuning-step-{step}.json"
     path.write_text(json.dumps(outputs))
-    score = subprocess.run([sys.executable, str(FROZEN / "score.py"), str(path)], capture_output=True, text=True, check=True).stdout
-    (work / f"frozen-step-{step}.txt").write_text(score)
-    log(f"frozen test set at step {step}:\n{score}")
-    store.put(path, f"results/frozen-step-{step}.json")
-    store.put(work / f"frozen-step-{step}.txt", f"results/frozen-step-{step}.txt")
+    score = subprocess.run([sys.executable, str(FROZEN / "score.py"), str(path), "--cases", str(FROZEN / "spelling-tuning.json")],
+                           capture_output=True, text=True, check=True).stdout
+    (work / f"tuning-step-{step}.txt").write_text(score)
+    log(f"tuning set at step {step}:\n{score}")
+    store.put(path, f"results/tuning-step-{step}.json")
+    store.put(work / f"tuning-step-{step}.txt", f"results/tuning-step-{step}.txt")
 
 
 def watch_for_reclaim(stop):
@@ -385,6 +388,7 @@ def main():
     parser.add_argument("--test-limit", type=int, default=0)
     parser.add_argument("--save-minutes", type=float, default=10)
     parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--blank-weight", type=float, default=BLANK_LOSS_WEIGHT)
     arguments = parser.parse_args()
     work, store = arguments.work, Store(arguments.store)
     if store.get("done.json", work / "done.json"):
@@ -449,7 +453,7 @@ def main():
             if "blanked" in batch and batch["blank_at"].any():
                 filled = model.words(model.encode(batch["blanked"], batch["blank_mask"])[batch["blank_at"]])
                 blank_loss = functional.cross_entropy(filled, batch["blank_targets"])
-            loss = tag_loss + flag_loss + word_loss + BLANK_LOSS_WEIGHT * blank_loss
+            loss = tag_loss + flag_loss + word_loss + arguments.blank_weight * blank_loss
         optimizer.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
         scaler.unscale_(optimizer)
