@@ -30,8 +30,8 @@ def words(text):
 
 def main():
     data, output = pathlib.Path(sys.argv[1]), sys.argv[2]
-    held = set((FROZEN / "held-out-sentences.txt").read_text().split("\n") + (FROZEN / "tuning-sentences.txt").read_text().split("\n"))
-    held_words = set((FROZEN / "held-out-words.txt").read_text().split("\n") + (FROZEN / "tuning-words.txt").read_text().split("\n"))
+    held = set((FROZEN / "held-out-sentences.txt").read_text().split("\n") + (FROZEN / "tuning-sentences.txt").read_text().split("\n") + (FROZEN / "fitting-sentences.txt").read_text().split("\n"))
+    held_words = set((FROZEN / "held-out-words.txt").read_text().split("\n") + (FROZEN / "tuning-words.txt").read_text().split("\n") + (FROZEN / "fitting-words.txt").read_text().split("\n"))
     csv.field_size_limit(1 << 30)
     with open(data / "ite/sentences.csv", newline="") as file:
         targets = {row["SENTENCE_ID"]: row["SENTENCE"].strip() for row in csv.DictReader(file)}
