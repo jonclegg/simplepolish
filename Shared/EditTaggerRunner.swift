@@ -705,7 +705,7 @@ final class EditTaggerRunner: @unchecked Sendable {
                         continue
                     }
 
-                    // Exact softmax over the 5,001 edit logits matching GECToR (`probs[keep] += keepBias`)
+                    // Exact softmax over the edit logits matching GECToR (`probs[keep] += keepBias`)
                     let lBase = tokenPos * labelStrides[1]
                     let stride2 = labelStrides[2]
                     var maxLogit: Float = -Float.greatestFiniteMagnitude

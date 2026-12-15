@@ -33,7 +33,8 @@ final class RoBERTaTokenizer: @unchecked Sendable {
         for (piece, identifier) in decoded where piece.first == "Ġ" {
             let bytes = piece.dropFirst().compactMap { byteDecoder[$0] }
             guard bytes.count == piece.count - 1, let word = String(bytes: bytes, encoding: .utf8),
-                  !word.isEmpty, word.allSatisfy(\.isLetter) else { continue }
+                  !word.isEmpty, word.unicodeScalars.allSatisfy({ Self.letters.contains($0.properties.generalCategory) })
+            else { continue }
             words[identifier] = word
         }
         wholeWords = words
@@ -100,6 +101,11 @@ final class RoBERTaTokenizer: @unchecked Sendable {
     func encodeCandidate(_ candidate: String) -> [Int] {
         encodeWordPiece(" " + candidate)
     }
+
+    /// What Python's `str.isalpha` counts as a letter.
+    private static let letters: Set<Unicode.GeneralCategory> = [
+        .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+    ]
 
     /// The word a vocabulary piece spells when it is a whole word after a space.
     func wholeWord(for identifier: Int) -> String? { wholeWords[identifier] }

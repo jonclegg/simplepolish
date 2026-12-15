@@ -42,7 +42,7 @@ import coremltools.optimize.coreml as coreml_optimize
 import numpy
 import torch
 import torch.nn.functional as functional
-from transformers import AutoModel, AutoModelForMaskedLM, AutoTokenizer, RobertaConfig
+from transformers import AutoConfig, AutoModel, AutoModelForMaskedLM, AutoTokenizer, RobertaConfig
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import train
@@ -158,13 +158,17 @@ def verify(model, package, bundle, count):
     cases = json.loads((HERE.parent / "frozen" / "spelling-frozen.json").read_text())
     cases = cases[::max(1, len(cases) // count)][:count]
     tokenizer = AutoTokenizer.from_pretrained(train.TAGGER, add_prefix_space=True)
+    labels = dict(AutoConfig.from_pretrained(train.TAGGER).label2id)
+    labels[train.SPELL] = len(labels)
+    tags = json.loads((bundle / "edit_tags.json").read_text())
+    assert labels == {tag: index for index, tag in enumerate(tags)}, "edit_tags.json is not the tag list the model was trained with"
     exported = coremltools.models.MLModel(str(package), compute_units=coremltools.ComputeUnit.CPU_AND_NE)
     table = numpy.frombuffer((bundle / "word_embeddings.fp16").read_bytes(), dtype=numpy.float16).reshape(-1, 768).astype(numpy.float32)
     positions = numpy.frombuffer((bundle / "position_embeddings.fp16").read_bytes(), dtype=numpy.float16).reshape(-1, 768).astype(numpy.float32)
     kind = numpy.frombuffer((bundle / "token_type_zero.fp16").read_bytes(), dtype=numpy.float16).astype(numpy.float32)
     bias = numpy.frombuffer((bundle / "mlm_decoder_bias.fp32").read_bytes(), dtype=numpy.float32)
     spell = model.label_proj_layer.out_features - 1
-    words = same_tag = spell_words = same_first = same_five = same_order = 0
+    words = same_tag = same_flag = spell_words = same_first = same_five = same_order = 0
     moved = []
     for case in cases:
         encoded = tokenizer([["$START"] + train.split_words(case["input"])], is_split_into_words=True, truncation=True,
@@ -173,6 +177,7 @@ def verify(model, package, bundle, count):
         with torch.no_grad():
             hidden = model.encode(encoded["input_ids"], encoded["attention_mask"])[0]
             wanted_tags = model.label_proj_layer(hidden).argmax(-1)
+            wanted_flags = model.d_proj_layer(hidden).argmax(-1)
             wanted_scores = torch.log_softmax(model.words(hidden), -1).numpy()
         # The inputs as EditTaggerRunner builds them: padded to the fixed length, the padding at position 1.
         piece_ids = numpy.full(SEQUENCE_LENGTH, tokenizer.pad_token_id)
@@ -190,6 +195,7 @@ def verify(model, package, bundle, count):
             previous = word
             words += 1
             same_tag += int(result["logits_labels"][0, position].argmax()) == int(wanted_tags[position])
+            same_flag += int(result["logits_d"][0, position].argmax()) == int(wanted_flags[position])
             if int(wanted_tags[position]) != spell:
                 continue
             found_scores = table[:WORD_COUNT] @ result["mlm_vec"][0, position].astype(numpy.float32) + bias
@@ -203,6 +209,10 @@ def verify(model, package, bundle, count):
             moved.append(numpy.abs(found_scores[wanted_order] - wanted_scores[position][wanted_order]))
     print(f"compared with PyTorch on {len(cases)} sentences:")
     print(f"  same tag: {same_tag:,} of {words:,} words ({100 * same_tag / words:.2f}%)")
+    print(f"  same error flag: {same_flag:,} of {words:,} words ({100 * same_flag / words:.2f}%)")
+    if not spell_words:
+        print("  no word is tagged $SPELL, so the word output was not compared")
+        return
     print(f"  at the {spell_words} words PyTorch tags $SPELL, the word output has")
     for label, count in (("the same likeliest word", same_first), ("the same five likeliest words", same_five),
                          ("the same five in the same order", same_order)):
