@@ -49,7 +49,7 @@ final class CleanupModelTests: XCTestCase {
     func testSharedModelMetadata() {
         XCTAssertEqual(CleanupModel.displayName, "SimplePolish v7")
         XCTAssertEqual(CleanupModel.fileName, "simplepolish-edittagger-v7.aar")
-        XCTAssertEqual(CleanupModel.byteCount, 154_312_462)
+        XCTAssertEqual(CleanupModel.byteCount, 154_313_150)
         XCTAssertEqual(CleanupModel.sizeLabel, "147 MB")
         XCTAssertEqual(CleanupModel.remoteURL.lastPathComponent, CleanupModel.fileName)
         XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-gemma3-4b-v4-Q4_K_M.gguf"))

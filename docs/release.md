@@ -17,18 +17,9 @@
   is left: grammar the model doesn't flag ("I've never saw"), some names
   and dialect words rewritten ("Jae" to "Jane", "arvo" to "afternoon"), and
   v6 rules whose thresholds no longer fit the new model ("to night").
-- **Operator:** The v7 archive is not uploaded, so a build from this branch
-  can't download its model: `CleanupPrompt` names
-  `simplepolish-edittagger-v7.aar` (154,312,462 bytes), which must be
-  uploaded to the `polish/` CloudFront path before any release. To build a
-  bundle from weights and a fitted scoring network:
-  `python3 scripts/training/export_coreml.py WEIGHTS OUTPUT_DIRECTORY
-  --assets UNPACKED_V6_BUNDLE --ranker RANKER.json`, then put the printed
-  byte count and SHA-256 in `Shared/CleanupPrompt.swift`, and score it with
-  `scripts/evaluate-bundle.sh`. No training or cloud cost in this change.
-  Bundle 164 MB on disk, archive 147 MB. A looked-at word costs about 16
-  more model passes; speed and memory are in the PR. Not measured on an
-  iPhone.
+- **Operator:** The v7 archive (gector-6 weights, 154,313,150 bytes) is uploaded to the
+  `polish/` CloudFront path as `simplepolish-edittagger-v7.aar`, and `CleanupPrompt` holds its
+  size and SHA-256. Re-exporting gives a different archive, so update both together.
 
 ## 2026-12-14 — Spelling fixes chosen by the sentence ([#22](https://github.com/jonclegg/simplepolish/pull/22))
 

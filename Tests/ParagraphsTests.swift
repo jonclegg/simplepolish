@@ -106,7 +106,7 @@ final class CleanupPromptTests: XCTestCase {
     func testModelMetadataAndPromptHints() {
         XCTAssertEqual(CleanupModel.displayName, "SimplePolish v7")
         XCTAssertEqual(CleanupModel.fileName, "simplepolish-edittagger-v7.aar")
-        XCTAssertEqual(CleanupModel.byteCount, 154_312_462)
+        XCTAssertEqual(CleanupModel.byteCount, 154_313_150)
         XCTAssertEqual(CleanupModel.sizeLabel, "147 MB")
         XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-gemma3-120m-v4-Q4_K_M.gguf"))
         XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf"))

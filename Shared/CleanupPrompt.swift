@@ -11,8 +11,8 @@ enum CleanupPrompt {
     static let displayName = "SimplePolish v7"
     static let fileName = "simplepolish-edittagger-v7.aar"
     static let sizeLabel = "147 MB"
-    static let byteCount = 154_312_462
-    static let sha256 = "79e523a7741b92f6bd9b2753e33ce9540f84381389d7822d6a595dffd24db935"
+    static let byteCount = 154_313_150
+    static let sha256 = "0026f1ffef3e79f69d90a0219f942556a029445603fe6fa4b1159e076abbe912"
     static let remoteURL = URL(string:
         "https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v7.aar")!
 
