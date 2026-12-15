@@ -12,7 +12,7 @@
   phone-typing sentences, 44.2% of severe ones, 96.5% of Wikipedia
   misspellings and 93.6% of TOEFL-Spell ones, and leaves 98.6% and 94.7% of
   clean sentences alone. The frozen set has not been scored with this
-  code. On the hand-written sets it scores 270 of 300, 242 of 250 and 148
+  code. On the hand-written sets it scores 267 of 300, 241 of 250 and 148
   of 160 (v6, whose rules were written against them: 274, 250, 158). What
   is left: grammar the model doesn't flag ("I've never saw"), some names
   and dialect words rewritten ("Jae" to "Jane", "arvo" to "afternoon"), and
