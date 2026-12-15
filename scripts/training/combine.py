@@ -31,7 +31,7 @@ import re
 import sys
 
 MODEL_CANDIDATES = 100
-TRIED_IN_PLACE = 16
+TRIED_IN_PLACE = 8
 SETTINGS = {"likeness": 10.0, "first_guess": 3.0, "other_guess": 1.0, "long_word": -6.0,
             "bar_both": -5.0, "bar_model": -2.0, "bar_apple": -2.0, "bar_neither": 20.0,
             "spell_tag": 0.0, "error_flag": 0.0, "typed_word": 0.0, "typed_long_word": -12.0,
