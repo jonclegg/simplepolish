@@ -8,25 +8,27 @@
   network picks its replacement from the model's suggestions, Apple's
   guesses and nearby dictionary words (`docs/spelling.md`). v6's spelling
   rules are deleted, except the one that puts back a missing space. On the
-  tuning set (Mac, gector-3 weights) the whole pipeline fixes 82.0% of
-  phone-typing sentences, 43.9% of severe ones, 94.9% of Wikipedia
-  misspellings and 92.3% of TOEFL-Spell ones, and leaves 98.2% and 96.6% of
+  tuning set (Mac, gector-4 weights) the whole pipeline fixes 82.7% of
+  phone-typing sentences, 44.2% of severe ones, 96.5% of Wikipedia
+  misspellings and 93.6% of TOEFL-Spell ones, and leaves 98.6% and 94.7% of
   clean sentences alone. The frozen set has not been scored with this
-  code. It is still behind v6 on the hand-written development sets that
-  v6's rules were written against (english-300: 264 of 300, v6 274): it
-  rewrites some correctly spelled words ("heal" to "head", "nah" to "yeah")
-  and misses some grammar fixes v6 made ("The kids was").
+  code. On the hand-written sets it scores 270 of 300, 242 of 250 and 148
+  of 160 (v6, whose rules were written against them: 274, 250, 158). What
+  is left: grammar the model doesn't flag ("I've never saw"), some names
+  and dialect words rewritten ("Jae" to "Jane", "arvo" to "afternoon"), and
+  v6 rules whose thresholds no longer fit the new model ("to night").
 - **Operator:** The v7 archive is not uploaded, so a build from this branch
   can't download its model: `CleanupPrompt` names
-  `simplepolish-edittagger-v7.aar` (154,339,137 bytes), which must be
+  `simplepolish-edittagger-v7.aar` (154,312,462 bytes), which must be
   uploaded to the `polish/` CloudFront path before any release. To build a
   bundle from weights and a fitted scoring network:
   `python3 scripts/training/export_coreml.py WEIGHTS OUTPUT_DIRECTORY
   --assets UNPACKED_V6_BUNDLE --ranker RANKER.json`, then put the printed
-  byte count and SHA-256 in `Shared/CleanupPrompt.swift`. No training or
-  cloud cost in this change. Bundle 164 MB on disk, archive 147 MB. A
-  looked-at word now costs about 14 more model passes; speed and memory
-  are in the PR. Not measured on an iPhone.
+  byte count and SHA-256 in `Shared/CleanupPrompt.swift`, and score it with
+  `scripts/evaluate-bundle.sh`. No training or cloud cost in this change.
+  Bundle 164 MB on disk, archive 147 MB. A looked-at word costs about 16
+  more model passes; speed and memory are in the PR. Not measured on an
+  iPhone.
 
 ## 2026-12-14 — Spelling fixes chosen by the sentence ([#22](https://github.com/jonclegg/simplepolish/pull/22))
 
