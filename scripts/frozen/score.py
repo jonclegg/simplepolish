@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scores the keyboard's outputs on the frozen spelling test set.
 
-Usage: python3 scripts/frozen/score.py OUTPUTS.json [--show N]
+Usage: python3 scripts/frozen/score.py OUTPUTS.json [--show N] [--cases CASES.json]
 
 OUTPUTS.json is the list written by scripts/run-english.swift for
 scripts/frozen/spelling-frozen.json. Words are compared without case or
@@ -19,10 +19,11 @@ def words(text):
 
 
 def main():
-    cases = json.loads((pathlib.Path(__file__).parent / "spelling-frozen.json").read_text())
+    named = sys.argv[sys.argv.index("--cases") + 1] if "--cases" in sys.argv else pathlib.Path(__file__).parent / "spelling-frozen.json"
+    cases = json.loads(pathlib.Path(named).read_text())
     outputs = json.loads(pathlib.Path(sys.argv[1]).read_text())
     assert len(cases) == len(outputs)
-    show = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+    show = int(sys.argv[sys.argv.index("--show") + 1]) if "--show" in sys.argv else 0
     tally = collections.defaultdict(collections.Counter)
     examples = collections.defaultdict(list)
     for case, output in zip(cases, outputs):

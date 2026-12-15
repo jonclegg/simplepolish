@@ -342,18 +342,20 @@ def correct(model, tokenizer, labels, apply_tags, texts, device, passes=3, batch
 
 
 def test(model, tokenizer, labels, apply_tags, device, limit, work, store, step):
-    cases = json.loads((FROZEN / "spelling-frozen.json").read_text())
+    # Progress is watched on the tuning set. The frozen set is scored once, afterwards.
+    cases = json.loads((FROZEN / "spelling-tuning.json").read_text())
     model.eval()
     outputs = correct(model, tokenizer, labels, apply_tags, [case["input"] for case in (cases[:limit] if limit else cases)], device)
     model.train()
     outputs += [case["input"] for case in cases[len(outputs):]]  # with a limit, the rest count as untouched
-    path = work / f"frozen-step-{step}.json"
+    path = work / f"tuning-step-{step}.json"
     path.write_text(json.dumps(outputs))
-    score = subprocess.run([sys.executable, str(FROZEN / "score.py"), str(path)], capture_output=True, text=True, check=True).stdout
-    (work / f"frozen-step-{step}.txt").write_text(score)
-    log(f"frozen test set at step {step}:\n{score}")
-    store.put(path, f"results/frozen-step-{step}.json")
-    store.put(work / f"frozen-step-{step}.txt", f"results/frozen-step-{step}.txt")
+    score = subprocess.run([sys.executable, str(FROZEN / "score.py"), str(path), "--cases", str(FROZEN / "spelling-tuning.json")],
+                           capture_output=True, text=True, check=True).stdout
+    (work / f"tuning-step-{step}.txt").write_text(score)
+    log(f"tuning set at step {step}:\n{score}")
+    store.put(path, f"results/tuning-step-{step}.json")
+    store.put(work / f"tuning-step-{step}.txt", f"results/tuning-step-{step}.txt")
 
 
 def watch_for_reclaim(stop):

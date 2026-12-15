@@ -2,13 +2,14 @@
 """Combines the trained model with Apple's spell checker and scores the result.
 
 Usage:
-  python3 scripts/training/combine.py features WORK WEIGHTS CASES.json APPLE.json FEATURES.pickle
+  python3 scripts/training/combine.py features WORK WEIGHTS CASES.json APPLE.json FEATURES.pickle LEXICON.tsv
   python3 scripts/training/combine.py tune FEATURES.pickle SETTINGS.json
   python3 scripts/training/combine.py score FEATURES.pickle SETTINGS.json OUTPUTS.json
 
 APPLE.json lists, for each case, the words Apple's checker flags and its
 guesses for each. "features" runs the model once over every case and saves
-what a decision needs. "tune" searches for settings on the tuning set.
+what a decision needs. LEXICON.tsv is the keyboard's word list: a word and
+how common it is (Zipf scale, about 1 to 7) on each line. "tune" searches for settings on the tuning set.
 "score" applies settings and writes outputs for scripts/frozen/score.py.
 Tune on spelling-tuning.json only; spelling-frozen.json is only scored.
 
@@ -22,6 +23,7 @@ depends on who flagged the word: both, the model only, or Apple only.
 """
 import difflib
 import json
+import math
 import pathlib
 import pickle
 import random
@@ -30,7 +32,10 @@ import sys
 
 MODEL_CANDIDATES = 100
 SETTINGS = {"likeness": 10.0, "first_guess": 3.0, "other_guess": 1.0, "long_word": -6.0,
-            "bar_both": -5.0, "bar_model": -2.0, "bar_apple": -2.0}
+            "bar_both": -5.0, "bar_model": -2.0, "bar_apple": -2.0, "bar_neither": 20.0,
+            "spell_tag": 0.0, "error_flag": 0.0, "typed_word": 0.0, "typed_long_word": -12.0,
+            "typed_is_a_word": 0.0, "typed_how_common": 0.0, "candidate_how_common": 0.0, "candidate_not_a_word": 0.0}
+LOOK_AT = 0.03  # also look at words the model gives at least this chance of being misspelled
 CLEAN_KEPT = 0.979  # what v6 keeps unchanged; settings that keep less are not considered
 
 
@@ -38,7 +43,7 @@ def likeness(typed, word):
     return difflib.SequenceMatcher(None, typed.lower(), word.lower(), autojunk=False).ratio()
 
 
-def features(work, weights, cases_path, apple_path, output):
+def features(work, weights, cases_path, apple_path, output, lexicon_path):
     import torch
     sys.path.insert(0, str(pathlib.Path(work) / "gector-repo" / "src"))
     sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -54,6 +59,7 @@ def features(work, weights, cases_path, apple_path, output):
     model = train.build_model("gector", tokenizer, len(labels))
     model.load_state_dict(torch.load(weights, map_location="cpu"))
     model = model.to(device).eval()
+    common = {line.split("\t")[0]: float(line.split("\t")[1]) for line in pathlib.Path(lexicon_path).read_text().splitlines()}
     cases, apple = json.loads(pathlib.Path(cases_path).read_text()), json.loads(pathlib.Path(apple_path).read_text())
     rows = []
     with torch.no_grad():
@@ -62,7 +68,9 @@ def features(work, weights, cases_path, apple_path, output):
             encoded = tokenizer(group, is_split_into_words=True, truncation=True, max_length=train.MAXIMUM_PIECES,
                                 padding=True, return_tensors="pt").to(device)
             hidden = model.encode(encoded["input_ids"], encoded["attention_mask"])
-            tag_choice = model.label_proj_layer(hidden).argmax(-1).cpu()
+            tag_chances = torch.log_softmax(model.label_proj_layer(hidden).float(), -1).cpu()
+            tag_choice = tag_chances.argmax(-1)
+            error_chances = torch.log_softmax(model.d_proj_layer(hidden).float(), -1)[..., 1].cpu()
             for row, words in enumerate(group):
                 guesses = {word: found for word, found in apple[start + row]}
                 tags, looked_at, previous = [], {}, None
@@ -72,7 +80,8 @@ def features(work, weights, cases_path, apple_path, output):
                     previous = word
                     tag = names[int(tag_choice[row, position])]
                     typed = words[word]
-                    if tag == train.SPELL or typed in guesses:
+                    spell_chance = float(tag_chances[row, position, labels[train.SPELL]])
+                    if tag == train.SPELL or typed in guesses or (spell_chance > math.log(LOOK_AT) and typed.isalpha()):
                         scores = torch.log_softmax(model.words(hidden[row, position]).float(), -1).cpu()
                         best = scores.topk(MODEL_CANDIDATES)
                         candidates = {}
@@ -84,9 +93,17 @@ def features(work, weights, cases_path, apple_path, output):
                             pieces = tokenizer.encode(" " + guess, add_special_tokens=False)
                             entry = candidates.setdefault(guess, {"score": float(scores[pieces[0]]) if len(pieces) == 1 else None})
                             entry["apple"] = rank
+                        for candidate, entry in candidates.items():
+                            entry["likeness"] = likeness(typed, candidate)
+                            entry["common"] = common.get(candidate.lower())
+                        own = tokenizer.encode(" " + typed, add_special_tokens=False)
                         looked_at[len(tags)] = {"typed": typed, "model": tag == train.SPELL, "apple": typed in guesses,
-                                                "candidates": candidates}
-                        tag = "$KEEP"
+                                                "candidates": candidates, "spell_tag": spell_chance,
+                                                "error_flag": float(error_chances[row, position]),
+                                                "common": common.get(typed.lower()),
+                                                "typed_word": float(scores[own[0]]) if len(own) == 1 else None}
+                        if tag == train.SPELL:
+                            tag = "$KEEP"
                     tags.append(tag)
                 # The model's other edits (grammar, capitals, punctuation) are applied as it gave them.
                 rows.append({"words": words, "tags": tags, "looked_at": looked_at})
@@ -103,13 +120,22 @@ def decide(word, settings):
         if candidate == word["typed"]:
             continue
         score = entry["score"] if entry["score"] is not None else settings["long_word"]
-        score += settings["likeness"] * likeness(word["typed"], candidate)
+        score += settings["likeness"] * entry["likeness"]
         if "apple" in entry:
             score += settings["first_guess"] if entry["apple"] == 0 else settings["other_guess"]
+        score += settings["candidate_how_common"] * entry["common"] if entry["common"] is not None else settings["candidate_not_a_word"]
         if best_score is None or score > best_score:
             best, best_score = candidate, score
-    bar = settings["bar_both"] if word["model"] and word["apple"] else settings["bar_model"] if word["model"] else settings["bar_apple"]
-    return best if best is not None and best_score >= bar else None
+    if best is None:
+        return None
+    # How sure the model is that the word is wrong, and how well the typed word itself fits.
+    typed = word["typed_word"] if word["typed_word"] is not None else settings["typed_long_word"]
+    if word["common"] is not None:  # a real word is changed less readily, a common one less still
+        best_score -= settings["typed_is_a_word"] + settings["typed_how_common"] * word["common"]
+    best_score += settings["spell_tag"] * word["spell_tag"] + settings["error_flag"] * word["error_flag"] - settings["typed_word"] * typed
+    bar = settings["bar_both"] if word["model"] and word["apple"] else settings["bar_model"] if word["model"] else \
+        settings["bar_apple"] if word["apple"] else settings["bar_neither"]
+    return best if best_score >= bar else None
 
 
 def simple_words(text):
@@ -153,7 +179,7 @@ def tagger(data):
     return lambda words, tags: edit_src_by_tags(words, tags, verb_forms, verb_decode)
 
 
-def tune(features_path, settings_path):
+def tune(features_path, settings_path, TRIALS=400):
     data = pickle.load(open(features_path, "rb"))
     apply_tags = tagger(data)
     rng = random.Random(1)
@@ -162,9 +188,14 @@ def tune(features_path, settings_path):
         fixed, kept = rates(data, settings, apply_tags)
         return (sum(fixed.values()) / len(fixed) if min(kept.values()) >= CLEAN_KEPT else min(kept.values()) - 1), fixed, kept
 
-    best, (best_value, fixed, kept) = dict(SETTINGS), value(SETTINGS)
-    for trial in range(400):
-        tried = {name: amount + rng.gauss(0, 2.0 if trial < 200 else 0.7) for name, amount in best.items()}
+    start = dict(SETTINGS)
+    if pathlib.Path(settings_path).exists():  # carry on from earlier settings
+        start.update(json.loads(pathlib.Path(settings_path).read_text()))
+    best, (best_value, fixed, kept) = start, value(start)
+    print("start", round(best_value, 4), {k: round(v, 3) for k, v in {**fixed, **kept}.items()}, flush=True)
+    for trial in range(int(TRIALS)):
+        moved = rng.sample(sorted(best), rng.choice([1, 1, 2, 3]))  # a few settings at a time
+        tried = {name: amount + (rng.gauss(0, rng.choice([0.3, 1.0, 3.0])) if name in moved else 0) for name, amount in best.items()}
         tried_value, tried_fixed, tried_kept = value(tried)
         if tried_value > best_value:
             best, best_value, fixed, kept = tried, tried_value, tried_fixed, tried_kept
