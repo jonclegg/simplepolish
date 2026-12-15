@@ -1,5 +1,5 @@
 """Experiment: a small scoring network for the decide step, fitted on the tuning set.
-Usage: ranker.py fit TUNING_FEATURES.pickle RANKER.json [hidden] | score FEATURES.pickle RANKER.json OUT.json
+Usage: ranker_experiment.py fit TUNING_FEATURES.pickle RANKER.json [hidden] [epochs] | fit2 FIT.pickle[,MORE.pickle] TUNING.pickle RANKER.json hidden epochs | score FEATURES.pickle RANKER.json OUT.json
 """
 import sys, json, pickle, math, random, re, pathlib, os
 LIMITS = json.loads(os.environ.get("KEPT", "{}"))  # least share of clean text to keep, by group; default is v6's
@@ -8,8 +8,13 @@ def enough(kept):
 OFF = os.environ.get("OFF", "sound").split(",")  # feature groups to leave out, to see what each adds
 BARS = [x / 10 for x in range(-30, 101)]
 import torch
-import jellyfish
 sys.path.insert(0, "scripts/training"); import combine
+
+def sounds():
+    """The optional sounds-alike numbers need the jellyfish package; they are off unless OFF leaves out "sound"."""
+    import jellyfish
+    return jellyfish
+
 
 def shared(a, b):
     """How many letters two words share at the start, up to four."""
@@ -40,8 +45,8 @@ def vector(word, cand, entry, rank):
                                        (entry["in_place"][0] - word["keep_tag"]) / 5] if "in_place" in entry else [0.0, 0.0, 0.0, 0.0]),
         word["keep_tag"] / 5]),
         *([] if "ends" in OFF else [shared(typed[::-1], c[::-1]) / 4, shared(typed, c) / 4]),
-        *([] if "sound" in OFF else [float(jellyfish.metaphone(typed) == jellyfish.metaphone(c)), float(jellyfish.soundex(typed) == jellyfish.soundex(c)),
-                                     jellyfish.damerau_levenshtein_distance(typed, c) / max(len(c), 1), jellyfish.jaro_winkler_similarity(typed, c)]),
+        *([] if "sound" in OFF else [float(sounds().metaphone(typed) == sounds().metaphone(c)), float(sounds().soundex(typed) == sounds().soundex(c)),
+                                     sounds().damerau_levenshtein_distance(typed, c) / max(len(c), 1), sounds().jaro_winkler_similarity(typed, c)]),
     ]
 
 RECASED = {}
@@ -160,6 +165,8 @@ if sys.argv[1] == "fit2":
     hidden, epochs = int(sys.argv[5]), int(sys.argv[6])
     net = train(items, hidden, epochs)
     bar, fixed, kept = pick_bar(net, tuning_items, tuning, combine.tagger(tuning))
+    if bar is None:
+        sys.exit("no bar keeps enough clean tuning text unchanged; lower the limits in KEPT")
     print(len(items), "words fitted; on the tuning set: bar", bar, {g: round(v, 3) for g, v in {**fixed, **kept}.items()}, "mean", round(sum(fixed.values()) / len(fixed), 4))
     nets = list(net.nets) if isinstance(net, Several) else [net]
     json.dump({"bar": bar, "nets": [{"a_weight": n.a.weight.tolist(), "a_bias": n.a.bias.tolist(), "b_weight": n.b.weight.tolist(), "b_bias": n.b.bias.tolist()} for n in nets]}, open(sys.argv[4], "w"))

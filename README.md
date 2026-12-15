@@ -43,7 +43,8 @@ paragraph breaks.
 
 Both apps run **SimplePolish v7** (147 MB download) with the same spelling,
 grammar, punctuation and paragraph rules. An install with an older cleanup
-model downloads v7 once; the old model is removed after v7 loads.
+model downloads v7 once; the old model is removed once v7 is installed (on Mac, download it in
+Settings > Cleanup).
 
 ## Private by design
 

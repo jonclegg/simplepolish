@@ -1,25 +1,36 @@
 # Release log
 
-## 2026-12-15 — v7 correction model in the app's runtime (PR #27 to `correction-training`, not released)
+## 2026-12-15 — SimplePolish v7 on iPhone and Mac ([#26](https://github.com/jonclegg/simplepolish/pull/26), [#27](https://github.com/jonclegg/simplepolish/pull/27))
 
-- **For users:** Nothing ships yet. On this branch the keyboard and the Mac
-  app load a new model bundle, v7, in place of v6. A misspelled word is
-  found by the model or by Apple's spell checker, and a small scoring
-  network picks its replacement from the model's suggestions, Apple's
-  guesses and nearby dictionary words (`docs/spelling.md`). v6's spelling
-  rules are deleted, except the one that puts back a missing space. On the
-  tuning set (Mac, gector-4 weights) the whole pipeline fixes 82.7% of
-  phone-typing sentences, 44.2% of severe ones, 96.5% of Wikipedia
-  misspellings and 93.6% of TOEFL-Spell ones, and leaves 98.6% and 94.7% of
-  clean sentences alone. The frozen set has not been scored with this
-  code. On the hand-written sets it scores 267 of 300, 241 of 250 and 148
-  of 160 (v6, whose rules were written against them: 274, 250, 158). What
-  is left: grammar the model doesn't flag ("I've never saw"), some names
-  and dialect words rewritten ("Jae" to "Jane", "arvo" to "afternoon"), and
-  v6 rules whose thresholds no longer fit the new model ("to night").
-- **Operator:** The v7 archive (gector-6 weights, 154,313,150 bytes) is uploaded to the
-  `polish/` CloudFront path as `simplepolish-edittagger-v7.aar`, and `CleanupPrompt` holds its
-  size and SHA-256. Re-exporting gives a different archive, so update both together.
+- **For users:** the keyboard and the Mac app use a new cleanup model, v7,
+  in place of v6 (iPhone) and 4B (Mac). A misspelled word is found by the
+  model or by Apple's spell checker, and a small scoring network picks its
+  replacement from the model's suggestions, Apple's guesses and nearby
+  dictionary words (`docs/spelling.md`). On the frozen test set the app's
+  pipeline fixes 74.7% of phone-typing sentences (v6: 50.5%, 4B: 69.9%),
+  128 of 362 badly wrong words (27, 81), 94.9% of Wikipedia misspellings
+  (92.9%, 97.4%) and 92.0% of learners' misspellings (90.2%, 94.1%), and
+  leaves 98.6% of clean sentences alone (97.9%, 97.4%). On the hand-written
+  sets it scores 262 of 300, 241 of 250 and 150 of 160; v6, whose rules
+  were written against those sets, scores 274, 250 and 158. Known
+  weaknesses: grammar the model doesn't flag ("I've never saw"), some
+  unfamiliar names and dialect words rewritten ("Jae" to "Jane", "arvo" to
+  "afternoon"), and "seperate" and "truely" slipping past Apple's flag
+  because two regional dictionaries accept them. An iPhone downloads the
+  147 MB model the next time the app is opened. A Mac shows Download in
+  Settings > Cleanup and inserts raw dictation until v7 is downloaded; the
+  2.49 GB 4B model is removed after v7 loads.
+- **Operator:** run `xcodegen generate` in the repo root and in `Mac/`. The
+  v7 archive (gector-6 weights, 154,313,150 bytes) is on the `polish/`
+  CloudFront path as `simplepolish-edittagger-v7.aar`, and `CleanupPrompt`
+  holds its size and SHA-256; re-exporting gives a different archive, so
+  update both together (`scripts/training/README.md`). Training cost about
+  $13 of AWS spot GPU time across nine runs (estimate from machine hours);
+  about 19 GB of checkpoints and weights remain in
+  `s3://simplepolish-training-us-east-1-423173602168`, roughly 40 cents a
+  month. Speed and memory are measured on a Mac only (87 ms a sentence,
+  53 MiB peak); not yet on an iPhone. The model starts from
+  gector-roberta-base-5k, which is marked non-commercial.
 
 ## 2026-12-14 — Spelling fixes chosen by the sentence ([#22](https://github.com/jonclegg/simplepolish/pull/22))
 

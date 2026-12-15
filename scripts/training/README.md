@@ -1,10 +1,14 @@
 # Training pairs for the correction model
 
-Step 1 of `docs/correction-model-design.md`. These scripts write pairs of a
-clean text and the same text with mistakes put in: misspellings, grammar
-mistakes, and missing capitals and punctuation. Nothing here trains a model
-and none of the output is committed: it is rebuilt from public downloads in
-about eight minutes on a Mac.
+These scripts write pairs of a clean text and the same text with mistakes
+put in (misspellings, grammar mistakes, and missing capitals and
+punctuation), train the correction model on them, and fit the step that
+decides each correction. None of the generated data is committed: the pairs
+are rebuilt from public downloads in about fifteen minutes on a Mac.
+
+Python packages: `torch`, `transformers` 4.57, `safetensors`,
+`huggingface_hub` and `numpy` for training and the decision step;
+`coremltools` for the export.
 
 ## Build
 
@@ -196,7 +200,26 @@ decide each replacement from more evidence:
 The network is fitted on the fitting set and the bar is the lowest that
 keeps as much clean tuning text unchanged as the Mac's 4B model does.
 `ranker_experiment.py` is the working version of steps 3 and 4; the app's
-`SpellingDecision.swift` (PR #27) is the same calculation.
+`SpellingDecision.swift` is the same calculation.
+
+```sh
+swiftc -O scripts/training/apple-guesses.swift -o apple-guesses
+for name in fitting tuning; do
+  ./apple-guesses scripts/frozen/spelling-$name.json apple-$name.json
+  python3 scripts/training/combine.py features WORK WEIGHTS.pt scripts/frozen/spelling-$name.json apple-$name.json $name.pickle LEXICON.tsv
+done
+NETS=3 KEPT='{"unchanged":0.96,"phone-unchanged":0.955}' \
+  python3 scripts/training/ranker_experiment.py fit2 fitting.pickle,tuning.pickle tuning.pickle RANKER.json 16 100
+```
+
+`WORK` holds `verb-form-vocab.txt` (from
+[grammarly/gector](https://github.com/grammarly/gector), `data/verb-form-vocab.txt`)
+and a clone of [gotutiyan/gector](https://github.com/gotutiyan/gector) in
+`gector-repo/`. `LEXICON.tsv` is `lexicon.tsv` from a model bundle. `fit2`
+fits on its first argument and chooses the bar on its second; the two
+limits are the least share of each clean tuning group to leave unchanged.
+`launch.sh` also takes a `grammar-rows.jsonl` of ready-made tag rows from
+v6's training; an empty file trains on the pairs alone.
 
 ## Limits
 
@@ -229,8 +252,10 @@ scripts/evaluate-bundle.sh OUTPUT_DIRECTORY/simplepolish-edittagger-v7-compiled 
 network `ranker_experiment.py` writes for them, into the bundle the app
 loads. It then compares the exported model with PyTorch on 200 tuning-set
 sentences. It needs `coremltools` beside the training packages, and an
-unpacked earlier bundle for the tokenizer, word list and verb table (the v6
-archive, `aa extract -i simplepolish-edittagger-v6.aar -d v6-bundle`). It
+unpacked earlier bundle for the tokenizer, word list and verb table (any
+earlier archive, for example
+`https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v7.aar`,
+unpacked with `aa extract -i ARCHIVE -d v6-bundle`). It
 writes `simplepolish-edittagger-v7-compiled/` (what the evaluation and the
 simulator load), `simplepolish-edittagger-v7/` and
 `simplepolish-edittagger-v7.aar` (what the app downloads), and prints the
