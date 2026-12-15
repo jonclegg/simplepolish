@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """Builds the frozen spelling test set from published collections.
 
-Usage: python3 scripts/frozen/build.py DATA_DIRECTORY
+Usage: python3 scripts/frozen/build.py DATA_DIRECTORY [tuning|fitting]
+
+With "tuning" or "fitting" it builds another set the same way, each from
+its own fifth of the words and sentences: spelling-tuning.json with
+tuning-words.txt and tuning-sentences.txt, or spelling-fitting.json with
+fitting-words.txt and fitting-sentences.txt. The decision step is fitted on
+the fitting set and its settings are chosen on the tuning set. The frozen
+set is only ever scored, never tuned against. Training uses none of them.
 
 DATA_DIRECTORY holds the downloads listed in scripts/frozen/README.md:
   wikipedia/for_machines.txt, toefl/Annotations.tsv,
@@ -25,6 +32,10 @@ REPAIRS_PER_WORD = 2
 PRESERVED = 500
 TYPED_PER_SENTENCE = 4
 HERE = pathlib.Path(__file__).parent
+SET = sys.argv[2] if len(sys.argv) > 2 else "frozen"
+FIFTH = {"frozen": 0, "tuning": 1, "fitting": 2}[SET]
+FILES = ("spelling-frozen.json", "held-out-words.txt", "held-out-sentences.txt") if SET == "frozen" else \
+    (f"spelling-{SET}.json", f"{SET}-words.txt", f"{SET}-sentences.txt")
 
 
 def rank(text):
@@ -32,7 +43,7 @@ def rank(text):
 
 
 def held_out(word):
-    return int(rank(word), 16) % 5 == 0
+    return int(rank(word), 16) % 5 == FIFTH
 
 
 def read_pairs(data):
@@ -117,6 +128,9 @@ def main():
     data = pathlib.Path(sys.argv[1])
     pairs = read_pairs(data)
     sentences = read_sentences(data)
+    earlier = ["frozen", "tuning", "fitting"][:FIFTH]  # no sentence of an earlier set is reused
+    used_before = {case["expected"] for name in earlier for case in json.loads((HERE / f"spelling-{name}.json").read_text())}
+    sentences = [sentence for sentence in sentences if sentence not in used_before]
     containing = {}
     for sentence in sentences:
         for word in set(re.findall(r"\b[a-z]{3,}\b", sentence)):
@@ -140,12 +154,12 @@ def main():
     cases += [{"group": "unchanged", "input": s, "expected": s} for s in unchanged]
     phone, held_sentences = read_phone_typing(data)
     cases += phone
-    (HERE / "held-out-sentences.txt").write_text("\n".join(held_sentences) + "\n")
+    (HERE / FILES[2]).write_text("\n".join(held_sentences) + "\n")
 
     lines = ",\n".join("  " + json.dumps(case, separators=(",", ":")) for case in cases)
-    (HERE / "spelling-frozen.json").write_text("[\n" + lines + "\n]\n")
+    (HERE / FILES[0]).write_text("[\n" + lines + "\n]\n")
     held_words = sorted({right for _, right, _ in pairs if held_out(right)})
-    (HERE / "held-out-words.txt").write_text("\n".join(held_words) + "\n")
+    (HERE / FILES[1]).write_text("\n".join(held_words) + "\n")
     print(f"{len(pairs)} pairs, {len(sentences)} sentences, {len(by_word)} held-out words with a sentence")
     for group in sorted({case["group"] for case in cases}):
         print(f"{group}: {sum(case['group'] == group for case in cases)}")

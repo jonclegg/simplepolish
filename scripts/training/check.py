@@ -38,7 +38,7 @@ def main():
     ordinary = collections.Counter(w for p in pairs for w in p["clean"].lower().split())
     ordinary = {w for w, n in ordinary.items() if n >= 5}
     generated = [e for p in pairs for e in p["errors"]]
-    cases = json.loads((FROZEN / "spelling-frozen.json").read_text())
+    cases = json.loads((FROZEN / "spelling-tuning.json").read_text())
     real = [e for c in cases if c["group"].startswith("phone-") for e in c.get("errors", [])]
     ours, theirs = profile(generated, ordinary), profile(real, ordinary)
     print(f"{'':28}{'generated':>10}{'real phone':>12}")

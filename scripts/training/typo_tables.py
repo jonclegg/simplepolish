@@ -8,7 +8,9 @@ Reads the same downloads as scripts/frozen/build.py. Nothing from the frozen
 test set is used: phone sentences in held-out-sentences.txt are skipped, and
 no mistake is kept for a word in held-out-words.txt.
 
-Writes typos.tsv (intended word, typed word, count, source) and
+Writes typos.tsv (intended word, typed word, count, source),
+listed-misspellings.txt (every wrong spelling in the Wikipedia and TOEFL
+lists, used only to keep misspelled text out of the clean side) and
 typing-statistics.json (how many slips a wrong word has and of which kinds),
 which the generator uses to invent mistakes for words the table lacks.
 """
@@ -71,12 +73,16 @@ def changes(wrong, right):
 def main():
     data, output = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
     output.mkdir(parents=True, exist_ok=True)
-    held_words = set((FROZEN / "held-out-words.txt").read_text().split("\n"))
-    held_sentences = set((FROZEN / "held-out-sentences.txt").read_text().split("\n"))
+    held_words = set((FROZEN / "held-out-words.txt").read_text().split("\n") + (FROZEN / "tuning-words.txt").read_text().split("\n") + (FROZEN / "fitting-words.txt").read_text().split("\n"))
+    held_sentences = set((FROZEN / "held-out-sentences.txt").read_text().split("\n")
+                         + (FROZEN / "tuning-sentences.txt").read_text().split("\n") + (FROZEN / "fitting-sentences.txt").read_text().split("\n"))
     counts = collections.Counter()
+    listed = set()
     csv.field_size_limit(1 << 30)
 
     def add(wrong, right, source, minimum=0.4):
+        if source in ("wikipedia", "toefl-spell") and re.fullmatch(r"[a-z]+", wrong):
+            listed.add(wrong)  # every listed wrong spelling, held-out words included, for cleaning the source text only
         if wrong == right or right in held_words or not right.replace("'", "").isalpha():
             return
         if not wrong or not re.fullmatch(r"[a-z']+", wrong):
@@ -117,6 +123,7 @@ def main():
             if row["Type"] == "M":
                 add(row["Misspelling"].lower(), row["Correction"].lower(), "toefl-spell", minimum=0)
 
+    (output / "listed-misspellings.txt").write_text("\n".join(sorted(listed)) + "\n")
     with open(output / "typos.tsv", "w") as file:
         for (right, wrong, source), count in sorted(counts.items()):
             file.write(f"{right}\t{wrong}\t{count}\t{source}\n")
