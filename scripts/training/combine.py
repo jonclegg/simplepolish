@@ -49,6 +49,12 @@ APOSTROPHES = {"cant": "can't", "dont": "don't", "doesnt": "doesn't", "didnt": "
                "whats": "what's", "theres": "there's", "heres": "here's", "wont": "won't", "aint": "ain't", "weve": "we've"}
 
 
+# Words the app's confusion stage decides, because the right answer may be a contraction ("your" to "you're").
+LEFT_TO_CONFUSION_STAGE = {"their", "there", "your", "its", "were", "whose"}
+CALENDAR = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march",
+            "april", "may", "june", "july", "august", "september", "october", "november", "december"}
+
+
 def with_apostrophes(text):
     def repaired(match):
         fixed = APOSTROPHES[match.group().lower()]
@@ -118,6 +124,15 @@ def features(work, weights, cases_path, apple_path, output, lexicon_path):
                     tag = names[int(tag_choice[row, position])]
                     typed = words[word]
                     spell_chance = float(tag_chances[row, position, labels[train.SPELL]])
+                    # A capitalized word inside a sentence is probably a name: Apple's flag alone is no reason
+                    # to look at it, unless Apple reads it as a weekday or month.
+                    starts_sentence = word <= 1 or words[word - 1][-1:] in ".?!\"“:-"
+                    if typed in guesses and typed[:1].isupper() and not starts_sentence \
+                            and not any(guess.lower() in CALENDAR for guess in guesses[typed]):
+                        del guesses[typed]
+                    if typed.lower() in LEFT_TO_CONFUSION_STAGE:
+                        tags.append("$KEEP" if tag == train.SPELL else tag)
+                        continue
                     if tag == train.SPELL or typed in guesses or (spell_chance > math.log(LOOK_AT) and typed.isalpha()):
                         scores = torch.log_softmax(model.words(hidden[row, position]).float(), -1).cpu()
                         best = scores.topk(MODEL_CANDIDATES)
@@ -133,7 +148,7 @@ def features(work, weights, cases_path, apple_path, output, lexicon_path):
                         lower = typed.lower()
                         if lower.isalpha() and len(lower) <= 20:
                             near = {known for form in without_letters(lower, 1 if len(lower) <= 4 else 2) for known in shortened.get(form, [])}
-                            for known in near - {lower}:
+                            for known in sorted(near - {lower}):  # a fixed order, so every run and the app agree
                                 if known not in candidates and likeness(lower, known) >= 0.6:
                                     pieces = tokenizer.encode(" " + known, add_special_tokens=False)
                                     candidates[known] = {"score": float(scores[pieces[0]]) if len(pieces) == 1 else None, "near": True}
