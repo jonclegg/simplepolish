@@ -41,9 +41,9 @@ paragraph breaks.
 | Lives in         | Any app's keyboard switcher                        | The menu bar                                                  |
 | Needs            | iOS 17+                                            | Apple Silicon, macOS 14+                                      |
 
-Both apps run **SimplePolish v6** (148 MB) with the same spelling, grammar,
-punctuation and paragraph rules. Mac users upgrading from 4B need to download
-v6 once in Settings > Cleanup. The old model is removed after v6 loads.
+Both apps run **SimplePolish v7** (147 MB download) with the same spelling,
+grammar, punctuation and paragraph rules. An install with an older cleanup
+model downloads v7 once; the old model is removed after v7 loads.
 
 ## Private by design
 
@@ -58,23 +58,31 @@ v6 once in Settings > Cleanup. The old model is removed after v6 loads.
 
 ## How good is the cleanup?
 
-On a 60-case torture suite covering Jon's real iPhone polish posts (including
-multi-paragraph notes up to 1,225 characters), QWERTY real-word typos, iOS
-autocorrect substitutions, unseen adversarial cases, spoken stutters, and
-prompt-injection traps — plus **8 brand-new unseen Dec 9–10 real iPhone posts**
-never seen during training:
+Measured on a test set built from published collections of real mistakes
+(phone typing from the ITE study, Wikipedia's common misspellings and
+TOEFL-Spell). No rule or model was tuned against it; see
+[scripts/frozen](scripts/frozen/README.md). The v7 column is the app's own
+pipeline run on a Mac.
 
-| Model | Size | Unseen Dec 9–10 iPhone (8) | Torture suite (60) | Adversarial unseen (16) |
-| --- | --- | --- | --- | --- |
-| SimplePolish 120M v4 (prior iPhone) | 88.5 MB | 1 / 8 (12.5%) | 51 / 60 (85.0%) | 14 / 16 |
-| **SimplePolish v6 (iPhone CoreML ANE)** | **148 MB** | **7 / 8 (87.5%)** | **45 / 60 (75.0%)** | **15 / 16** |
-| SimplePolish 4B v4 (prior Mac) | 2.49 GB | 4 / 8 strict (5 / 8 func) | 56 / 60 (93.3%) | 16 / 16 |
+| | SimplePolish v7 (147 MB) | SimplePolish 4B (2.49 GB, earlier Mac model) | SimplePolish v6 |
+| --- | --- | --- | --- |
+| Phone typing mistakes fixed | 74.7% | 69.9% | 50.5% |
+| Badly wrong words fixed | 128 of 362 | 81 of 362 | 27 of 362 |
+| Wikipedia misspellings fixed | 94.9% | 97.4% | 92.9% |
+| Learners' misspellings fixed | 92.0% | 94.1% | 90.2% |
+| Correct text left unchanged | 98.6% | 97.4% | 97.9% |
 
-On brand-new unseen iPhone writing, SimplePolish v6 jumps **7×** over the
-shipped 120M generative model (`1/8` → `7/8`) while peaking at **`+51.5 MB` RAM**
-and **`94.4 ms/case`** on Apple's Neural Engine (zero Metal GPU). On Mac, 3 of
-SimplePolish 4B's 4 torture-suite misses are optional commas or `"Wait."` vs `"wait"`
-(**59 / 60** functional accuracy).
+v7 is a RoBERTa-base edit tagger trained on real typing mistakes. It works
+with the system spell checker: for each doubtful word it weighs the
+checker's guesses and its own against the sentence. How it was trained is
+in [scripts/training](scripts/training/README.md). Speed and memory have
+been measured on a Mac (about 87 ms a sentence, 53 MiB), not yet on an
+iPhone.
+
+The model starts from
+[gotutiyan/gector-roberta-base-5k](https://huggingface.co/gotutiyan/gector-roberta-base-5k),
+which its authors mark for non-commercial use. The code in this repository
+is MIT; that restriction applies to the model file.
 
 ## Get it
 
@@ -102,7 +110,7 @@ xcodegen generate && open SimplePolish.xcodeproj
 Set your team under Signing for the `SimplePolish` and `SimplePolishKeyboard`
 targets, then run it on your phone. Open the app once: it walks you through
 turning on the keyboard (with Allow Full Access, so the keyboard can use the
-models) and downloads about 600 MB of models (Parakeet + 148 MB cleanup model).
+models) and downloads about 600 MB of models (Parakeet + 147 MB cleanup model).
 
 **Both at once**, onto this Mac and a paired iPhone:
 
