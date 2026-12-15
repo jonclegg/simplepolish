@@ -54,7 +54,17 @@ class Net(torch.nn.Module):
     def forward(self, x):
         return self.b(torch.tanh(self.a(x))).squeeze(-1)
 
+class Several(torch.nn.Module):
+    """The average of several networks fitted from different starting points."""
+    def __init__(self, nets):
+        super().__init__(); self.nets = torch.nn.ModuleList(nets)
+    def forward(self, x):
+        return torch.stack([net(x) for net in self.nets]).mean(0)
+
 def train(items, hidden, epochs, seed=0):
+    count = int(os.environ.get("NETS", "1"))
+    if count > 1 and seed == 0:
+        return Several([train(items, hidden, epochs, seed=number + 1) for number in range(count)])
     torch.manual_seed(seed)
     net = Net(items[0][3].shape[1], hidden); opt = torch.optim.Adam(net.parameters(), lr=0.01, weight_decay=1e-4)
     order = list(range(len(items))); rng = random.Random(seed)
@@ -136,11 +146,22 @@ if sys.argv[1] == "fit":
     net = train(items, hidden, epochs)
     bar, fixed, kept = pick_bar(net, items, data, apply_tags)
     print("all tuning cases, epochs", epochs, "bar", bar, {g: round(v, 3) for g, v in {**fixed, **kept}.items()}, "mean", round(sum(fixed.values()) / len(fixed), 4))
-    json.dump({"bar": bar, "a_weight": net.a.weight.tolist(), "a_bias": net.a.bias.tolist(), "b_weight": net.b.weight.tolist(), "b_bias": net.b.bias.tolist()}, open(sys.argv[3], "w"))
+    nets = list(net.nets) if isinstance(net, Several) else [net]
+    json.dump({"bar": bar, "nets": [{"a_weight": n.a.weight.tolist(), "a_bias": n.a.bias.tolist(), "b_weight": n.b.weight.tolist(), "b_bias": n.b.bias.tolist()} for n in nets]}, open(sys.argv[3], "w"))
 else:
     data = pickle.load(open(sys.argv[2], "rb")); saved = json.load(open(sys.argv[3])); items = groups(data)
-    net = Net(len(saved["a_weight"][0]), len(saved["a_bias"]))
-    net.a.weight.data = torch.tensor(saved["a_weight"]); net.a.bias.data = torch.tensor(saved["a_bias"]); net.b.weight.data = torch.tensor(saved["b_weight"]); net.b.bias.data = torch.tensor(saved["b_bias"])
+    nets = []
+    for weights in saved["nets"]:
+        one = Net(len(weights["a_weight"][0]), len(weights["a_bias"]))
+        one.a.weight.data, one.a.bias.data = torch.tensor(weights["a_weight"]), torch.tensor(weights["a_bias"])
+        one.b.weight.data, one.b.bias.data = torch.tensor(weights["b_weight"]), torch.tensor(weights["b_bias"])
+        nets.append(one)
+    net = Several(nets)
+    if len(sys.argv) > 5:  # also write, for the first cases, every candidate's numbers and score, to check another implementation against
+        with torch.no_grad():
+            json.dump([{"case": index, "word": at, "typed": data["rows"][index]["looked_at"][at]["typed"],
+                        "candidates": [{"word": c, "numbers": [round(x, 5) for x in f.tolist()], "score": round(float(s), 4)} for c, f, s in zip(cands, feats, net(feats))]}
+                       for index, at, cands, feats, _ in items if index < 300], open(sys.argv[5], "w"))
     fixed, kept, outputs = rates(data, choices(net, items, saved["bar"]), combine.tagger(data))
     import train as train_module
     json.dump([train_module.join_words(w) for w in outputs], open(sys.argv[4], "w"))
