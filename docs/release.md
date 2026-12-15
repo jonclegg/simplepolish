@@ -21,7 +21,7 @@
   OUTPUT_DIRECTORY --assets UNPACKED_V6_BUNDLE`, then put the printed byte
   count and SHA-256 in `Shared/CleanupPrompt.swift`. No training or cloud
   cost in this change. Bundle 164 MB on disk, archive 147 MB; on a Mac the
-  command-line process peaks at 49.5 MiB and takes about 94 ms a sentence.
+  command-line process peaks at 50.3 MiB and takes about 54 ms a sentence.
   Not measured on an iPhone.
 
 ## 2026-12-14 — Spelling fixes chosen by the sentence ([#22](https://github.com/jonclegg/simplepolish/pull/22))
