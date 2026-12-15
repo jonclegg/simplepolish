@@ -23,7 +23,7 @@ For each candidate the keyboard collects what the model says about it:
 - how well it fills the gap when the typed word is blanked out, which also
   scores words longer than one vocabulary piece (one model pass for each
   length in pieces, up to six),
-- for up to 16 candidates, what the model makes of the sentence with the
+- for up to 8 candidates, what the model makes of the sentence with the
   candidate put in: whether it would keep the word, and whether the word
   and the rest of the sentence still look wrong (one model pass each).
 

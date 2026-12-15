@@ -310,7 +310,9 @@ final class EditTaggerRunner: @unchecked Sendable {
             let right = source.substring(with: second.range)
             let joined = left + right
             let noun = joined.hasSuffix("s") ? String(joined.dropLast()) : joined
-            let compound = min(left.count, right.count) >= 3 && spellingEngine.zipfFrequency(noun) > 0
+            // "sunglasses" has no singular in the word list.
+            let listed = spellingEngine.zipfFrequency(noun) > 0 || spellingEngine.zipfFrequency(joined) > 0
+            let compound = min(left.count, right.count) >= 3 && listed
                 && max(spellingEngine.zipfFrequency(left), spellingEngine.zipfFrequency(right)) < 5.5
             let timeWord = left == "to" && ["day", "night", "morrow"].contains(right)
             let fragment = spellingEngine.isCommonWord(joined) && spellingEngine.zipfFrequency(joined) >= 4
@@ -381,12 +383,13 @@ final class EditTaggerRunner: @unchecked Sendable {
     private static let longestBlankedCandidate = 6
     /// How many candidates are put into the sentence for a model pass each, and how many
     /// of those may come from the model's likeliest words and from the nearby words.
-    private static let triedInPlace = 16
+    private static let triedInPlace = 8
     private static let modelWordsTriedInPlace = 8
     private static let nearbyWordsTriedInPlace = 6
 
     private static let mistakenForContractions: Set<String> = ["their", "there", "your", "its", "were", "whose"]
     private static let contractionEndings: Set<String> = ["n't", "'re", "'ve", "'ll", "'d", "'m"]
+    private static let contractionPieces = contractionEndings.union(["'s"])
     private static let calendarWords: Set<String> = [
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "january", "february", "march", "april", "may", "june", "july", "august",
@@ -700,6 +703,8 @@ final class EditTaggerRunner: @unchecked Sendable {
         let lower = word.lowercased()
         let title = word.first?.isUppercase == true
         if lower == "it's", suffix.hasPrefix(" been ") { return nil }
+        // "its" never comes before an article; "it's an allergic reaction" is right as typed.
+        if lower == "it's", suffix.range(of: #"^ (?:a|an|the) \p{L}"#, options: .regularExpression) != nil { return nil }
         let possessive = title ? possessiveName(lower) : spellingEngine.singularPossessive(word, before: prefix, after: suffix)
         if title && !SpellingEngine.isSentenceStart(prefix) && possessive == nil { return nil }
         if Self.locationPrepositions.contains(lower),
@@ -1093,9 +1098,17 @@ final class EditTaggerRunner: @unchecked Sendable {
         result.reserveCapacity(inputWords.count + 4)
 
         var index = 0
+        // Whether the word before this one was itself rewritten or removed in this pass.
+        var previousChanged = false
         while index < inputWords.count {
             let token = inputWords[index]
-            let tag = safeTag(tags[index], at: index, in: inputWords, endsText: endsText)
+            var tag = safeTag(tags[index], at: index, in: inputWords, endsText: endsText)
+            // The model writes "it's" as "its" in two edits: one on "it" and a deletion of "'s".
+            // The deletion is applied with the edit to the word it attaches to, or not at all.
+            if tags[index] == "$DELETE", Self.contractionPieces.contains(token.lowercased()) {
+                tag = previousChanged ? "$DELETE" : "$KEEP"
+            }
+            previousChanged = tag == "$DELETE" || tag.hasPrefix("$REPLACE_") || tag.hasPrefix("$TRANSFORM_")
 
             if index == 0 && token == "$START" {
                 if tag.hasPrefix("$APPEND_") {
