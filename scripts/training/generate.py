@@ -284,9 +284,11 @@ def surface_mistakes(rng, words, gaps, starts, edits, plain):
 
 def main():
     data, tables, output = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
-    held_words = set((FROZEN / "held-out-words.txt").read_text().split("\n"))
-    frozen = {case["expected"] for case in json.loads((FROZEN / "spelling-frozen.json").read_text())}
-    frozen |= set((FROZEN / "held-out-sentences.txt").read_text().split("\n"))
+    # Neither the frozen test set nor the tuning set is used.
+    held_words = set((FROZEN / "held-out-words.txt").read_text().split("\n") + (FROZEN / "tuning-words.txt").read_text().split("\n"))
+    frozen = {case["expected"] for name in ("spelling-frozen.json", "spelling-tuning.json")
+              for case in json.loads((FROZEN / name).read_text())}
+    frozen |= set((FROZEN / "held-out-sentences.txt").read_text().split("\n") + (FROZEN / "tuning-sentences.txt").read_text().split("\n"))
 
     real = collections.defaultdict(lambda: collections.Counter())
     for line in (tables / "typos.tsv").read_text().splitlines():

@@ -71,8 +71,9 @@ def changes(wrong, right):
 def main():
     data, output = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
     output.mkdir(parents=True, exist_ok=True)
-    held_words = set((FROZEN / "held-out-words.txt").read_text().split("\n"))
-    held_sentences = set((FROZEN / "held-out-sentences.txt").read_text().split("\n"))
+    held_words = set((FROZEN / "held-out-words.txt").read_text().split("\n") + (FROZEN / "tuning-words.txt").read_text().split("\n"))
+    held_sentences = set((FROZEN / "held-out-sentences.txt").read_text().split("\n")
+                         + (FROZEN / "tuning-sentences.txt").read_text().split("\n"))
     counts = collections.Counter()
     csv.field_size_limit(1 << 30)
 
