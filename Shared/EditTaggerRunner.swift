@@ -135,7 +135,8 @@ final class EditTaggerRunner: @unchecked Sendable {
     /// 4) Mixed-case tech brands & light punctuation spacing polish
     func cleanLine(
         _ line: String,
-        appleGuesses: [String: [String]]
+        appleGuesses: [String: [String]],
+        endsText: Bool
     ) throws -> String {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
@@ -147,7 +148,7 @@ final class EditTaggerRunner: @unchecked Sendable {
         working = repairModalVerbs(in: working)
         working = try capitalizePlaceNames(in: working)
         working = try applyConfusableResolution(working)
-        working = try applyGECToREdits(working, iterations: 4, minErrorProbability: 0.30, keepBias: 0.10)
+        working = try applyGECToREdits(working, iterations: 4, minErrorProbability: 0.30, keepBias: 0.10, endsText: endsText)
         working = SpellingEngine.postPolish(working)
         return working.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -812,7 +813,8 @@ final class EditTaggerRunner: @unchecked Sendable {
         _ text: String,
         iterations: Int,
         minErrorProbability: Float,
-        keepBias: Float
+        keepBias: Float,
+        endsText: Bool
     ) throws -> String {
         var words = RoBERTaTokenizer.tokenizeGECToRLine(text)
         guard !words.isEmpty else { return text }
@@ -834,7 +836,7 @@ final class EditTaggerRunner: @unchecked Sendable {
                     keepBias: keepBias
                 )
             }
-            let nextWords = applyTags(selectedTags, to: inputWords)
+            let nextWords = applyTags(selectedTags, to: inputWords, endsText: endsText)
             if nextWords == words { break }
             didEdit = true
             words = nextWords
@@ -996,7 +998,7 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     /// Recheck each pass, including both sides of a merge. Punctuation can
     /// follow a protected word without giving the tagger permission to edit it.
-    private func safeTag(_ tag: String, at index: Int, in words: [String]) -> String {
+    private func safeTag(_ tag: String, at index: Int, in words: [String], endsText: Bool) -> String {
         if tag == "$KEEP" { return tag }
         let token = words[index]
         let lower = token.lowercased()
@@ -1014,8 +1016,10 @@ final class EditTaggerRunner: @unchecked Sendable {
         if tag.hasPrefix("$APPEND_") {
             let added = String(tag.dropFirst("$APPEND_".count)).lowercased()
             // How a text ends is for `finishingSentence`, which knows a fragment, a
-            // heading, a list item and a link from a sentence.
-            if index == words.count - 1, [".", "!", "?"].contains(added) { return "$KEEP" }
+            // heading, a list item and a link from a sentence. It only finishes
+            // text that ends in a letter or a digit.
+            if endsText, index == words.count - 1, [".", "!", "?"].contains(added),
+               let last = token.last, last.isLetter || last.isNumber { return "$KEEP" }
             // Don't turn an already finite past-tense verb into a passive.
             if ["was", "were"].contains(added), index + 1 < words.count,
                verbForms["\(words[index + 1])_VBD_VB"] != nil { return "$KEEP" }
@@ -1054,14 +1058,14 @@ final class EditTaggerRunner: @unchecked Sendable {
         return tag
     }
 
-    private func applyTags(_ tags: [String], to inputWords: [String]) -> [String] {
+    private func applyTags(_ tags: [String], to inputWords: [String], endsText: Bool) -> [String] {
         var result: [String] = []
         result.reserveCapacity(inputWords.count + 4)
 
         var index = 0
         while index < inputWords.count {
             let token = inputWords[index]
-            let tag = safeTag(tags[index], at: index, in: inputWords)
+            let tag = safeTag(tags[index], at: index, in: inputWords, endsText: endsText)
 
             if index == 0 && token == "$START" {
                 if tag.hasPrefix("$APPEND_") {

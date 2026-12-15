@@ -221,7 +221,7 @@ enum CleanupModel {
         var outputs: [String] = []
         outputs.reserveCapacity(chunks.count)
 
-        for chunk in chunks {
+        for (number, chunk) in chunks.enumerated() {
             try Task.checkCancellation()
             if CleanupPrompt.isPureFiller(chunk) { continue }
             let normalized = SpellingEngine.restoreMissingApostrophes(
@@ -230,7 +230,7 @@ enum CleanupModel {
             let appleMap = await MainActor.run {
                 SpellingEngine.appleSpellGuesses(for: normalized)
             }
-            let cleaned = try runner.cleanLine(normalized, appleGuesses: appleMap)
+            let cleaned = try runner.cleanLine(normalized, appleGuesses: appleMap, endsText: number + 1 == chunks.count)
             if !cleaned.isEmpty {
                 outputs.append(cleaned)
             }
