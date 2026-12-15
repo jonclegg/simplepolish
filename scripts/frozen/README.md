@@ -1,0 +1,96 @@
+# Frozen spelling test set
+
+`spelling-frozen.json` holds 2,723 sentences for judging spelling correction.
+It is built from published collections of mistakes many people make. It is
+never tuned against: no rule or model may be adjusted to pass a sentence in
+it. Training data must not use a word in `held-out-words.txt` or a sentence
+in `held-out-sentences.txt`.
+
+## What is in it
+
+| Group | Sentences | What it tests |
+| --- | --- | --- |
+| `phone-typing` | 1,168 | Sentences as people submitted them on their own phones, with one or two wrong words. |
+| `phone-unchanged` | 293 | The same study's target sentences, already correct. |
+| `wikipedia` | 352 | A common misspelling placed in a clean sentence. |
+| `toefl-spell` | 410 | A misspelling from a learner's essay placed in a clean sentence. |
+| `unchanged` | 500 | Clean sentences that must stay as they are. |
+
+## Sources and licences
+
+| Source | Used for | Licence |
+| --- | --- | --- |
+| [ITE Typing dataset](https://zenodo.org/records/12528163), Leino, Laine, Kurimo and Oulasvirta, Aalto University, 2024 | `phone-typing`, `phone-unchanged` | CC BY 4.0 |
+| [Wikipedia: Lists of common misspellings, for machines](https://en.wikipedia.org/wiki/Wikipedia:Lists_of_common_misspellings/For_machines) | `wikipedia` misspellings | CC BY-SA 4.0 |
+| [TOEFL-Spell](https://github.com/EducationalTestingService/TOEFL-Spell), Flor, Fried and Rozovskaya, 2019 | `toefl-spell` misspellings | CC BY-SA 4.0 |
+| [Tatoeba](https://tatoeba.org/en/downloads) English sentences, CC0 file | Clean sentences | CC0 1.0 |
+
+`spelling-frozen.json`, `held-out-words.txt` and `held-out-sentences.txt`
+combine these sources and are licensed CC BY-SA 4.0, not under the
+repository's MIT licence. The collections were downloaded on 2026-12-14.
+
+Considered and not used: the Birkbeck files and the typing37k dataset state
+no licence, JFLEG is non-commercial, and the GitHub Typo Corpus download no
+longer exists.
+
+## Rebuild
+
+Download into one folder: `wikipedia/for_machines.txt` (the page's raw
+text), `toefl/Annotations.tsv`, `tatoeba/eng_sentences_CC0.tsv.bz2`, and
+from the ITE archive `processed2020/english/sentences.csv` and
+`test_sections_labeled.csv` into `ite/`. Then:
+
+```sh
+python3 scripts/frozen/build.py DATA_DIRECTORY
+```
+
+Every choice is made from a hash of the text, so the same downloads give
+the same file.
+
+## Score
+
+```sh
+swiftc -O -whole-module-optimization Shared/*.swift scripts/run-english.swift -o /tmp/run-english
+/tmp/run-english "$COMPILED_MODEL_DIRECTORY" scripts/frozen/spelling-frozen.json /tmp/outputs.json
+python3 scripts/frozen/score.py /tmp/outputs.json
+```
+
+Words are compared without case or punctuation, so an added comma or period
+is not a change. A sentence counts as fixed only when every word matches.
+
+## Results, 2026-12-14
+
+Run on a Mac. Sentences where every word came out right:
+
+| System | Phone typing (1,168) | Wikipedia (352) | TOEFL-Spell (410) | Clean left alone (793) |
+| --- | --- | --- | --- | --- |
+| v6 with PR #21 | 567, 48.5% | 328, 93.2% | 367, 89.5% | 776, 97.9% |
+| v6 with PR #22 | 590, 50.5% | 327, 92.9% | 370, 90.2% | 776, 97.9% |
+| mindtype-tagger-v1.6, 26M | 248, 21.2% | 218, 61.9% | 249, 60.7% | 787, 99.2% |
+| mindtype-tagger-tiny-v1.6, 13M | 242, 20.7% | 200, 56.8% | 236, 57.6% | 782, 98.6% |
+
+What the numbers say:
+
+- The keyboard handles classic misspellings well, about nine in ten.
+- It fixes half of real phone typing mistakes. Of the 1,168, PR #22 leaves
+  525 wrong and changes 42 to a different wrong word. Most of the misses are
+  short words and real words: "Cam you", "nod read", "ro step out", "the
+  could front".
+- The [MindType taggers](https://huggingface.co/Mindscend/mindtype-tagger-v1.6)
+  (Apache-2.0) change clean text less often but fix far fewer mistakes.
+  They can only replace a word with one of 13,792 fixed words.
+
+Limits of these results:
+
+- Some phone typing targets can't be known from the sentence ("in" for
+  "on", a misspelled surname), so 100% is not reachable. The reachable
+  ceiling is unmeasured.
+- The phone sentences are short emails and news lines typed as a copying
+  task, not people's own messages.
+- MindType ships no reference code. `run-mindtype.py` infers the word
+  splitting, the start marker and the guard from the model card, with keep
+  bias 2.0 and three passes as the card states. A different convention
+  could change its numbers. Their card reports 91.6% on real misspellings
+  with their own test set.
+- Apple's spell checker differs between macOS and iOS, so v6 may score
+  differently on an iPhone.
