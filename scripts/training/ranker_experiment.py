@@ -5,9 +5,10 @@ import sys, json, pickle, math, random, re, pathlib, os
 LIMITS = json.loads(os.environ.get("KEPT", "{}"))  # least share of clean text to keep, by group; default is v6's
 def enough(kept):
     return all(share >= LIMITS.get(group, combine.CLEAN_KEPT) for group, share in kept.items())
-OFF = os.environ.get("OFF", "").split(",")  # feature groups to leave out, to see what each adds
+OFF = os.environ.get("OFF", "sound").split(",")  # feature groups to leave out, to see what each adds
 BARS = [x / 10 for x in range(-30, 101)]
 import torch
+import jellyfish
 sys.path.insert(0, "scripts/training"); import combine
 
 def vector(word, cand, entry, rank):
@@ -31,6 +32,8 @@ def vector(word, cand, entry, rank):
         *([] if "in_place" in OFF else [float("in_place" in entry), *([entry["in_place"][0] / 5, entry["in_place"][1] / 5, (entry["in_place"][2] - word["rest"]) / 5,
                                        (entry["in_place"][0] - word["keep_tag"]) / 5] if "in_place" in entry else [0.0, 0.0, 0.0, 0.0]),
         word["keep_tag"] / 5]),
+        *([] if "sound" in OFF else [float(jellyfish.metaphone(typed) == jellyfish.metaphone(c)), float(jellyfish.soundex(typed) == jellyfish.soundex(c)),
+                                     jellyfish.damerau_levenshtein_distance(typed, c) / max(len(c), 1), jellyfish.jaro_winkler_similarity(typed, c)]),
     ]
 
 def groups(data):
@@ -39,7 +42,7 @@ def groups(data):
     for index, (case, row) in enumerate(zip(data["cases"], data["rows"])):
         wanted = {wrong.lower(): right.lower() for wrong, right in case.get("errors", [])}
         for at, word in row["looked_at"].items():
-            cands = [(c, e) for c, e in word["candidates"].items() if c != word["typed"]]
+            cands = [(c, e) for c, e in word["candidates"].items() if c.lower() != word["typed"].lower()]
             if not cands: continue
             feats = torch.tensor([vector(word, c, e, r) for r, (c, e) in enumerate(cands)])
             right = wanted.get(word["typed"].lower())
@@ -95,6 +98,7 @@ def rates(data, picked, apply_tags):
             chosen = picked.get((index, at))
             if chosen:
                 words[at] = chosen[0].upper() + chosen[1:] if word["typed"][:1].isupper() and chosen[:1].islower() else chosen
+                tags[at] = "$KEEP"
         words = [w for w in apply_tags([words], [tags])[0] if w][1:]
         outputs.append(words)
         joined = re.sub(r" (n't|'(?:s|m|re|ve|ll|d))\b", r"\1", " ".join(words), flags=re.I)
@@ -110,7 +114,21 @@ def pick_bar(net, items, data, apply_tags, subset=None):
             return bar, fixed, kept
     return None, None, None
 
-if sys.argv[1] == "fit":
+if sys.argv[1] == "fit2":
+    # fit2 FITTING.pickle[,MORE.pickle] TUNING.pickle RANKER.json hidden epochs: fit on one set, choose the bar on another.
+    items = []; offset = 0
+    for path in sys.argv[2].split(","):
+        part = pickle.load(open(path, "rb"))
+        items += [(index + offset, at, cands, feats, target) for index, at, cands, feats, target in groups(part)]
+        offset += len(part["cases"])
+    tuning = pickle.load(open(sys.argv[3], "rb")); tuning_items = groups(tuning)
+    hidden, epochs = int(sys.argv[5]), int(sys.argv[6])
+    net = train(items, hidden, epochs)
+    bar, fixed, kept = pick_bar(net, tuning_items, tuning, combine.tagger(tuning))
+    print(len(items), "words fitted; on the tuning set: bar", bar, {g: round(v, 3) for g, v in {**fixed, **kept}.items()}, "mean", round(sum(fixed.values()) / len(fixed), 4))
+    nets = list(net.nets) if isinstance(net, Several) else [net]
+    json.dump({"bar": bar, "nets": [{"a_weight": n.a.weight.tolist(), "a_bias": n.a.bias.tolist(), "b_weight": n.b.weight.tolist(), "b_bias": n.b.bias.tolist()} for n in nets]}, open(sys.argv[4], "w"))
+elif sys.argv[1] == "fit":
     data = pickle.load(open(sys.argv[2], "rb")); apply_tags = combine.tagger(data); items = groups(data)
     hidden = int(sys.argv[4]) if len(sys.argv) > 4 else 16
     print(len(items), "words;", sum(t >= 0 for *_, t in items), "with the right word among the candidates")

@@ -78,9 +78,12 @@ class Store:
     def get(self, key, local):
         """Returns False when there is no such object."""
         if self.remote:
-            listed = subprocess.run(["aws", "s3", "ls", f"{self.place}/{key}"], capture_output=True)
+            listed = subprocess.run(["aws", "s3", "ls", f"{self.place}/{key}"], capture_output=True, text=True)
             if listed.returncode != 0:
-                return False
+                # A missing object gives status 1 and says nothing. Any other failure must not start the run over.
+                if listed.returncode == 1 and not listed.stderr.strip():
+                    return False
+                raise RuntimeError(f"could not check {self.place}/{key}: {listed.stderr.strip()}")
             subprocess.run(["aws", "s3", "cp", f"{self.place}/{key}", str(local), "--only-show-errors"], check=True)
             return True
         source = pathlib.Path(self.place) / key
@@ -137,8 +140,9 @@ def tag_for(typed, meant, labels, verb_forms):
 def align(typed, meant, labels, verb_forms):
     """One tag for each typed word, after a $START word, that turns the typed words into the meant ones.
 
-    A change no single tag can make (a word split in two, a second inserted
-    word) is left for the rules that already handle it.
+    A stretch of words is tagged only when the tags make the whole change.
+    Half a change is never taught: "dont" is not tagged as "do", it is left
+    for the apostrophe rule, and "their" for "they're" is left alone.
     """
     tags, words = ["$KEEP"] * (len(typed) + 1), [None] * (len(typed) + 1)
     matcher = difflib.SequenceMatcher(None, typed, meant, autojunk=False)
@@ -156,14 +160,30 @@ def align(typed, meant, labels, verb_forms):
             if len(before) == 2 and len(after) == 1 and "-".join(before) == after[0]:
                 tags[i1 + 1] = "$MERGE_HYPHEN"
                 continue
-            paired = min(len(before), len(after))
-            for offset in range(paired):
-                tag, word = tag_for(before[offset], after[offset], labels, verb_forms)
-                if tag:
-                    tags[i1 + 1 + offset], words[i1 + 1 + offset] = tag, word
-            tags[i1 + 1 + paired:i2 + 1] = ["$DELETE"] * (len(before) - paired)
-            if len(after) > paired and f"$APPEND_{after[paired]}" in labels and tags[i1 + paired] == "$KEEP":
-                tags[i1 + paired] = f"$APPEND_{after[paired]}"
+            if len(before) == len(after):
+                for offset in range(len(before)):
+                    tag, word = tag_for(before[offset], after[offset], labels, verb_forms)
+                    if tag:
+                        tags[i1 + 1 + offset], words[i1 + 1 + offset] = tag, word
+            elif len(before) > len(after):
+                found = [tag_for(typed_word, meant_word, labels, verb_forms) for typed_word, meant_word in zip(before, after)]
+                if all(tag for tag, _ in found):
+                    for offset, (tag, word) in enumerate(found):
+                        tags[i1 + 1 + offset], words[i1 + 1 + offset] = tag, word
+                    tags[i1 + 1 + len(after):i2 + 1] = ["$DELETE"] * (len(before) - len(after))
+            elif len(before) == 1 and "".join(after).replace("'", "").lower() != before[0].lower():
+                # One typed word for several: it becomes the one it is most like, with at
+                # most one word added before it ("we" to ". We") or, if it is kept, after it.
+                alike = max(range(len(after)), key=lambda at: (after[at].lower() == before[0].lower(),
+                                                               difflib.SequenceMatcher(None, before[0].lower(), after[at].lower()).ratio()))
+                tag, word = ("$KEEP", None) if before[0] == after[alike] else tag_for(before[0], after[alike], labels, verb_forms)
+                ahead, behind = after[:alike], after[alike + 1:]
+                fits = tag and len(ahead) <= 1 and len(behind) <= (1 if tag == "$KEEP" else 0) \
+                    and all(f"$APPEND_{added}" in labels for added in ahead + behind) and (not ahead or tags[i1] == "$KEEP")
+                if fits:
+                    tags[i1 + 1], words[i1 + 1] = (f"$APPEND_{behind[0]}", None) if behind else (tag, word)
+                    if ahead:
+                        tags[i1] = f"$APPEND_{ahead[0]}"
     return tags, words
 
 

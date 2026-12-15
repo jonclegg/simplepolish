@@ -23,6 +23,10 @@ store=s3://$bucket/runs/$run
 data=s3://$bucket/data/$(shasum -a 256 "$pairs" | cut -c1-16)
 deadline=$(( $(date +%s) + hours * 3600 ))
 
+if aws s3 ls "$store/fleet.txt" >/dev/null; then
+  echo "run $run already has files in $store; choose another RUN_NAME" >&2
+  exit 1
+fi
 aws s3api head-bucket --bucket "$bucket" 2>/dev/null || aws s3 mb "s3://$bucket" --region "$region"
 if ! aws s3 ls "$data/pairs.jsonl.gz" >/dev/null; then
   gzip -c "$pairs" | aws s3 cp - "$data/pairs.jsonl.gz" --region "$region"

@@ -285,10 +285,10 @@ def surface_mistakes(rng, words, gaps, starts, edits, plain):
 def main():
     data, tables, output = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
     # Neither the frozen test set nor the tuning set is used.
-    held_words = set((FROZEN / "held-out-words.txt").read_text().split("\n") + (FROZEN / "tuning-words.txt").read_text().split("\n"))
-    frozen = {case["expected"] for name in ("spelling-frozen.json", "spelling-tuning.json")
+    held_words = set((FROZEN / "held-out-words.txt").read_text().split("\n") + (FROZEN / "tuning-words.txt").read_text().split("\n") + (FROZEN / "fitting-words.txt").read_text().split("\n"))
+    frozen = {case["expected"] for name in ("spelling-frozen.json", "spelling-tuning.json", "spelling-fitting.json")
               for case in json.loads((FROZEN / name).read_text())}
-    frozen |= set((FROZEN / "held-out-sentences.txt").read_text().split("\n") + (FROZEN / "tuning-sentences.txt").read_text().split("\n"))
+    frozen |= set((FROZEN / "held-out-sentences.txt").read_text().split("\n") + (FROZEN / "tuning-sentences.txt").read_text().split("\n") + (FROZEN / "fitting-sentences.txt").read_text().split("\n"))
 
     real = collections.defaultdict(lambda: collections.Counter())
     for line in (tables / "typos.tsv").read_text().splitlines():
@@ -330,6 +330,9 @@ def main():
         """An ordinary word, not one that is mostly somebody's name ("mark", "rose")."""
         return ordinary[word] >= COMMON and capitalized[word] * NAME_RATIO < ordinary[word]
 
+    # The same for wrong spellings of held-out words: text containing one is dropped, never learned from.
+    misspelled |= {wrong for wrong in (tables / "listed-misspellings.txt").read_text().split("\n")
+                   if wrong and wrong not in real and checked[wrong] < 3 and ordinary[wrong] < COMMON}
     forms = inflections(ordinary)
     stem_of = {form: stem for stem, endings in forms.items() for form in endings.values()}
     stem_of.update({word: "be" for word in ("is", "are", "was", "were", "am", "be", "been")})

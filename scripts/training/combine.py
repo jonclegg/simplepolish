@@ -105,6 +105,11 @@ def features(work, weights, cases_path, apple_path, output, lexicon_path):
             error_chances = torch.log_softmax(model.d_proj_layer(hidden).float(), -1)[..., 1].cpu()
             for row, words in enumerate(group):
                 guesses = {word: found for word, found in apple[start + row]}
+                # Apple may flag one part of a hyphenated word; the model sees the whole of it.
+                for whole in words:
+                    for part in whole.split("-") if "-" in whole else []:
+                        if part in guesses and whole not in guesses:
+                            guesses[whole] = [whole.replace(part, guess, 1) for guess in guesses[part] if " " not in guess]
                 tags, looked_at, previous = [], {}, None
                 for position, word in enumerate(encoded.word_ids(row)):
                     if word is None or word == previous:
@@ -120,13 +125,11 @@ def features(work, weights, cases_path, apple_path, output, lexicon_path):
                         for piece, score in zip(best.indices.tolist(), best.values.tolist()):
                             text = tokenizer.decode([piece])
                             if text.startswith(" ") and text.strip().isalpha():
-                                candidates[text.strip()] = {"score": score}
+                                candidates[text.strip()] = {"score": score, "model": True}
                         for rank, guess in enumerate(guesses.get(typed, [])):
                             pieces = tokenizer.encode(" " + guess, add_special_tokens=False)
                             entry = candidates.setdefault(guess, {"score": float(scores[pieces[0]]) if len(pieces) == 1 else None})
                             entry["apple"] = rank
-                        for entry in candidates.values():
-                            entry["model"] = "apple" not in entry or len(entry) > 2
                         lower = typed.lower()
                         if lower.isalpha() and len(lower) <= 20:
                             near = {known for form in without_letters(lower, 1 if len(lower) <= 4 else 2) for known in shortened.get(form, [])}
@@ -201,7 +204,7 @@ def decide(word, settings):
     """The replacement for a flagged word, or None to leave it."""
     best, best_score = None, None
     for candidate, entry in word["candidates"].items():
-        if candidate == word["typed"]:
+        if candidate.lower() == word["typed"].lower():  # a change of capitals only is not a spelling fix
             continue
         score = entry["score"] if entry["score"] is not None else settings["long_word"]
         score += settings["likeness"] * entry["likeness"]
@@ -236,7 +239,7 @@ def outputs_for(data, settings, apply_tags=None):
             if chosen:
                 if word["typed"][:1].isupper() and chosen[:1].islower():
                     chosen = chosen[0].upper() + chosen[1:]
-                words[at] = chosen
+                words[at], tags[at] = chosen, "$KEEP"  # the model's own edit for this word is dropped
         if apply_tags:
             words = [word for word in apply_tags([words], [tags])[0] if word]
         results.append(words[1:])
