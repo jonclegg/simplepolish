@@ -90,6 +90,8 @@ targets:
       - Tests
       - path: scripts/english-development.json
         buildPhase: resources
+      - path: scripts/sentence-endings.json
+        buildPhase: resources
     dependencies:
       - target: SimplePolish
   SimplePolishUITests:

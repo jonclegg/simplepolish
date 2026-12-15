@@ -150,7 +150,7 @@ enum CleanupModel {
         switch layout {
         case .makeParagraphs:
             let joined = try await cleanChunkedLine(literals.masked, runner: runner)
-            cleaned = Paragraphs.split(joined, maximumSentences: Paragraphs.dictationMaximumSentences)
+            cleaned = Paragraphs.split(runner.finishingSentence(in: joined), maximumSentences: Paragraphs.dictationMaximumSentences)
         case .keepTheWriters:
             cleaned = try await cleanPreservingParagraphBreaks(literals.masked, runner: runner)
         }
@@ -165,7 +165,7 @@ enum CleanupModel {
         var cleanedBlocks: [(text: String, isBreak: Bool)] = []
         cleanedBlocks.reserveCapacity(originalBlocks.count)
 
-        for block in originalBlocks {
+        for (index, block) in originalBlocks.enumerated() {
             try Task.checkCancellation()
             guard !block.isBreak else {
                 cleanedBlocks.append(block)
@@ -182,7 +182,12 @@ enum CleanupModel {
                 cleanedBlocks.append(("", false))
                 continue
             }
-            let cleanedBody = try await cleanChunkedLine(body, runner: runner)
+            var cleanedBody = try await cleanChunkedLine(body, runner: runner)
+            // A single line break can wrap a sentence. Only finish whole paragraphs, never list items.
+            let endsParagraph = index + 1 == originalBlocks.count || originalBlocks[index + 1].text.count > 1
+            if endsParagraph && prefix.allSatisfy(\.isWhitespace) {
+                cleanedBody = runner.finishingSentence(in: cleanedBody)
+            }
             if cleanedBody.isEmpty {
                 cleanedBlocks.append(("", false))
             } else {

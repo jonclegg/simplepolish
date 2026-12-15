@@ -59,7 +59,7 @@ enum Paragraphs {
         return parts
     }
 
-    private static func sentencesOf(_ paragraph: String) -> [String] {
+    static func sentencesOf(_ paragraph: String) -> [String] {
         let tokenizer = NLTokenizer(unit: .sentence)
         tokenizer.string = paragraph
         return tokenizer.tokens(for: paragraph.startIndex..<paragraph.endIndex)
