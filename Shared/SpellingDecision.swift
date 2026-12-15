@@ -74,6 +74,8 @@ struct SpellingDecision {
         let modelScore: Double?
         /// Its place among Apple's guesses, 0 for the first; nil when Apple didn't guess it.
         var appleRank: Int?
+        /// Among the model's likeliest words at the typed word's place.
+        let isModelWord: Bool
         /// From the word list, a letter or two from the typed word.
         let isNearbyWord: Bool
         var likeness = 0.0
@@ -118,20 +120,20 @@ struct SpellingDecision {
 
     mutating func addModelWord(_ word: String, score: Double) {
         guard !contains(word) else { return }
-        candidates.append(Candidate(word: word, modelScore: score, appleRank: nil, isNearbyWord: false))
+        candidates.append(Candidate(word: word, modelScore: score, appleRank: nil, isModelWord: true, isNearbyWord: false))
     }
 
     mutating func addAppleGuess(_ word: String, rank: Int, score: Double?) {
         if let index = candidates.firstIndex(where: { $0.word == word }) {
             candidates[index].appleRank = rank
         } else {
-            candidates.append(Candidate(word: word, modelScore: score, appleRank: rank, isNearbyWord: false))
+            candidates.append(Candidate(word: word, modelScore: score, appleRank: rank, isModelWord: false, isNearbyWord: false))
         }
     }
 
     mutating func addNearbyWord(_ word: String, score: Double?) {
         guard !contains(word) else { return }
-        candidates.append(Candidate(word: word, modelScore: score, appleRank: nil, isNearbyWord: true))
+        candidates.append(Candidate(word: word, modelScore: score, appleRank: nil, isModelWord: false, isNearbyWord: true))
     }
 
     mutating func update(_ index: Int, _ change: (inout Candidate) -> Void) {
@@ -172,7 +174,7 @@ struct SpellingDecision {
             log1p(Double(rank)) / 5, ((candidate.modelScore ?? -12) - (typedWordScore ?? -12)) / 10,
             flag(typed.first?.isUppercase == true),
             flag(typedLetters.sorted { $0.value < $1.value } == letters.sorted { $0.value < $1.value }),
-            flag(candidate.isNearbyWord), flag(appleRank == nil && !candidate.isNearbyWord),
+            flag(candidate.isNearbyWord), flag(candidate.isModelWord),
         ]
         numbers += [
             (candidate.blank?.score ?? 0) / 10, flag(candidate.blank == nil), Double(candidate.blank?.pieces ?? 7) / 5,
@@ -190,8 +192,9 @@ struct SpellingDecision {
     }
 
     /// Every candidate but the typed word itself, with its score, in rank order.
+    /// A change of capitals only is not a spelling fix.
     func scores(ranker: Ranker) -> [(candidate: Candidate, score: Double)] {
-        candidates.filter { $0.word != typed }.enumerated().map { rank, candidate in
+        candidates.filter { $0.word.lowercased() != typed.lowercased() }.enumerated().map { rank, candidate in
             (candidate, ranker.score(numbers(for: candidate, rank: rank)))
         }
     }

@@ -29,7 +29,7 @@ final class PolishFidelityTests: XCTestCase {
         decision.update(1) { $0.likeness = SpellingDecision.likeness("Recieve", "relieved") }
         let expected: [[Double]] = [
             [-0.2, 0.0, 0.857143, 1.0, 0.0, 0.0, 0.7, 0.0, -0.02, -0.01, 0.0, 1.0, 1.0, 0.392857, 1.0, 1.0, 0.7, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0,
-             1.0, 0.0, 0.0, -0.15, 0.0, 0.2, -0.95, 0.6, 0.8, 1.0, -0.01, -0.004, 0.02, 0.59, -0.6],
+             1.0, 0.0, 1.0, -0.15, 0.0, 0.2, -0.95, 0.6, 0.8, 1.0, -0.01, -0.004, 0.02, 0.59, -0.6],
             [0.0, 1.0, 0.8, 0.0, 0.0, 1.0, 0.0, 1.0, -0.02, -0.01, 0.0, 1.0, 1.0, 0.392857, 1.0, 1.0, 0.7, 0.2, 1.0, 0.0, 0.277259, 0.0, 1.0,
              0.0, 1.0, 0.0, 0.0, 1.0, 1.4, -0.95, 0.6, -0.25, 0.0, 0.0, 0.0, 0.0, 0.0, -0.6],
         ]
@@ -52,15 +52,15 @@ final class PolishFidelityTests: XCTestCase {
         }
         var decision = SpellingDecision(typed: "Teh", taggedByModel: true, flaggedByApple: false, spellTag: 0, errorFlag: 0,
                                         keepTag: 0, noErrorElsewhere: 0, typedWordScore: nil, common: nil)
-        for word in ["Teh", "ten", "the"] { decision.addModelWord(word, score: -1) }
-        for index in 0..<3 { decision.update(index) { $0.likeness = SpellingDecision.likeness("Teh", $0.word) } }
+        for word in ["Teh", "teh", "ten", "the"] { decision.addModelWord(word, score: -1) }
+        for index in 0..<4 { decision.update(index) { $0.likeness = SpellingDecision.likeness("Teh", $0.word) } }
         let scores = try decision.scores(ranker: ranker(bar: 0))
         XCTAssertEqual(scores.map(\.candidate.word), ["ten", "the"])
         XCTAssertEqual(scores[0].score, 0.5 + 2 * tanh(2.0 / 3), accuracy: 1e-12)
         // Equal scores: the first found wins. It is capitalized like the typed word.
         XCTAssertEqual(try decision.replacement(ranker: ranker(bar: 0)), "Ten")
         XCTAssertNil(try decision.replacement(ranker: ranker(bar: 0.5 + 2 * tanh(2.0 / 3))))
-        XCTAssertEqual(decision.candidatesToTryInPlace(modelWords: 8, nearbyWords: 6, most: 1).map { decision.candidates[$0].word }, ["ten"])
+        XCTAssertEqual(decision.candidatesToTryInPlace(modelWords: 8, nearbyWords: 6, most: 1).map { decision.candidates[$0].word }, ["teh"])
     }
 
     func testNearbyWordsShareLettersAfterTakingAFewOut() throws {

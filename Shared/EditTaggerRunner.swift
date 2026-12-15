@@ -442,9 +442,9 @@ final class EditTaggerRunner: @unchecked Sendable {
     func spellingCandidateReport(_ text: String, appleGuesses: [String: [String]], leavingNames: Bool) throws -> [[String: Any]] {
         let words = ["$START"] + RoBERTaTokenizer.tokenizeGECToRLine(text)
         return try spellingDecisions(for: words, appleGuesses: appleGuesses, leavingNames: leavingNames).map { index, decision in
-            let candidates = decision.candidates.filter { $0.word != decision.typed }.enumerated().map { rank, candidate in
-                let numbers = decision.numbers(for: candidate, rank: rank)
-                return ["word": candidate.word, "numbers": numbers, "score": spellingRanker.score(numbers)] as [String: Any]
+            let candidates = decision.scores(ranker: spellingRanker).enumerated().map { rank, scored in
+                ["word": scored.candidate.word, "numbers": decision.numbers(for: scored.candidate, rank: rank),
+                 "score": scored.score] as [String: Any]
             }
             return ["word": index, "typed": decision.typed, "candidates": candidates]
         }
@@ -452,8 +452,16 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     /// Every looked-at word of `words` (which start with `$START`), with its
     /// candidates and what the model says of each.
-    func spellingDecisions(for words: [String], appleGuesses: [String: [String]],
+    func spellingDecisions(for words: [String], appleGuesses flagged: [String: [String]],
                            leavingNames: Bool) throws -> [(index: Int, decision: SpellingDecision)] {
+        // Apple may flag one part of a hyphenated word; the model sees the whole of it.
+        var appleGuesses = flagged
+        for whole in words where whole.contains("-") {
+            for part in whole.components(separatedBy: "-") {
+                guard appleGuesses[whole] == nil, let guesses = appleGuesses[part], let range = whole.range(of: part) else { continue }
+                appleGuesses[whole] = guesses.filter { !$0.contains(" ") }.map { whole.replacingCharacters(in: range, with: $0) }
+            }
+        }
         let encoded = tokenizer.encodeGECToRWords(words, maxLength: Self.maxSequenceLength)
         let starts = encoded.wordStartIndices
         var lookedAt: [(index: Int, decision: SpellingDecision, scores: [Float])] = []
