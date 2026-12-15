@@ -82,7 +82,7 @@ def read_phone_typing(data):
     with open(data / "ite/sentences.csv", newline="") as file:
         targets = {row["SENTENCE_ID"]: row["SENTENCE"].strip() for row in csv.DictReader(file)}
     held = {key: text for key, text in targets.items() if held_out(text)}
-    typed, correct = {}, set()
+    typed, severe, correct = {}, {}, set()
     with open(data / "ite/test_sections_labeled.csv", newline="") as file:
         for row in csv.DictReader(file):
             target = held.get(row["SENTENCE_ID"])
@@ -98,11 +98,18 @@ def read_phone_typing(data):
             errors = [(w, t) for w, t in zip(written, wanted) if w != t]
             if len(errors) <= 2 and all(distance(w, t) <= max(1, len(t) // 3) for w, t in errors):
                 typed.setdefault(target, {})[entered] = errors
+            # One long word typed badly wrong, but still more right than not.
+            elif len(errors) == 1 and len(errors[0][1]) >= 6 and \
+                    len(errors[0][1]) // 3 < distance(*errors[0]) <= len(errors[0][1]) * 0.6:
+                severe.setdefault(target, {})[entered] = errors
     cases = []
     for target, attempts in sorted(typed.items()):
         for entered in sorted(attempts, key=rank)[:TYPED_PER_SENTENCE]:
             cases.append({"group": "phone-typing", "errors": attempts[entered], "input": entered, "expected": target})
     cases += [{"group": "phone-unchanged", "input": t, "expected": t} for t in sorted(correct)]
+    for target, attempts in sorted(severe.items()):
+        for entered in sorted(attempts, key=rank)[:TYPED_PER_SENTENCE]:
+            cases.append({"group": "phone-severe", "errors": attempts[entered], "input": entered, "expected": target})
     return cases, sorted(held.values())
 
 

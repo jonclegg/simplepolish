@@ -1,6 +1,6 @@
 # Frozen spelling test set
 
-`spelling-frozen.json` holds 2,723 sentences for judging spelling correction.
+`spelling-frozen.json` holds 3,085 sentences for judging spelling correction.
 It is built from published collections of mistakes many people make. It is
 never tuned against: no rule or model may be adjusted to pass a sentence in
 it. Training data must not use a word in `held-out-words.txt` or a sentence
@@ -11,6 +11,7 @@ in `held-out-sentences.txt`.
 | Group | Sentences | What it tests |
 | --- | --- | --- |
 | `phone-typing` | 1,168 | Sentences as people submitted them on their own phones, with one or two wrong words. |
+| `phone-severe` | 362 | One longer word badly wrong: a third to three fifths of its letters, often a different real word that autocorrect put there. |
 | `phone-unchanged` | 293 | The same study's target sentences, already correct. |
 | `wikipedia` | 352 | A common misspelling placed in a clean sentence. |
 | `toefl-spell` | 410 | A misspelling from a learner's essay placed in a clean sentence. |
@@ -20,7 +21,7 @@ in `held-out-sentences.txt`.
 
 | Source | Used for | Licence |
 | --- | --- | --- |
-| [ITE Typing dataset](https://zenodo.org/records/12528163), Leino, Laine, Kurimo and Oulasvirta, Aalto University, 2024 | `phone-typing`, `phone-unchanged` | CC BY 4.0 |
+| [ITE Typing dataset](https://zenodo.org/records/12528163), Leino, Laine, Kurimo and Oulasvirta, Aalto University, 2024 | `phone-typing`, `phone-severe`, `phone-unchanged` | CC BY 4.0 |
 | [Wikipedia: Lists of common misspellings, for machines](https://en.wikipedia.org/wiki/Wikipedia:Lists_of_common_misspellings/For_machines) | `wikipedia` misspellings | CC BY-SA 4.0 |
 | [TOEFL-Spell](https://github.com/EducationalTestingService/TOEFL-Spell), Flor, Fried and Rozovskaya, 2019 | `toefl-spell` misspellings | CC BY-SA 4.0 |
 | [Tatoeba](https://tatoeba.org/en/downloads) English sentences, CC0 file | Clean sentences | CC0 1.0 |
@@ -68,6 +69,12 @@ Run on a Mac. Sentences where every word came out right:
 | v6 with PR #22 | 590, 50.5% | 327, 92.9% | 370, 90.2% | 776, 97.9% |
 | mindtype-tagger-v1.6, 26M | 248, 21.2% | 218, 61.9% | 249, 60.7% | 787, 99.2% |
 | mindtype-tagger-tiny-v1.6, 13M | 242, 20.7% | 200, 56.8% | 236, 57.6% | 782, 98.6% |
+
+The `phone-severe` group was added afterwards, before anything was trained
+or tuned, without changing the 2,723 sentences above. Of its 362 sentences,
+v6 with PR #21 fixes 27 (7.5%), v6 with PR #22 fixes 27 and
+mindtype-tagger-v1.6 fixes 22 (6.1%). Some can't be fixed by anyone: the
+typist wrote "Saturday" where the sentence said "Sunday".
 
 What the numbers say:
 
