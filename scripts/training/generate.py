@@ -63,6 +63,8 @@ REAL_SHARE = 0.45
 DISASTER_SHARE = 0.20
 AUTOCORRECT_SHARE = 0.10
 NEIGHBOUR_SHARE = 0.12
+RENAMED_SHARE = 0.7
+BETWEEN = {"never", "already", "just", "ever", "not", "always", "also", "really", "still"}  # may stand between "have" and its verb
 REAL_WORD_WEIGHT = 4
 COMMON = 20  # times a word must appear in lower case to count as an ordinary word
 CONFUSABLES = ["their there they're", "your you're", "its it's", "to too", "then than", "affect effect", "lose loose",
@@ -190,6 +192,8 @@ def other_mistake(rng, kind, words, gaps, free, tables):
 
     for at in free:
         word, before = lower[at], lower[at - 1] if at and gaps[at] == " " else ""
+        if before in BETWEEN and at >= 2 and gaps[at - 1] == " " and lower[at - 2] in HAVE:
+            before = lower[at - 2]  # "have never seen" is "have seen" for this purpose
         after = lower[at + 1] if at + 1 < len(words) and gaps[at + 1] == " " else ""
         if word in held_words:
             continue
@@ -375,6 +379,7 @@ def main():
                {f["ing"]: stem for stem, f in forms.items() if "ing" in f},
                {f["ed"]: stem for stem, f in forms.items() if "ed" in f}, confusable, ordinary, held_words)
 
+    names = (pathlib.Path(__file__).parent / "names.txt").read_text().split()
     written = collections.Counter()
     with open(output, "w") as target:
         for source, group in paragraphs.items():
@@ -385,14 +390,18 @@ def main():
                     size = pick(rng, SENTENCES_PER_TEXT)
                     texts.append(" ".join(paragraph[:size]))
                     paragraph = paragraph[size:]
-            for clean in texts:
-                matches = list(TOKEN.finditer(clean))
-                if any(match.group().lower() in misspelled for match in matches):
+            for original in texts:
+                if any(match.group().lower() in misspelled for match in TOKEN.finditer(original)):
                     written["skipped for a misspelling in the source"] += 1
                     continue
-                ends = [match.end() for match in matches]
                 for copy in range(COPIES[source]):
-                    rng = random.Random(hashlib.sha1(f"{copy}:{clean}".encode()).digest())
+                    rng = random.Random(hashlib.sha1(f"{copy}:{original}".encode()).digest())
+                    # Tatoeba's people are nearly all called Tom or Mary. Other names take their
+                    # place most of the time, so an unfamiliar name is seen as correct text.
+                    renamed = {name: rng.choice(names) for name in ("Tom", "Mary")} if rng.random() < RENAMED_SHARE else {}
+                    clean = re.sub(r"\b(Tom|Mary)\b", lambda match: renamed.get(match.group(), match.group()), original)
+                    matches = list(TOKEN.finditer(clean))
+                    ends = [match.end() for match in matches]
                     words = [match.group() for match in matches]
                     gaps = [clean[a:b.start()] for a, b in zip([0] + ends, matches)] + [clean[ends[-1]:]]
                     starts = {at for at in range(len(words)) if at == 0 or gaps[at].strip()[-1:] in tuple(".?!")}
