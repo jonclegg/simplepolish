@@ -45,6 +45,7 @@ def vector(word, cand, entry, rank):
     ]
 
 RECASED = {}
+PIECES = {"n't", "'s", "'re", "'m", "'ve", "'ll", "'d"}
 
 def groups(data):
     """For every looked-at word: (case index, word position, candidates, feature matrix, target index or -1 for keep)."""
@@ -127,6 +128,10 @@ def rates(data, picked, apply_tags):
             chosen = picked.get((index, at))
             if chosen:
                 words[at] = chosen[0].upper() + chosen[1:] if word["typed"][:1].isupper() and chosen[:1].islower() else chosen
+                tags[at] = "$KEEP"
+        # Half an edit is not applied: the piece of a contraction ("'s", "n't") is deleted only together with a change to its word.
+        for at in range(1, len(tags)):
+            if tags[at] == "$DELETE" and words[at].lower() in PIECES and tags[at - 1] == "$KEEP" and words[at - 1] == row["words"][at - 1]:
                 tags[at] = "$KEEP"
         words = [w for w in apply_tags([words], [tags])[0] if w][1:]
         outputs.append(words)
