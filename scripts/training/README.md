@@ -172,3 +172,44 @@ apostrophes.
   the typo table mixes CC BY and CC BY-SA sources. A model trained on them
   needs attribution; whether share-alike reaches a trained model is
   unsettled.
+
+## Put trained weights in the app
+
+`export_coreml.py` turns the weights `train.py` saves into the bundle the
+app loads, and compares the exported model with PyTorch on 200 frozen-set
+sentences. It needs `coremltools` beside the training packages, and an
+unpacked earlier bundle for the tokenizer, word list and verb table (the v6
+archive, `aa extract -i simplepolish-edittagger-v6.aar -d v6-bundle`).
+
+```sh
+python3 scripts/training/export_coreml.py WEIGHTS.pt OUTPUT_DIRECTORY --assets v6-bundle \
+    --settings scripts/training/combine-settings.json
+```
+
+It writes `simplepolish-edittagger-v7-compiled/` (what the commands below
+and the simulator load), `simplepolish-edittagger-v7/` and
+`simplepolish-edittagger-v7.aar` (what the app downloads), and prints the
+archive's byte count and SHA-256 for `Shared/CleanupPrompt.swift`.
+
+Score the app's code on the frozen set, on a Mac:
+
+```sh
+swiftc -O -whole-module-optimization Shared/*.swift scripts/run-english.swift -o /tmp/run-english
+/tmp/run-english OUTPUT_DIRECTORY/simplepolish-edittagger-v7-compiled scripts/frozen/spelling-frozen.json /tmp/outputs.json
+python3 scripts/frozen/score.py /tmp/outputs.json
+```
+
+Add `--spelling-only` to the second command to run just the spelling stage,
+which should match `combine.py` without its other tags almost word for word.
+
+To use the bundle in the iOS Simulator, build and install the app, then copy
+the compiled folder into the app group as `simplepolish-edittagger-v7`:
+
+```sh
+GROUP=$(xcrun simctl get_app_container DEVICE com.jonclegg.SimplePolish groups | cut -f2)
+mkdir -p "$GROUP/cleanup-model"
+cp -R OUTPUT_DIRECTORY/simplepolish-edittagger-v7-compiled "$GROUP/cleanup-model/simplepolish-edittagger-v7"
+```
+
+On a Mac the app reads
+`~/Library/Application Support/SimplePolish/Models/cleanup/simplepolish-edittagger-v7`.
