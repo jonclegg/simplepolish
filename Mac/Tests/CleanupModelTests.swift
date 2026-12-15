@@ -92,6 +92,7 @@ final class CleanupModelIntegrationTests: XCTestCase {
         try await checkExamples("sentence-endings", with: cleaner)
         try await checkExamples("english-development", with: cleaner)
         try await checkExamples("spelling-development", with: cleaner)
+        try await checkExamples("context-spelling", with: cleaner)
         let reply = try await cleaner.clean("Uh uh.")
         XCTAssertEqual(reply, "Uh uh.")
         do {

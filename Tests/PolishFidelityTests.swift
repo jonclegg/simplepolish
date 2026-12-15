@@ -16,6 +16,36 @@ final class PolishFidelityTests: XCTestCase {
         XCTAssertEqual(candidates.last?.candidates.first, "traffic")
     }
 
+    func testSentencePredictionsMustBeSpelledLikeTheMisspelling() {
+        XCTAssertTrue(SpellingEngine.isCloseSpelling("wate", "wait"))
+        XCTAssertTrue(SpellingEngine.isCloseSpelling("lak", "lake"))
+        XCTAssertFalse(SpellingEngine.isCloseSpelling("braai", "break"))
+        XCTAssertFalse(SpellingEngine.isCloseSpelling("prepone", "postpone"))
+        XCTAssertFalse(SpellingEngine.isCloseSpelling("wate", "late"))
+    }
+
+    func testRareAndUnflaggedWordsAreOfferedOnlyNearbyCommonWords() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        // "wish" and "oak" are a letter away but too rare here to be offered.
+        // "with" and "dad" need a key far from the one that was typed.
+        try "bak\t2.9\t0\nback\t5\t1\nlak\t2.45\t1\nlake\t4.8\t1\nwhich\t6\t1\nwith\t6\t1\nvibe\t3.94\t0\nwish\t5\t1\noak\t3.5\t1\ndad\t6\t1\n"
+            .write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let engine = try SpellingEngine(lexiconURL: file)
+        let candidates = engine.spellingCandidates(
+            for: "Wich lak did you put it bak in with that vibe? Dav did.",
+            appleMap: ["Wich": ["With", "Wish", "Which"], "lak": ["lake", "oak"], "Dav": ["Dad"]]
+        )
+        XCTAssertEqual(candidates.map(\.word), ["Wich", "lak", "bak"])
+        XCTAssertEqual(candidates.map(\.candidates), [["which"], ["lake"], []])
+
+        XCTAssertTrue(engine.supportsUnflaggedCorrection(of: "bak", to: "back", score: -1))
+        XCTAssertFalse(engine.supportsUnflaggedCorrection(of: "bak", to: "back", score: -5))
+        XCTAssertFalse(engine.supportsUnflaggedCorrection(of: "bak", to: "lake", score: -1))
+        XCTAssertFalse(engine.supportsCorrection(of: "lamington", to: "leamington", suggested: true, score: -27))
+        XCTAssertFalse(engine.supportsCorrection(of: "mor", to: "with", suggested: true, score: -3, capitalized: true))
+    }
+
     func testSpellingEvidenceUsesChangedLettersAcrossDifferentWords() {
         let missingLetter = SpellingEngine.channelEvidence(from: "stret", to: "street")
         XCTAssertGreaterThan(missingLetter, 0)

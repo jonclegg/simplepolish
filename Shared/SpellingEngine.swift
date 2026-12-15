@@ -199,7 +199,8 @@ final class SpellingEngine: @unchecked Sendable {
     }
 
     /// An absent key means Apple didn't flag the word. An empty list means it
-    /// did, but had no guesses. Don't treat gaps in our small lexicon as typos.
+    /// did, but had no guesses. Gaps in our small lexicon aren't typos: an
+    /// unflagged word is only offered what the sentence itself predicts.
     /// Runs off the main actor so phonetic/QWERTY scoring never blocks the keyboard UI thread.
     func spellingCandidates(
         for text: String,
@@ -209,6 +210,7 @@ final class SpellingEngine: @unchecked Sendable {
         guard !text.isEmpty else { return [] }
         let nsText = text as NSString
         var results: [(word: String, candidates: [String], appleCandidates: Set<String>)] = []
+        var unflagged: [(word: String, candidates: [String], appleCandidates: Set<String>)] = []
         var seen = Set<String>()
 
         guard let regex = try? NSRegularExpression(pattern: "\\b[A-Za-z]{3,}\\b") else { return [] }
@@ -248,8 +250,18 @@ final class SpellingEngine: @unchecked Sendable {
                 results.append((word, [split], [split]))
                 continue
             }
-            guard let appleGuesses = suggestions else { continue }
             let wordZipf = frequencies[lower] ?? 0
+            guard let appleGuesses = suggestions else {
+                // Apple accepts fragments of foreign phrases and names, such
+                // as "bak" and "pas". With no suggestions, only a word the
+                // sentence strongly expects can replace one of these.
+                // Each costs a model pass, and must not crowd out flagged words.
+                if word == lower, wordZipf > 0, wordZipf < 3.9, !candidateWords.contains(lower), unflagged.count < 4 {
+                    seen.insert(lower)
+                    unflagged.append((word, [], []))
+                }
+                continue
+            }
             if word == lower, word.hasSuffix("s"), let first = appleGuesses.first,
                first == word.dropLast() + "'s", isCommonWord(String(word.dropLast())),
                !isCommonWord(word) || Self.irregularPossessives.contains(word) {
@@ -269,7 +281,17 @@ final class SpellingEngine: @unchecked Sendable {
             // Protect known modern English words (`normies`, `backend`, `debugging`, `codebase`, `lidar`, `handover`),
             // while still catching frequent internet misspellings flagged by Apple (`independant`, `calender`)
             // that are NOT in our clean candidate dictionary and have a very close Apple correction.
-            if candidateWords.contains(lower) && wordZipf >= 2.2 { continue }
+            if candidateWords.contains(lower) && wordZipf >= 2.2 {
+                // The lexicon also holds rare entries Apple rejects, such as "lak".
+                // Offer only far more common suggestions one letter away.
+                let fixes = word == lower && wordZipf < 3 ? appleGuesses.filter {
+                    isCommonWord($0) && zipfFrequency($0) >= wordZipf + 1.5 && Self.editDistanceWithin(lower, $0, limit: 1)
+                } : []
+                guard !fixes.isEmpty else { continue }
+                seen.insert(lower)
+                results.append((word, fixes, Set(fixes)))
+                continue
+            }
             if wordZipf >= 2.2 {
                 let hasCloseAppleFix = appleGuesses.contains {
                     let g = $0.lowercased()
@@ -289,12 +311,24 @@ final class SpellingEngine: @unchecked Sendable {
                 }
                 // A sentence can start with an unfamiliar name. Require a close
                 // first suggestion that's a common word, not a different name.
-                guard Self.isSentenceStart(nsText.substring(to: match.range.location)),
-                      let first = appleGuesses.first?.lowercased(), candidateWords.contains(first),
-                      zipfFrequency(first) >= 4,
-                      isLikelyTypingSlip(lower, correction: first) ||
-                        (appleGuesses.count == 1 && Self.isSingleKeySlip(lower, correction: first)) else { continue }
-                results.append((word, [first], [first]))
+                guard Self.isSentenceStart(nsText.substring(to: match.range.location)) else { continue }
+                if let first = appleGuesses.first?.lowercased(), candidateWords.contains(first),
+                   zipfFrequency(first) >= 4,
+                   isLikelyTypingSlip(lower, correction: first) ||
+                     (appleGuesses.count == 1 && Self.isSingleKeySlip(lower, correction: first)) {
+                    results.append((word, [first], [first]))
+                    seen.insert(lower)
+                    continue
+                }
+                // Otherwise let the sentence choose among the commonest words
+                // a dropped, swapped or neighbouring key away ("Wich", "Which").
+                // A different letter on a distant key is more often a name ("Dav").
+                let nearby = appleGuesses.map { $0.lowercased() }.filter {
+                    candidateWords.contains($0) && zipfFrequency($0) >= 5.5 && Self.editDistanceWithin(lower, $0, limit: 1)
+                        && Self.qwertyDamerauDistance(lower, $0) <= ($0.count == lower.count ? 0.5 : 1)
+                }
+                guard !nearby.isEmpty else { continue }
+                results.append((word, nearby, Set(nearby)))
                 seen.insert(lower)
                 continue
             }
@@ -305,7 +339,7 @@ final class SpellingEngine: @unchecked Sendable {
             seen.insert(lower)
             results.append((word, ranked, Set(appleGuesses.map { $0.lowercased() })))
         }
-        return results
+        return results + unflagged
     }
 
     private func plausibleSpellings(for word: String, appleGuesses: [String], includeSounds: Bool) -> [String] {
@@ -377,7 +411,31 @@ final class SpellingEngine: @unchecked Sendable {
         return nil
     }
 
-    func supportsCorrection(of original: String, to correction: String, suggested: Bool, score: Double) -> Bool {
+    /// Whether a word Apple accepted, but no dictionary of ours lists, may
+    /// become a common word the sentence strongly expects. Only a dropped
+    /// key or two swapped keys count; slang and names differ by more.
+    func supportsUnflaggedCorrection(of original: String, to correction: String, score: Double) -> Bool {
+        guard score >= -3, zipfFrequency(correction) >= 4,
+              zipfFrequency(correction) >= zipfFrequency(original) + 1 else { return false }
+        if original.count == correction.count { return original.sorted() == correction.sorted()
+            && Self.qwertyDamerauDistance(original, correction) < 0.5 }
+        guard correction.count == original.count + 1 else { return false }
+        return correction.indices.contains { index in
+            var shorter = correction
+            shorter.remove(at: index)
+            return shorter == original
+        }
+    }
+
+    func supportsCorrection(of original: String, to correction: String, suggested: Bool, score: Double,
+                            capitalized: Bool = false) -> Bool {
+        // A suggestion outside the dictionary is as likely a name or a rare
+        // word as the original ("leamington" for "lamington"). Keep the
+        // writer's word unless the sentence expects the other one.
+        if !isCommonWord(correction), score < -8 { return false }
+        // A short capitalized word may be a name such as "Mor". Unless two of
+        // its letters are swapped, the sentence must clearly expect the other word.
+        if capitalized, original.count <= 4, score < -2, original.sorted() != correction.sorted() { return false }
         if original.count <= 4, original.first != correction.first, score < -6 { return false }
         if suggested, zipfFrequency(original) == 0, Self.isSingleKeySlip(original, correction: correction) { return true }
         if zipfFrequency(original) >= 1.85, score < -7.5 {

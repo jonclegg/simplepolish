@@ -90,6 +90,8 @@ targets:
         buildPhase: resources
       - path: ../scripts/spelling-development.json
         buildPhase: resources
+      - path: ../scripts/context-spelling.json
+        buildPhase: resources
     dependencies:
       - target: SimplePolish
     settings:
