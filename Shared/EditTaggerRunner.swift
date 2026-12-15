@@ -509,8 +509,9 @@ final class EditTaggerRunner: @unchecked Sendable {
                 let after = " " + words[(index + 1)...].joined(separator: " ")
                 if typed == typed.lowercased() ? spellingEngine.singularPossessive(typed, before: before, after: after) != nil
                     : possessiveName(typed.lowercased()) != nil { continue }
-                // A literal's marker, a number, a brand or an identifier is never a misspelling.
-                if Self.isLiteral(typed) { continue }
+                // A literal's marker stands for a link, an address or code. Rewriting one
+                // would make the whole cleanup fail when the literals are put back.
+                if PolishLiterals.containsMarker(typed) { continue }
                 guard readings.taggedSpell[index] || appleGuesses[typed] != nil
                         || (readings.spellTag[index] > log(Self.lookAtSpellChance) && typed.isAllLetters) else { continue }
                 guessesAt[index] = appleGuesses[typed]
@@ -999,21 +1000,15 @@ final class EditTaggerRunner: @unchecked Sendable {
         return tag.hasPrefix("$TRANSFORM_VERB_") && tag != "$TRANSFORM_VERB_VB_VBZ" && tag != "$TRANSFORM_VERB_VBZ_VB"
     }
 
-    /// A literal's marker ("SP0Text"), a number, a brand or an identifier: text no stage rewrites.
-    private static func isLiteral(_ word: String) -> Bool {
-        if word.contains(where: \.isNumber) || word.dropFirst().contains(where: \.isUppercase) { return true }
-        if SpellingEngine.mixedCaseBrands[word.lowercased()] != nil { return true }
-        return word.contains(where: \.isLetter) && word.contains(where: { "@/._#<>`".contains($0) })
-    }
-
     private func isProtected(_ word: String, after previous: String) -> Bool {
-        if Self.isLiteral(word) { return true }
+        if word.contains(where: \.isNumber) || word.dropFirst().contains(where: \.isUppercase) { return true }
         let lower = word.lowercased()
-        if Self.fixedMeaning.contains(lower) { return true }
+        if SpellingEngine.mixedCaseBrands[lower] != nil || Self.fixedMeaning.contains(lower) { return true }
         if word.first?.isUppercase == true {
             let startsSentence = ["$START", ".", "!", "?"].contains(previous)
             if !startsSentence || spellingEngine.zipfFrequency(lower) < 4 { return true }
         }
+        if word.contains(where: \.isLetter) && word.contains(where: { "@/._#<>`".contains($0) }) { return true }
         return word.count >= 3 && word.allSatisfy(\.isLetter) && spellingEngine.zipfFrequency(lower) == 0
     }
 
