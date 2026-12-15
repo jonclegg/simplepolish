@@ -330,6 +330,9 @@ def main():
         """An ordinary word, not one that is mostly somebody's name ("mark", "rose")."""
         return ordinary[word] >= COMMON and capitalized[word] * NAME_RATIO < ordinary[word]
 
+    # The same for wrong spellings of held-out words: text containing one is dropped, never learned from.
+    misspelled |= {wrong for wrong in (tables / "listed-misspellings.txt").read_text().split("\n")
+                   if wrong and wrong not in real and checked[wrong] < 3 and ordinary[wrong] < COMMON}
     forms = inflections(ordinary)
     stem_of = {form: stem for stem, endings in forms.items() for form in endings.values()}
     stem_of.update({word: "be" for word in ("is", "are", "was", "were", "am", "be", "been")})
