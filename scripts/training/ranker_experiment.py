@@ -131,7 +131,8 @@ def rates(data, picked, apply_tags):
                 tags[at] = "$KEEP"
         # Half an edit is not applied: the piece of a contraction ("'s", "n't") is deleted only together with a change to its word.
         for at in range(1, len(tags)):
-            if tags[at] == "$DELETE" and words[at].lower() in PIECES and (tags[at - 1] == "$KEEP" or tags[at - 1].startswith("$APPEND_")) and words[at - 1] == row["words"][at - 1]:
+            if tags[at] == "$DELETE" and words[at].lower() in PIECES and not tags[at - 1].startswith(("$DELETE", "$REPLACE_", "$TRANSFORM_VERB_", "$TRANSFORM_AGREEMENT_")) \
+                    and words[at - 1] == row["words"][at - 1]:  # a new capital or an added word is not a change to it
                 tags[at] = "$KEEP"
         words = [w for w in apply_tags([words], [tags])[0] if w][1:]
         outputs.append(words)
