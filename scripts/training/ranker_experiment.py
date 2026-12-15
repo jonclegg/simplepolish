@@ -11,6 +11,13 @@ import torch
 import jellyfish
 sys.path.insert(0, "scripts/training"); import combine
 
+def shared(a, b):
+    """How many letters two words share at the start, up to four."""
+    count = 0
+    while count < min(len(a), len(b), 4) and a[count] == b[count]:
+        count += 1
+    return count
+
 def vector(word, cand, entry, rank):
     lp, tw = entry["score"], word["typed_word"]
     typed, c = word["typed"].lower(), cand.lower()
@@ -32,6 +39,7 @@ def vector(word, cand, entry, rank):
         *([] if "in_place" in OFF else [float("in_place" in entry), *([entry["in_place"][0] / 5, entry["in_place"][1] / 5, (entry["in_place"][2] - word["rest"]) / 5,
                                        (entry["in_place"][0] - word["keep_tag"]) / 5] if "in_place" in entry else [0.0, 0.0, 0.0, 0.0]),
         word["keep_tag"] / 5]),
+        *([] if "ends" in OFF else [shared(typed[::-1], c[::-1]) / 4, shared(typed, c) / 4]),
         *([] if "sound" in OFF else [float(jellyfish.metaphone(typed) == jellyfish.metaphone(c)), float(jellyfish.soundex(typed) == jellyfish.soundex(c)),
                                      jellyfish.damerau_levenshtein_distance(typed, c) / max(len(c), 1), jellyfish.jaro_winkler_similarity(typed, c)]),
     ]
@@ -64,7 +72,19 @@ class Several(torch.nn.Module):
     def forward(self, x):
         return torch.stack([net(x) for net in self.nets]).mean(0)
 
+class Trees:
+    """Boosted trees over the same numbers, to compare with the network."""
+    def __init__(self, items):
+        from sklearn.ensemble import HistGradientBoostingClassifier
+        x = torch.cat([f for *_, f, _ in items]).numpy()
+        y = torch.cat([torch.tensor([1.0 if i == target else 0.0 for i in range(len(f))]) for *_, f, target in items]).numpy()
+        self.model = HistGradientBoostingClassifier(max_iter=int(os.environ.get("TREES", "200")), learning_rate=0.05, max_leaf_nodes=15, l2_regularization=1.0).fit(x, y)
+    def __call__(self, feats):
+        return torch.tensor(self.model.decision_function(feats.numpy()), dtype=torch.float32)
+
 def train(items, hidden, epochs, seed=0):
+    if os.environ.get("TREES"):
+        return Trees(items)
     count = int(os.environ.get("NETS", "1"))
     if count > 1 and seed == 0:
         return Several([train(items, hidden, epochs, seed=number + 1) for number in range(count)])
@@ -132,11 +152,13 @@ elif sys.argv[1] == "fit":
     data = pickle.load(open(sys.argv[2], "rb")); apply_tags = combine.tagger(data); items = groups(data)
     hidden = int(sys.argv[4]) if len(sys.argv) > 4 else 16
     print(len(items), "words;", sum(t >= 0 for *_, t in items), "with the right word among the candidates")
+    EXTRA = [(index + 10 ** 6, at, cands, feats, target) for path in os.environ.get("EXTRA", "").split(",") if path
+             for index, at, cands, feats, target in groups(pickle.load(open(path, "rb")))]  # more words to fit on, from another set
     # Honest estimate: fit on half the cases, choose the bar and measure on the other half, both ways.
     for epochs in [int(e) for e in os.environ.get("EPOCHS", "50,100").split(",")]:
         halves = []
         for fold in (0, 1):
-            net = train([it for it in items if it[0] % 2 != fold], hidden, epochs)
+            net = train([it for it in items if it[0] % 2 != fold] + EXTRA, hidden, epochs)
             held = [it for it in items if it[0] % 2 == fold]
             sub = {"cases": [c if i % 2 == fold else {"group": "skip", "expected": "", "input": ""} for i, c in enumerate(data["cases"])], "rows": data["rows"]}
             best = None
