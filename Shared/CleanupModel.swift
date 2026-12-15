@@ -216,7 +216,7 @@ enum CleanupModel {
     /// inside the fixed 128-token ANE window (leaving headroom for `$START`, `<s>`, `</s>`,
     /// and GECToR `$APPEND` edits).
     private nonisolated static func cleanChunkedLine(_ line: String, runner: EditTaggerRunner) async throws -> String {
-        let prose = SpellingEngine.removingHesitations(in: line)
+        let prose = SpellingEngine.repairProseSpacing(SpellingEngine.removingHesitations(in: line))
         let chunks = sentenceChunks(of: prose, tokenizer: runner.tokenizer, maxTokens: 108)
         var outputs: [String] = []
         outputs.reserveCapacity(chunks.count)
