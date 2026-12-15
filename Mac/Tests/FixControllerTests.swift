@@ -31,9 +31,8 @@ final class FakeFixer: TextFixing, @unchecked Sendable {
     var delay: TimeInterval = 0
     private(set) var received: [String] = []
 
-    func fix(_ text: String, onText: @escaping @Sendable (String) -> Void) async throws -> String {
+    func fix(_ text: String) async throws -> String {
         received.append(text)
-        onText("I have")
         if delay > 0 { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
         if let error { throw error }
         return result
@@ -44,7 +43,6 @@ final class FakeFixer: TextFixing, @unchecked Sendable {
 final class FakeFixPresenter: FixPresenting {
     enum Event: Equatable {
         case loading(title: String, subtitle: String)
-        case streaming(String)
         case result(original: String, fixed: String, acceptTitle: String)
         case error(String)
         case hidden
@@ -56,7 +54,6 @@ final class FakeFixPresenter: FixPresenting {
     private(set) var events: [Event] = []
 
     func showLoading(title: String, subtitle: String) { events.append(.loading(title: title, subtitle: subtitle)) }
-    func updateStreaming(text: String) { events.append(.streaming(text)) }
     func showResult(original: String, fixed: String, acceptTitle: String) {
         events.append(.result(original: original, fixed: fixed, acceptTitle: acceptTitle))
     }
@@ -85,8 +82,7 @@ final class FixControllerTests: XCTestCase {
             isModelInstalled: { [unowned self] in self.installed })
     }
 
-    /// Lets the streaming hops, which go through their own main-actor tasks,
-    /// land before asserting.
+    /// Give asynchronous paste actions time to finish.
     private func settle() async {
         for _ in 0..<5 { await Task.yield() }
     }
@@ -138,13 +134,6 @@ final class FixControllerTests: XCTestCase {
         XCTAssertTrue(selection.replaced.isEmpty)
     }
 
-    func testTheAnswerIsShownAsItIsWritten() async {
-        fixer.delay = 0.05
-        let controller = makeController()
-        await controller.trigger()?.value
-        XCTAssertTrue(presenter.events.contains(.streaming("I have")))
-    }
-
     func testCancelStopsTheModelAndClosesTheDialog() async throws {
         fixer.delay = 5
         let controller = makeController()
@@ -189,10 +178,10 @@ final class FixControllerTests: XCTestCase {
     }
 
     func testAModelFailureIsReported() async {
-        fixer.error = LlamaError.decodeFailed(-1)
+        fixer.error = CleanupModel.Failure.corruptBundle
         let controller = makeController()
         await controller.trigger()?.value
-        XCTAssertEqual(presenter.events.last, .error(LlamaError.decodeFailed(-1).localizedDescription))
+        XCTAssertEqual(presenter.events.last, .error(CleanupModel.Failure.corruptBundle.localizedDescription))
     }
 
     func testAFailedPasteIsReported() async {

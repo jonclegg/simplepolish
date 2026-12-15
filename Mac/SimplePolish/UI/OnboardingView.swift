@@ -191,6 +191,10 @@ struct OnboardingView: View {
                         Button("Download") { Task { await cleanupModel.install() } }
                     case let .downloading(fraction):
                         ProgressView(value: fraction).frame(width: 120)
+                    case .preparing:
+                        Text("Preparing model…")
+                    case .deleting:
+                        Text("Deleting…")
                     case .installed:
                         Label("Installed", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.green)

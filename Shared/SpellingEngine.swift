@@ -370,6 +370,21 @@ final class SpellingEngine: @unchecked Sendable {
         hesitation.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
     }
 
+    // Dictation only. Require a date cue and two weekdays: "no wait" alone
+    // can mean there was no delay, and arbitrary words can be names.
+    private static let weekdayCorrection: NSRegularExpression = {
+        let weekday = "(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)"
+        return try! NSRegularExpression(
+            pattern: #"\b(on|for|until|by|this|next|last|from|every)\h+\#(weekday),?\h+no,?\h+wait,?\h+(\#(weekday))(?=$|[\s.,!?;:])"#,
+            options: .caseInsensitive
+        )
+    }()
+
+    static func resolvingSpokenWeekdayCorrections(in text: String) -> String {
+        weekdayCorrection.stringByReplacingMatches(
+            in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1 $2")
+    }
+
     /// Restore unambiguous missing word boundaries before asking the model
     /// to choose between similarly spelled words.
     static func restoreMissingApostrophes(in text: String) -> String {

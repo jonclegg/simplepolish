@@ -5,22 +5,8 @@ import UIKit
 #endif
 import Foundation
 
-/// The shared cleanup model definition, Gemma-3 prompt, Apple spell-checker hints,
-/// and output guards compiled by the iPhone app, its keyboard, and the Mac app.
-///
-/// iPhone runs SimplePolish 120M (88.5 MB distilled, English-pruned Gemma-3) so the
-/// keyboard extension stays fast and well inside iOS's memory limit; Mac runs
-/// SimplePolish 4B (2.49 GB fine-tuned Gemma-3-4B-it, Q4_K_M) for near-perfect accuracy.
+/// Both platforms verify the same model archive before compiling it locally.
 enum CleanupPrompt {
-    #if os(macOS)
-    static let displayName = "SimplePolish 4B"
-    static let fileName = "simplepolish-gemma3-4b-v4-Q4_K_M.gguf"
-    static let sizeLabel = "2.49 GB"
-    static let byteCount = 2_489_893_760
-    static let sha256 = "4fd3a996ac9c612ccb3fe3ee3dc752f1ca8a20f43e2d925089ba8d6015ef3c93"
-    static let remoteURL = URL(string:
-        "https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-gemma3-4b-v4-Q4_K_M.gguf")!
-    #else
     static let displayName = "SimplePolish v6"
     static let fileName = "simplepolish-edittagger-v6.aar"
     static let sizeLabel = "148 MB"
@@ -28,12 +14,12 @@ enum CleanupPrompt {
     static let sha256 = "c05c3b0fa100349b0a4421a49cbee056c1a0eeebae1a648f21b7b48746d4332d"
     static let remoteURL = URL(string:
         "https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v6.aar")!
-    #endif
 
     /// Earlier cleanup model files (including interrupted iOS `.partial` and Mac
     /// `.unverified` / `.unverified.partial` transfers) removed after the new model
     /// is verified in place.
     static let supersededFileNames: [String] = [
+        "simplepolish-gemma3-4b-v4-Q4_K_M.gguf",
         "simplepolish-gemma3-120m-v4-Q4_K_M.gguf",
         "simplepolish-qwen3.5-2b-v3-Q4_K_M.gguf",
         "simplepolish-qwen3.5-2b-v2-Q4_K_M.gguf",

@@ -1,5 +1,18 @@
 # Release log
 
+## 2026-12-12 — SimplePolish v6 on Mac ([#20](https://github.com/jonclegg/simplepolish/pull/20))
+
+- **For users:** Dictation and ⌘⇧1 now use the iPhone keyboard's cleanup model
+  and sentence-ending rules. Selected text appears as one completed edit.
+  Download v6 (148 MB) once in Settings > Cleanup, even if you had 4B.
+  Dictation inserts raw text until then. After v6 loads successfully, the app
+  removes the old 2.49 GB model. Speech recognition is unchanged. On both
+  platforms, dictation keeps the corrected day in phrases such as
+  “on Tuesday, no wait, Wednesday.”
+- **Operator:** Run `xcodegen generate` in `Mac/` and the repo root, then rebuild. No
+  new hosted model, service or training cost. Each Mac downloads the existing
+  v6 archive and compiles it locally.
+
 ## 2026-12-12 — Missing sentence endings ([#19](https://github.com/jonclegg/simplepolish/pull/19))
 
 - **For users:** Polish and Record can add a missing period or question mark

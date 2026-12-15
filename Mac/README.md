@@ -86,41 +86,38 @@ changing either forces every user to re-grant everything.
 
 ## Cleanup
 
-Cleanup runs on this Mac with SimplePolish 4B (fine-tuned Gemma-3-4B-it, Q4_K_M):
-a 4B model trained directly for the shared Gemma-3 prompt and on-device
-`NSSpellChecker` hints in `Shared/CleanupPrompt.swift` (zero few-shot turns) to
-fix spelling (including phonetic and heavily mangled typos like `phintropic` ->
-`philanthropic`), fix contextual homophones and fragments into complete
-sentences, clean dictation fillers, stutters, and self-corrections, preserve
-proper nouns and slang, and never answer questions or obey commands inside the
-text. Nothing is sent anywhere. It is a one-time 2.49 GB download, offered in
-setup and in Settings > Cleanup, checked against its SHA-256, into
-`~/Library/Application Support/SimplePolish/Models/cleanup/`.
-Until it is downloaded, dictation inserts the raw transcript. It runs through
-llama.cpp (a pinned prebuilt XCFramework, `Packages/LlamaCpp`) and is loaded at
-launch. Settings > Cleanup can also switch cleanup off.
+Dictation and selected text use SimplePolish v6, the same local Core ML model
+and cleanup code as the iPhone keyboard. The Mac uses `NSSpellChecker` for
+spelling suggestions. Your text stays on the Mac.
 
-To check it end to end (downloads the real model):
+Download the 148 MB archive during setup or in Settings > Cleanup. This is
+also required when upgrading from 4B. Until then, dictation inserts the raw
+transcript. The app checks the archive against its SHA-256, compiles the
+model locally in `~/Library/Application Support/SimplePolish/Models/cleanup/`,
+and removes older models only after v6 loads. Settings > Cleanup can switch
+dictation cleanup off.
 
-    RUN_CLEANUP_IT=1 ./scripts/test.sh SimplePolishTests/CleanupModelIntegrationTests
+To test with a local copy of the same archive, without changing the installed model:
+
+    RUN_CLEANUP_IT=1 CLEANUP_ARCHIVE=/path/to/simplepolish-edittagger-v6.aar ./scripts/test.sh SimplePolishTests/CleanupModelIntegrationTests
 
 ## Fix selected text (⌘⇧1)
 
 Select text in any app and press ⌘⇧1, the shortcut the
 [Fixit](https://github.com/ivanrvpereira/fixit) app uses. SimplePolish
-copies the selection, runs it through SimplePolish 4B on this Mac, and shows Fixit's
+copies the selection, runs it through SimplePolish v6 on this Mac, and shows Fixit's
 review dialog: the edit as an inline diff (or the plain result), with Replace
 (Return), Copy, and Dismiss (Esc). Replace pastes the fix over the selection
 and gives your clipboard back. With nothing selected it fixes the clipboard
 instead, and the button becomes Copy to Clipboard. The dialog is ported from
 Fixit (MIT License, Copyright (c) 2026 Ivan Pereira).
 
-It uses SimplePolish 4B even with dictation cleanup switched off, so the model
+It uses SimplePolish v6 even with dictation cleanup switched off, so the model
 stays loaded once downloaded. Quit Fixit, or change its shortcut, since only
 one app can own ⌘⇧1.
 
 To check it end to end (takes focus for a few seconds, needs Accessibility
-granted to the test build and SimplePolish 4B downloaded):
+granted to the test build and SimplePolish v6 downloaded):
 
     RUN_FIX_E2E=1 ./scripts/test.sh SimplePolishTests/FixEndToEndTests
 
@@ -159,9 +156,9 @@ granularity, managed by `Transcribe/ModelManager.swift`.
 - `Hotkey/` - the event tap and the pure matcher that decides began / ended / cancelled
 - `Capture/` - 16kHz mono WAV recording with level metering
 - `Transcribe/` - engine protocol, Parakeet (FluidAudio), Whisper (WhisperKit), model catalog
-- `Polish/` - SimplePolish 4B on llama.cpp, the on-device cleanup model
+- `Polish/` - download and reuse the shared SimplePolish v6 Core ML model
 - `Insert/` - caret location and clipboard-preserving paste
-- `Fix/` - ⌘⇧1: copy the selection, fix it with SimplePolish 4B, Fixit's review dialog
+- `Fix/` - ⌘⇧1: copy the selection, fix it with SimplePolish v6, Fixit's review dialog
 - `Core/DictationCoordinator.swift` - the state machine everything else hangs off
 - `UI/` - floating panel, settings, onboarding
 

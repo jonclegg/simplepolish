@@ -3,8 +3,7 @@ import AppKit
 // The dialog and the diff are Fixit's, ported from
 // https://github.com/ivanrvpereira/fixit (MIT License, Copyright (c) 2026
 // Ivan Pereira) so ⌘⇧1 looks and behaves the way it does there. Fixit's
-// custom-instruction row is left out: the cleanup prompt only polishes text
-// and refuses commands inside the selection.
+// custom-instruction row is left out: the model only edits text.
 
 /// The review dialog: a working state while the model runs, then the edit
 /// with Replace, Copy and Dismiss. Unlike the dictation pill it takes focus,
@@ -15,7 +14,6 @@ final class FixOverlayPanel: NSPanel, FixPresenting {
     private let stack = NSStackView()
     private let contentWidth: CGFloat = 640
     private var fixedTextForCopy = ""
-    private var streamingView: NSTextView?
     private var resultTextView: NSTextView?
     private var resultOriginal = ""
     private var resultFixed = ""
@@ -48,10 +46,10 @@ final class FixOverlayPanel: NSPanel, FixPresenting {
             label(title, font: .systemFont(ofSize: 16, weight: .semibold))
             label(subtitle, font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
 
-            let (scrollView, textView) = makeTextPane(height: 180)
-            textView.textColor = .secondaryLabelColor
-            streamingView = textView
-            addRow(scrollView)
+            let progress = NSProgressIndicator()
+            progress.isIndeterminate = true
+            progress.startAnimation(nil)
+            addRow(progress)
 
             let spacer = NSView()
             spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -65,13 +63,6 @@ final class FixOverlayPanel: NSPanel, FixPresenting {
             addRow(buttons)
         }
         showCentered()
-    }
-
-    /// The answer so far lands here while the model is writing it.
-    func updateStreaming(text: String) {
-        guard let streamingView else { return }
-        streamingView.string = text
-        streamingView.scrollToEndOfDocument(nil)
     }
 
     func showResult(original: String, fixed: String, acceptTitle: String) {
@@ -209,7 +200,6 @@ final class FixOverlayPanel: NSPanel, FixPresenting {
     }
 
     private func rebuild(_ build: () -> Void) {
-        streamingView = nil
         resultTextView = nil
         stack.arrangedSubviews.forEach { view in
             stack.removeArrangedSubview(view)
