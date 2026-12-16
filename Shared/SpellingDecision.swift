@@ -159,27 +159,46 @@ struct SpellingDecision {
     }
 
     /// The candidates worth a model pass each with the candidate put into the
-    /// sentence: Apple's guesses, the model's likeliest and the nearby words
-    /// spelled most like the typed one.
+    /// sentence: Apple's top guesses, the best blank-fillers (including multi-piece
+    /// words), the closest words on a QWERTY keyboard, then the model's likeliest
+    /// and nearby words up to `most`.
     func candidatesToTryInPlace(modelWords: Int, nearbyWords: Int, most: Int) -> [Int] {
+        let lowerTyped = typed.lowercased()
+        let keyboardDistances = candidates.map {
+            SpellingEngine.qwertyDamerauDistance(lowerTyped, $0.word.lowercased(), maxCost: 6.0)
+        }
+        let apple = candidates.indices.filter { candidates[$0].appleRank != nil }
+        let byBlank = candidates.indices.filter { candidates[$0].blank != nil }
+            .sorted { (candidates[$0].blank!.score, $1) > (candidates[$1].blank!.score, $0) }
+        let byKeyboard = candidates.indices.sorted { left, right in
+            if keyboardDistances[left] != keyboardDistances[right] {
+                return keyboardDistances[left] < keyboardDistances[right]
+            }
+            return left < right
+        }
         let byScore = candidates.indices.sorted { (candidates[$0].modelScore ?? -99, $1) > (candidates[$1].modelScore ?? -99, $0) }
         let nearby = candidates.indices.filter { candidates[$0].isNearbyWord }
             .sorted { (candidates[$0].likeness, $1) > (candidates[$1].likeness, $0) }
         var tried: [Int] = []
-        for index in candidates.indices.filter({ candidates[$0].appleRank != nil }) + byScore.prefix(modelWords) + nearby.prefix(nearbyWords)
-        where candidates[index].word != typed && !tried.contains(index) {
+        let order = Array(apple.prefix(3)) + Array(byBlank.prefix(3)) + Array(byKeyboard.prefix(2))
+            + Array(apple.dropFirst(3)) + Array(byScore.prefix(modelWords)) + Array(nearby.prefix(nearbyWords))
+        for index in order where candidates[index].word != typed && !tried.contains(index) {
             tried.append(index)
+            if tried.count == most { break }
         }
-        return Array(tried.prefix(most))
+        return tried
     }
 
     /// How many numbers `numbers(for:rank:)` gives the network.
-    static let numberCount = 40
+    static let numberCount = 43
 
-    /// What the network scores for one candidate. The order and scaling are those of `vector` in ranker_experiment.py.
+    /// What the network scores for one candidate. The first 40 match `vector` in
+    /// ranker_experiment.py; the last 3 add QWERTY keyboard distance and consonant sound.
     func numbers(for candidate: Candidate, rank: Int) -> [Double] {
-        let typedLetters = Array(typed.lowercased().unicodeScalars)
-        let letters = Array(candidate.word.lowercased().unicodeScalars)
+        let lowerTyped = typed.lowercased()
+        let lowerCandidate = candidate.word.lowercased()
+        let typedLetters = Array(lowerTyped.unicodeScalars)
+        let letters = Array(lowerCandidate.unicodeScalars)
         let appleRank = candidate.appleRank
         func flag(_ condition: Bool) -> Double { condition ? 1 : 0 }
         var numbers = [
@@ -211,6 +230,11 @@ struct SpellingDecision {
         numbers.append(keepTag / 5)
         numbers += [Double(Self.sharedStart(typedLetters.reversed(), letters.reversed())) / 4,
                     Double(Self.sharedStart(typedLetters, letters)) / 4]
+        let keyboardDistance = SpellingEngine.qwertyDamerauDistance(lowerTyped, lowerCandidate, maxCost: 6.0)
+        let normalizedKeyboardDistance = keyboardDistance / Double(max(typedLetters.count, letters.count, 1))
+        let typedPhonetic = SpellingEngine.phoneticKey(lowerTyped)
+        let samePhonetic = !typedPhonetic.isEmpty && typedPhonetic == SpellingEngine.phoneticKey(lowerCandidate)
+        numbers += [min(keyboardDistance, 6.0) / 6.0, min(normalizedKeyboardDistance, 1.0), flag(samePhonetic)]
         return numbers
     }
 

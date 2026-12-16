@@ -42,11 +42,12 @@ if ! aws s3 ls "$data/pairs.jsonl.gz" >/dev/null; then
   aws s3 cp "$grammar_rows" "$data/grammar-rows.jsonl" --only-show-errors
 fi
 aws s3 cp "$here/train.py" "$store/code/scripts/training/train.py" --only-show-errors
-aws s3 sync "$here/../frozen" "$store/code/scripts/frozen" --exclude "*" --include score.py --include spelling-tuning.json --only-show-errors
+aws s3 sync "$here/../frozen" "$store/code/scripts/frozen" --exclude "*" --include score.py --include spelling-tuning.json --include informal-tuning.json --only-show-errors
 if [[ -n ${GRAMMAR_DATA:-} ]]; then
   aws s3 cp "$GRAMMAR_DATA/grammar-pairs.jsonl" "$store/code/grammar-pairs.jsonl" --only-show-errors
   aws s3 cp "$GRAMMAR_DATA/grammar-tuning.json" "$store/code/scripts/frozen/grammar-tuning.json" --only-show-errors
   if [[ -f $GRAMMAR_DATA/c4-pairs.jsonl ]]; then aws s3 cp "$GRAMMAR_DATA/c4-pairs.jsonl" "$store/code/c4-pairs.jsonl" --only-show-errors; fi
+  if [[ -f $GRAMMAR_DATA/informal-pairs.jsonl ]]; then aws s3 cp "$GRAMMAR_DATA/informal-pairs.jsonl" "$store/code/informal-pairs.jsonl" --only-show-errors; fi
 fi
 
 user_data=$(sed -e "s|__STORE__|$store|" -e "s|__DATA__|$data|" -e "s|__DEADLINE__|$deadline|" \

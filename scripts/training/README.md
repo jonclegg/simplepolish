@@ -98,8 +98,25 @@ and the model would learn to change correct text.
 | lowercase name | 42,016 | "london" |
 | run-on | 41,064 | two sentences joined with no full stop |
 
-These are made by rule, not taken from real writing. No collection of real
-grammar mistakes was found with a licence that allows this use.
+These are made by rule, not taken from real writing. For real grammar
+mistakes and web corrections, see **Grammar and informal data** below.
+
+## Grammar and informal data
+
+Three extra training sources complement the generated pairs:
+
+| Source | Script / file | What it is | Licence |
+| --- | --- | --- | --- |
+| FCE, W&I+LOCNESS, JFLEG | `scripts/frozen/build_grammar.py` → `grammar-pairs.jsonl`, `grammar-{fitting,tuning,frozen}.json` | Real learner essays and corrections, split into training pairs and one-mistake evaluation sets (never committed to git). | Non-commercial / research only (cannot be redistributed) |
+| [C4_200M](https://huggingface.co/datasets/liweili/c4_200m) | `scripts/training/c4_pairs.py` → `c4-pairs.jsonl` | Small grammar and spelling corrections from web text (465,836 kept from 3M lines; 294 slang-removal pairs dropped before training). | CC BY 4.0 |
+| [GoEmotions](https://github.com/google-research/google-research/tree/master/goemotions) | `scripts/frozen/build_informal.py` → `informal-{fitting,tuning,frozen}.json`, `informal-pairs.jsonl` | Clean informal Reddit sentences containing everyday slang (`lol`, `tbh`, `gonna`, `kinda`, `dude`, `nah`, etc.) so the model and ranker learn not to rewrite casual wording. | Apache 2.0 |
+
+`launch.sh` uploads `grammar-pairs.jsonl`, `c4-pairs.jsonl`, and
+`informal-pairs.jsonl` from `GRAMMAR_DATA` when set. In `train.py`, each
+batch mixes 60% spelling/clean `pairs.jsonl`, 14% learner pairs, 10%
+oversampled generated grammar pairs, 8% filtered C4 web corrections, 6%
+v6 grammar rows, and 2% clean disjoint informal sentences, with
+`CLOSE_SPELLING = 0.38` so badly mangled typos are taught as `$SPELL`.
 
 ## Nothing from the test set
 
@@ -188,19 +205,28 @@ decide each replacement from more evidence:
 1. A word is looked at when the model tags it `$SPELL`, gives it at least
    a 3% chance of that tag, or Apple's spell checker flags it
    (`apple-guesses.swift` collects Apple's guesses).
-2. Its candidates are Apple's guesses, the model's 100 likeliest words and
-   dictionary words within two letter changes.
-3. Each candidate gets 40 numbers: the model's score for it, how alike it
-   and the typed word are, Apple's rank, how common each word is, how well
-   it fits when the typed word is blanked out, and whether the model still
-   sees a mistake when the candidate is put in the sentence.
-4. A small network (40 numbers to 16 to 1, three copies averaged) scores
+2. Its candidates are Apple's guesses, the model's 100 likeliest words,
+   dictionary words within two letter changes, QWERTY-nearby words,
+   four-letter-prefix matches for longer words, phonetic matches, and
+   common contractions close on a QWERTY keyboard.
+3. Each candidate gets 43 numbers: the model's score for it, how alike it
+   and the typed word are (sequence ratio, shared ends, raw and
+   length-normalized QWERTY keyboard distance, matching consonant sound),
+   Apple's rank, how common each word is, how well it fits when the typed
+   word is blanked out, and whether the model still sees a mistake when the
+   candidate is put in the sentence (up to 8 candidates budgeted across
+   Apple's top guesses, top blank-fillers, closest QWERTY matches, and then
+   remaining model and nearby words).
+4. A small network (43 numbers to 16 to 1, five copies averaged) scores
    each candidate. The best one replaces the typed word if it beats a bar.
 
-The network is fitted on the fitting set and the bar is the lowest that
-keeps as much clean tuning text unchanged as the Mac's 4B model does.
-`ranker_experiment.py` is the working version of steps 3 and 4; the app's
-`SpellingDecision.swift` is the same calculation.
+`scripts/training/fit_ranker.py` fits this network directly on the candidate
+vectors dumped by the app's own Swift binary (`run-english --spelling-only
+--candidates ... --every-case`) across `spelling-fitting.json` and
+`informal-fitting.json`, and selects the bar on the tuning sets
+(`spelling-tuning.json`, `grammar-tuning.json`, `informal-tuning.json`).
+`ranker_experiment.py` is the earlier Python reference for the first 40
+numbers; the app's `SpellingDecision.swift` computes all 43 numbers.
 
 ```sh
 swiftc -O scripts/training/apple-guesses.swift -o apple-guesses
@@ -261,7 +287,7 @@ simulator load), `simplepolish-edittagger-v7/` and
 `simplepolish-edittagger-v7.aar` (what the app downloads), and prints the
 archive's byte count and SHA-256 for `Shared/CleanupPrompt.swift`. The
 weights are stored in 8 bits; `--float16` keeps 16 (a bundle of 249 MB in
-place of 164 MB). The network must score the 40 numbers
+place of 164 MB). The network must score the 43 numbers
 `Shared/SpellingDecision.swift` computes; the export refuses another width.
 
 `scripts/evaluate-bundle.sh` compiles the app's code and prints, for the

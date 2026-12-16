@@ -1,0 +1,1802 @@
+[
+ {
+  "group": "informal-unchanged",
+  "input": "Edit: lol what a bunch of snowflakes.",
+  "expected": "Edit: lol what a bunch of snowflakes.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Not the first dude who has tried to use that rationale.",
+  "expected": "Not the first dude who has tried to use that rationale.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Aww I love it, she looks really cute with short hair!",
+  "expected": "Aww I love it, she looks really cute with short hair!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Tbh the giant cereal bowl bath is about as least cursed as it gets.",
+  "expected": "Tbh the giant cereal bowl bath is about as least cursed as it gets.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Tbh if they were hopped up on drugs and harassing employees and customers alike, I would have just called the fuzz anonymously.",
+  "expected": "Tbh if they were hopped up on drugs and harassing employees and customers alike, I would have just called the fuzz anonymously.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I sort of did lol.",
+  "expected": "I sort of did lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I gotta say, that was a WELL fought period.",
+  "expected": "I gotta say, that was a WELL fought period.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lmao what's the difference neither one is refrigerated.",
+  "expected": "Lmao what's the difference neither one is refrigerated.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Dude, an older woman will eat you for lunch and wonder who's handing her the toothpick and handling the entree order.",
+  "expected": "Dude, an older woman will eat you for lunch and wonder who's handing her the toothpick and handling the entree order.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Ugh, that contour looks so incredibly natural.",
+  "expected": "Ugh, that contour looks so incredibly natural.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol he said it was the driver's fault and everyone called him out.",
+  "expected": "Lol he said it was the driver's fault and everyone called him out.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Omg didn't even think of that!",
+  "expected": "Omg didn't even think of that!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Omg this is so amazing !",
+  "expected": "Omg this is so amazing !",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Idk why everyone's being obnoxious.",
+  "expected": "Idk why everyone's being obnoxious.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Let's hope there is no full scale war any time soon btw.",
+  "expected": "Let's hope there is no full scale war any time soon btw.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Nope, nope, nope and HELL NOPE!",
+  "expected": "Nope, nope, nope and HELL NOPE!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "We are gonna win by double figures as per usual.",
+  "expected": "We are gonna win by double figures as per usual.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol, I see what you did there.",
+  "expected": "Lol, I see what you did there.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "We use to race on the parkway in highschool lmao.",
+  "expected": "We use to race on the parkway in highschool lmao.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Gonna take off my bra, BLAST MY NIPS!",
+  "expected": "Gonna take off my bra, BLAST MY NIPS!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Just take the L dude.",
+  "expected": "Just take the L dude.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Blade and Soul looks terrible, IMO.",
+  "expected": "Blade and Soul looks terrible, IMO.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "IDK I would be very worried if he was the pick.",
+  "expected": "IDK I would be very worried if he was the pick.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol he did didn't he.",
+  "expected": "Lol he did didn't he.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "She's happily married to a really nice dude, and she is basically my sister at this point.",
+  "expected": "She's happily married to a really nice dude, and she is basically my sister at this point.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Wtf are you taking about?",
+  "expected": "Wtf are you taking about?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Just have to get a few others on board first haha.",
+  "expected": "Just have to get a few others on board first haha.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Because I don't like being fat lol.",
+  "expected": "Because I don't like being fat lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Definitely better than mine lol.",
+  "expected": "Definitely better than mine lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Move in cuz clearly she has.",
+  "expected": "Move in cuz clearly she has.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "BTW your story really gave me comfort, Thank you.",
+  "expected": "BTW your story really gave me comfort, Thank you.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "The amount of confused faces was kinda funny to watch.",
+  "expected": "The amount of confused faces was kinda funny to watch.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Btw, enjoy the rumble you nice dude.",
+  "expected": "Btw, enjoy the rumble you nice dude.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "They basically hired that dude because they think he looks handsome.",
+  "expected": "They basically hired that dude because they think he looks handsome.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "This is objectively wrong, what the actual fuck lol.",
+  "expected": "This is objectively wrong, what the actual fuck lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yep, this is all I needed.",
+  "expected": "Yep, this is all I needed.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Wanna know how hard I hit it?",
+  "expected": "Wanna know how hard I hit it?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "It should be infinite since it was gonna link it but still chose to take around 155 hours to make.",
+  "expected": "It should be infinite since it was gonna link it but still chose to take around 155 hours to make.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Dude it's not even 11am yet.",
+  "expected": "Dude it's not even 11am yet.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Free weed lol don't get what you're complaining about.",
+  "expected": "Free weed lol don't get what you're complaining about.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yep - I was meaning for that to be rhetorical.",
+  "expected": "Yep - I was meaning for that to be rhetorical.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I love how he misses that last punch when he goes down lol.",
+  "expected": "I love how he misses that last punch when he goes down lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "While lifting, loving yourself, and just being confident bro.",
+  "expected": "While lifting, loving yourself, and just being confident bro.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "So ya gonna do a pat down or just trust the dude?",
+  "expected": "So ya gonna do a pat down or just trust the dude?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol that's so far from the truth.",
+  "expected": "Lol that's so far from the truth.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Do people think throwing an lol at the end of everything will just make it fine and dandy.",
+  "expected": "Do people think throwing an lol at the end of everything will just make it fine and dandy.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Removed due to being wtf question.",
+  "expected": "Removed due to being wtf question.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yeah but everyone dies so that makes no sense lol.",
+  "expected": "Yeah but everyone dies so that makes no sense lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Let your work speak for itself IMO.",
+  "expected": "Let your work speak for itself IMO.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "And get a lawyer ASAP.",
+  "expected": "And get a lawyer ASAP.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol, pretty sad that even in your fake revenge fantasies you come across as a huge asshole.",
+  "expected": "Lol, pretty sad that even in your fake revenge fantasies you come across as a huge asshole.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Skyrim kinda aged poorly but I still keep coming back to it.",
+  "expected": "Skyrim kinda aged poorly but I still keep coming back to it.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "You're my mvp for the night haha.",
+  "expected": "You're my mvp for the night haha.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Everyone is a man haha.",
+  "expected": "Everyone is a man haha.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "This draft is one man deep tbh.",
+  "expected": "This draft is one man deep tbh.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Gonna try GW2, might try GW1 if I don't like it.",
+  "expected": "Gonna try GW2, might try GW1 if I don't like it.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I am infatuated with sharks, and much of that obsession comes from absolute fear haha.",
+  "expected": "I am infatuated with sharks, and much of that obsession comes from absolute fear haha.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yay, another second tier free agent over 30.",
+  "expected": "Yay, another second tier free agent over 30.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol I do the same.",
+  "expected": "Lol I do the same.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Gotta pay attention to that, never even knew!",
+  "expected": "Gotta pay attention to that, never even knew!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Even a 1st-round swap is too much IMO.",
+  "expected": "Even a 1st-round swap is too much IMO.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I feel sometimes in life, you just gotta take the L.",
+  "expected": "I feel sometimes in life, you just gotta take the L.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Just make the nausea stop pls thx.",
+  "expected": "Just make the nausea stop pls thx.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Haha, why are you still thinking about that?",
+  "expected": "Haha, why are you still thinking about that?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I kinda figured it out after I edited that and reread it all.",
+  "expected": "I kinda figured it out after I edited that and reread it all.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Eh I kinda won't him less now.",
+  "expected": "Eh I kinda won't him less now.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Gotta offload this crap somehow.",
+  "expected": "Gotta offload this crap somehow.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Ugh, I have 2 cats as well and I wish for this every single day.",
+  "expected": "Ugh, I have 2 cats as well and I wish for this every single day.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "And why does he shame women for choosing a beautiful person over an ugly guy lol?",
+  "expected": "And why does he shame women for choosing a beautiful person over an ugly guy lol?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "It would help if my fingers could type properly lol.",
+  "expected": "It would help if my fingers could type properly lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Cool, I suspected that but I didn't really wanna waste a round.",
+  "expected": "Cool, I suspected that but I didn't really wanna waste a round.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Hoping it's gonna be better.",
+  "expected": "Hoping it's gonna be better.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I always tried to go first if possible tbh.",
+  "expected": "I always tried to go first if possible tbh.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yep, it is public and others waiting for their case are there.",
+  "expected": "Yep, it is public and others waiting for their case are there.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "My favorite scene is the tribe bringing dude back from the dead.",
+  "expected": "My favorite scene is the tribe bringing dude back from the dead.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Dude has come up big in big situations time after time.",
+  "expected": "Dude has come up big in big situations time after time.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Your imaginary boyfriend is kinda creepy.",
+  "expected": "Your imaginary boyfriend is kinda creepy.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Actually there are some terminals now that let you disable it lmao.",
+  "expected": "Actually there are some terminals now that let you disable it lmao.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I was about to say the same lol.",
+  "expected": "I was about to say the same lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Hahaha thanks for sharing that is simply amazing.",
+  "expected": "Hahaha thanks for sharing that is simply amazing.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Idk you seem pretty miserable and really bitter and angry.",
+  "expected": "Idk you seem pretty miserable and really bitter and angry.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yep, I found myself rooting for him the whole time!",
+  "expected": "Yep, I found myself rooting for him the whole time!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yep, you can go around crashing into things and run people over and completely get away with it.",
+  "expected": "Yep, you can go around crashing into things and run people over and completely get away with it.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "That would be rough my dude, cops are trained to aim for center mass.",
+  "expected": "That would be rough my dude, cops are trained to aim for center mass.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "It makes me wanna cry.",
+  "expected": "It makes me wanna cry.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Genitals in general are just kinda creepy, fleshy bits.",
+  "expected": "Genitals in general are just kinda creepy, fleshy bits.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Also, joke's on them when those turds freeze solid like everything else in the Midwest rn.",
+  "expected": "Also, joke's on them when those turds freeze solid like everything else in the Midwest rn.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Sometimes you gotta hate living to love life ya feel?",
+  "expected": "Sometimes you gotta hate living to love life ya feel?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "OMG the bra hanging out of the back of that dress is so cringe.",
+  "expected": "OMG the bra hanging out of the back of that dress is so cringe.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I have a 4k screen lol.",
+  "expected": "I have a 4k screen lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Nope, my current response is that both the means and the ends are independently justified on their own accords.",
+  "expected": "Nope, my current response is that both the means and the ends are independently justified on their own accords.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Dude I hope you get help and get clean again.",
+  "expected": "Dude I hope you get help and get clean again.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yep happening to me all the time at my college.",
+  "expected": "Yep happening to me all the time at my college.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Assuming you're a dude, yes, just let him watch you.",
+  "expected": "Assuming you're a dude, yes, just let him watch you.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Players like this makes me rage quit tbh.",
+  "expected": "Players like this makes me rage quit tbh.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Omg I can't stop giggling lol!",
+  "expected": "Omg I can't stop giggling lol!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yep, and the worst thing is that the cost of not doing something is invisible, while the cost of doing is not!",
+  "expected": "Yep, and the worst thing is that the cost of not doing something is invisible, while the cost of doing is not!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol I need to see this movie again.",
+  "expected": "Lol I need to see this movie again.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Can't make negative comments about her on here dude.",
+  "expected": "Can't make negative comments about her on here dude.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I think I found the rom somewhere, now I just gotta set it up.",
+  "expected": "I think I found the rom somewhere, now I just gotta set it up.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Omg where did you get this?",
+  "expected": "Omg where did you get this?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Gotta get that ad money somehow.",
+  "expected": "Gotta get that ad money somehow.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "He's gotta be a robot or a test tube baby.",
+  "expected": "He's gotta be a robot or a test tube baby.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "It's not gonna be easy but I do.",
+  "expected": "It's not gonna be easy but I do.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Cuz hella 18 year olds with bad grades from my high school seemed to do it with ease.",
+  "expected": "Cuz hella 18 year olds with bad grades from my high school seemed to do it with ease.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I was just gonna post this haha.",
+  "expected": "I was just gonna post this haha.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Enough wasted possessions, contested iso mid-range jumpers with 15 seconds left on the shot clock and terrible 3pt defense.",
+  "expected": "Enough wasted possessions, contested iso mid-range jumpers with 15 seconds left on the shot clock and terrible 3pt defense.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I really love that game devs are started to put these references in games.",
+  "expected": "I really love that game devs are started to put these references in games.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Definitely gonna go lookin' for that mod.",
+  "expected": "Definitely gonna go lookin' for that mod.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Nah coal is pretty inert from an environmental standpoint.",
+  "expected": "Nah coal is pretty inert from an environmental standpoint.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I think you're probably a shite irl.",
+  "expected": "I think you're probably a shite irl.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Hopefully all of them lol.",
+  "expected": "Hopefully all of them lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Thanks for the info, not gonna risk the ban.",
+  "expected": "Thanks for the info, not gonna risk the ban.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Don't even bother with him lol.",
+  "expected": "Don't even bother with him lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Haha, my family is exactly the same.",
+  "expected": "Haha, my family is exactly the same.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I worry about throwing draft picks around, but a guy like that is worth it IMO.",
+  "expected": "I worry about throwing draft picks around, but a guy like that is worth it IMO.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Can a lad please send me one of whatever the fuck this is plz.",
+  "expected": "Can a lad please send me one of whatever the fuck this is plz.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "That's fair, but it's gotta suck being one round off the qualifier and then watching your teammates go anyway without you.",
+  "expected": "That's fair, but it's gotta suck being one round off the qualifier and then watching your teammates go anyway without you.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "IMO the car was mostly at fault for abruptly jumping into the other lane without signaling.",
+  "expected": "IMO the car was mostly at fault for abruptly jumping into the other lane without signaling.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "And you need a divorce lawyer ASAP.",
+  "expected": "And you need a divorce lawyer ASAP.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Nope, in reality this does never happen indeed.",
+  "expected": "Nope, in reality this does never happen indeed.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "It's a shortcut, dude, he just knows the map!",
+  "expected": "It's a shortcut, dude, he just knows the map!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Imagine what kinda bitter person you'd have to be to seek out that sub anyway.",
+  "expected": "Imagine what kinda bitter person you'd have to be to seek out that sub anyway.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yeah cuz it's not like eggs ever roll over or anything.",
+  "expected": "Yeah cuz it's not like eggs ever roll over or anything.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Seriously, you wanna give me singles?",
+  "expected": "Seriously, you wanna give me singles?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Your gf is cheating on you and your relationship is dead IMO.",
+  "expected": "Your gf is cheating on you and your relationship is dead IMO.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yes dude, exactly them who didn't call the pi that would have ended the game.",
+  "expected": "Yes dude, exactly them who didn't call the pi that would have ended the game.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Anybody wanna go on a picnic with me?",
+  "expected": "Anybody wanna go on a picnic with me?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Smh bro you cropped the answers, I gotta know!",
+  "expected": "Smh bro you cropped the answers, I gotta know!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Ugh I have to hope the god damn Leafs win tonight, what a world it is we're living in.",
+  "expected": "Ugh I have to hope the god damn Leafs win tonight, what a world it is we're living in.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol you wish it was that easy.",
+  "expected": "Lol you wish it was that easy.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Hahaha was this the guy, OP?",
+  "expected": "Hahaha was this the guy, OP?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol well now you have even more in common!",
+  "expected": "Lol well now you have even more in common!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Dude I love working OC.",
+  "expected": "Dude I love working OC.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I got 4 wheel drive bro!",
+  "expected": "I got 4 wheel drive bro!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Chiropractic is just a scam anyway, lots of studies shown it has no effect, sorry that happened to you btw.",
+  "expected": "Chiropractic is just a scam anyway, lots of studies shown it has no effect, sorry that happened to you btw.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Haha ik I SHOULD be.",
+  "expected": "Haha ik I SHOULD be.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Old ladies are like the only ppl that are nice to me lmao.",
+  "expected": "Old ladies are like the only ppl that are nice to me lmao.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Meh, I still rock my Burns jersey with pride.",
+  "expected": "Meh, I still rock my Burns jersey with pride.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "This guy isn't getting laid lmao he's tipping girls and buying them things in exchange for webcam sessions and videos.",
+  "expected": "This guy isn't getting laid lmao he's tipping girls and buying them things in exchange for webcam sessions and videos.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lmao do you just watch for the gameplay?",
+  "expected": "Lmao do you just watch for the gameplay?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Omg I wish I were still there so we could brave this together.",
+  "expected": "Omg I wish I were still there so we could brave this together.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I get ghosted all the time after I open pics.",
+  "expected": "I get ghosted all the time after I open pics.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Hahaha aww Noo I love Belfast!",
+  "expected": "Hahaha aww Noo I love Belfast!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "TBH, at this stage, an endorsement from TM should be seen as implicit admission that independence is a great idea.",
+  "expected": "TBH, at this stage, an endorsement from TM should be seen as implicit admission that independence is a great idea.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Nah, you did all right.",
+  "expected": "Nah, you did all right.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Wow thanks I gotta try this!",
+  "expected": "Wow thanks I gotta try this!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Your comment is kinda wasted.",
+  "expected": "Your comment is kinda wasted.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "So tacky and just nah.",
+  "expected": "So tacky and just nah.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "You just gotta man up, go out there, and get that kiss.",
+  "expected": "You just gotta man up, go out there, and get that kiss.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "But with more roundabouts plz.",
+  "expected": "But with more roundabouts plz.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "OMG she reminds me of Ginger from Ginger Snaps!",
+  "expected": "OMG she reminds me of Ginger from Ginger Snaps!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol now that I see it put in this way, it's even more sad.",
+  "expected": "Lol now that I see it put in this way, it's even more sad.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lmao Oh yea we suck.",
+  "expected": "Lmao Oh yea we suck.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "He got a few phone numbers then ghosted lol.",
+  "expected": "He got a few phone numbers then ghosted lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yep, had to chase and kept honking.",
+  "expected": "Yep, had to chase and kept honking.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "You seem really miserable tbh.",
+  "expected": "You seem really miserable tbh.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Been a while since I watched but you gotta go through the mirror and put the bear under the bed.",
+  "expected": "Been a while since I watched but you gotta go through the mirror and put the bear under the bed.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "If those are your main issues with IL you are gonna love TX.",
+  "expected": "If those are your main issues with IL you are gonna love TX.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "No kidding, this dude is trying to drown some serious demons.",
+  "expected": "No kidding, this dude is trying to drown some serious demons.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Home field advantage is barely a thing lmao also I hate the Patriots, you're just being an idiot.",
+  "expected": "Home field advantage is barely a thing lmao also I hate the Patriots, you're just being an idiot.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "And I thought my ex was bad lol.",
+  "expected": "And I thought my ex was bad lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I sorry know I can't watch it lol Edit: got 3 seconds in and had to abort.",
+  "expected": "I sorry know I can't watch it lol Edit: got 3 seconds in and had to abort.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Bruh, fake music was the fucking best, wish we could go back.",
+  "expected": "Bruh, fake music was the fucking best, wish we could go back.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Hahaha the build up is hilarious and the ending is the best.",
+  "expected": "Hahaha the build up is hilarious and the ending is the best.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yeah I agree with you tbh.",
+  "expected": "Yeah I agree with you tbh.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I cry with you my bro.",
+  "expected": "I cry with you my bro.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Such a hilarious way to put it, and omg yup.",
+  "expected": "Such a hilarious way to put it, and omg yup.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "IDK where it originated so no credit given.",
+  "expected": "IDK where it originated so no credit given.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "If they are normal then you need to get out ASAP and consider her position a blessing.",
+  "expected": "If they are normal then you need to get out ASAP and consider her position a blessing.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "That's gonna be a no from me, dawg.",
+  "expected": "That's gonna be a no from me, dawg.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Nah, you're in the right place.",
+  "expected": "Nah, you're in the right place.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "The caption is kinda stupid, but I like the photo.",
+  "expected": "The caption is kinda stupid, but I like the photo.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Btw- I love your flair!",
+  "expected": "Btw- I love your flair!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Cap locks are nothing to be ashamed of.",
+  "expected": "Cap locks are nothing to be ashamed of.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Talk to your doctor asap!",
+  "expected": "Talk to your doctor asap!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I have no idea, lol.",
+  "expected": "I have no idea, lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Thankfully I had supportive and patient friends, lol.",
+  "expected": "Thankfully I had supportive and patient friends, lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "And in some US states, still that range just sets off weird vibes.",
+  "expected": "And in some US states, still that range just sets off weird vibes.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Just gonna sneak right by ya there.",
+  "expected": "Just gonna sneak right by ya there.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "They just changed devs again.",
+  "expected": "They just changed devs again.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Tbh I just set the limit from true to false, didn't want to mess anything up by changing it.",
+  "expected": "Tbh I just set the limit from true to false, didn't want to mess anything up by changing it.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "This will forever be my most fav April moment!",
+  "expected": "This will forever be my most fav April moment!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Haha I was just thinking that.",
+  "expected": "Haha I was just thinking that.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Has almost a vapor wave feel lol.",
+  "expected": "Has almost a vapor wave feel lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "The only time I hear about this dude is when people bitch about him.",
+  "expected": "The only time I hear about this dude is when people bitch about him.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Can't believe me and my family were gonna leave five minutes early to beat the traffic.",
+  "expected": "Can't believe me and my family were gonna leave five minutes early to beat the traffic.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "IMO, cheaters are only sorry they got caught, not because they betrayed their spouses and had an affair.",
+  "expected": "IMO, cheaters are only sorry they got caught, not because they betrayed their spouses and had an affair.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Block me,report me, do what you gotta do, you don't own reddit.",
+  "expected": "Block me,report me, do what you gotta do, you don't own reddit.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "That's my meds when going through interviews lol.",
+  "expected": "That's my meds when going through interviews lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Haha I was about to say damn she straight up eviscerated her in between bites.",
+  "expected": "Haha I was about to say damn she straight up eviscerated her in between bites.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I love when these self-proclaimed ones would hound me for more pics.",
+  "expected": "I love when these self-proclaimed ones would hound me for more pics.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I don't even know why I was filming lmao.",
+  "expected": "I don't even know why I was filming lmao.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "There was nothing innovating lol.",
+  "expected": "There was nothing innovating lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Glad to see you were able to get this worked out, thx for the update!",
+  "expected": "Glad to see you were able to get this worked out, thx for the update!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "It was just weird how they went on a NASCAR tangent for like 3 minutes lol.",
+  "expected": "It was just weird how they went on a NASCAR tangent for like 3 minutes lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Either way, omg enjoy petting that super soft puppy coat for me!",
+  "expected": "Either way, omg enjoy petting that super soft puppy coat for me!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "That was a funny one, lol.",
+  "expected": "That was a funny one, lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Wow dude get a life and stop digging through my comments trying to pick a fight like a belligerent moron.",
+  "expected": "Wow dude get a life and stop digging through my comments trying to pick a fight like a belligerent moron.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I do that on my boyfriend too haha, super soft and makes me feel safe!",
+  "expected": "I do that on my boyfriend too haha, super soft and makes me feel safe!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Love to see pics like this.",
+  "expected": "Love to see pics like this.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I kiss the shade all dude.",
+  "expected": "I kiss the shade all dude.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Nope, try to keep up.",
+  "expected": "Nope, try to keep up.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Haha yeah actually they don't feel that good but life does involve sacrifice.",
+  "expected": "Haha yeah actually they don't feel that good but life does involve sacrifice.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "May depend on how much an uber costs, lol.",
+  "expected": "May depend on how much an uber costs, lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "They had the wrong address, you're sick dude.",
+  "expected": "They had the wrong address, you're sick dude.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Something cute and fluffy who gets to nap a lot, lol.",
+  "expected": "Something cute and fluffy who gets to nap a lot, lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Well I got checked at the last Toulon game haha, so not the case.",
+  "expected": "Well I got checked at the last Toulon game haha, so not the case.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Gonna hazard a guess they adversely affected the Saints worse.",
+  "expected": "Gonna hazard a guess they adversely affected the Saints worse.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol at least stand by your dumb opinion instead of deleting it.",
+  "expected": "Lol at least stand by your dumb opinion instead of deleting it.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "It happens so much that it really scares me tbh.",
+  "expected": "It happens so much that it really scares me tbh.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "This dude live near me.",
+  "expected": "This dude live near me.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I would see a doctor asap and get to a psychiatrist.",
+  "expected": "I would see a doctor asap and get to a psychiatrist.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I thought it was funny lol.",
+  "expected": "I thought it was funny lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I can see now that you're not compensating for anything, lol.",
+  "expected": "I can see now that you're not compensating for anything, lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "That's like telling Two-Face he doesn't have to flip a coin before committing a crime lol.",
+  "expected": "That's like telling Two-Face he doesn't have to flip a coin before committing a crime lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "That's far too long dude.",
+  "expected": "That's far too long dude.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "He gotta be an awkward guy who has no friends.",
+  "expected": "He gotta be an awkward guy who has no friends.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "But he is to smart for his own good lol.",
+  "expected": "But he is to smart for his own good lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Oh alright fair enough haha.",
+  "expected": "Oh alright fair enough haha.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I know this is a joke but people on this sub actually think this way lol.",
+  "expected": "I know this is a joke but people on this sub actually think this way lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Glad I tend to post pics of my cats and not myself.",
+  "expected": "Glad I tend to post pics of my cats and not myself.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Gotta tweak on something ya know?",
+  "expected": "Gotta tweak on something ya know?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "But his foot goes waaaay up lol.",
+  "expected": "But his foot goes waaaay up lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "All those empty seats smh.",
+  "expected": "All those empty seats smh.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol thank god someone else thinks this.",
+  "expected": "Lol thank god someone else thinks this.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Thank you, I will def look that up.",
+  "expected": "Thank you, I will def look that up.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "It's more laid back, which I kinda love.",
+  "expected": "It's more laid back, which I kinda love.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "His shoulders are bigger than his head haha.",
+  "expected": "His shoulders are bigger than his head haha.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "He only gets time to post on reddit cos dudes have refractory periods.",
+  "expected": "He only gets time to post on reddit cos dudes have refractory periods.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "The game itself sucks, tbh.",
+  "expected": "The game itself sucks, tbh.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I just wanna say, I appreciate you making it into a gif.",
+  "expected": "I just wanna say, I appreciate you making it into a gif.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Kinda like a thing that comes out of the ground and it smells nice, I think.",
+  "expected": "Kinda like a thing that comes out of the ground and it smells nice, I think.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I wanna say they beat the Rams twice that year.",
+  "expected": "I wanna say they beat the Rams twice that year.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "LOL, what kind of company?",
+  "expected": "LOL, what kind of company?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "He doesn't really fit, he is more of a mid range shooter.",
+  "expected": "He doesn't really fit, he is more of a mid range shooter.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Gotta keep that spine in line.",
+  "expected": "Gotta keep that spine in line.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I wanna have sex with him in my normal body to see what that's like.",
+  "expected": "I wanna have sex with him in my normal body to see what that's like.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "The amount of times this happened during the first tides of war event, smh.",
+  "expected": "The amount of times this happened during the first tides of war event, smh.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "That cap would pop right off in there.",
+  "expected": "That cap would pop right off in there.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "So basically Syracuse needs two starters out and a bunch of circus shots to compete lol.",
+  "expected": "So basically Syracuse needs two starters out and a bunch of circus shots to compete lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Meh, the Chiefs got gifted a PI call or two, especially on their last drive to tie the game.",
+  "expected": "Meh, the Chiefs got gifted a PI call or two, especially on their last drive to tie the game.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yep that was incredibly rude.",
+  "expected": "Yep that was incredibly rude.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Yep exactly, and he never demands the ball as well.",
+  "expected": "Yep exactly, and he never demands the ball as well.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Go ahead and vent, that's sorta what this subreddit's for.",
+  "expected": "Go ahead and vent, that's sorta what this subreddit's for.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Wanna try for a third?",
+  "expected": "Wanna try for a third?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "And riding one makes you look like a man trying to be tough during his mid life crisis.",
+  "expected": "And riding one makes you look like a man trying to be tough during his mid life crisis.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol, try harder next time bud.",
+  "expected": "Lol, try harder next time bud.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Nah, I got married in Texas about 20 minutes after I got engaged.",
+  "expected": "Nah, I got married in Texas about 20 minutes after I got engaged.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Dudes never show any interest in me irl so I was just thinking about getting a Tinder.",
+  "expected": "Dudes never show any interest in me irl so I was just thinking about getting a Tinder.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Well what is she gonna do, climb over the wall?",
+  "expected": "Well what is she gonna do, climb over the wall?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Omg sorry I just laughed out loud and also died inside for you.",
+  "expected": "Omg sorry I just laughed out loud and also died inside for you.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "OMG, how did they do that?",
+  "expected": "OMG, how did they do that?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Wtf Powerhouse Macomb is the gym I go to.",
+  "expected": "Wtf Powerhouse Macomb is the gym I go to.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Even if she was 25 this would have been weird and creepy af.",
+  "expected": "Even if she was 25 this would have been weird and creepy af.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I can get a cheap bottle of vodka or scotch that's basically a mid tier bottle for half the price.",
+  "expected": "I can get a cheap bottle of vodka or scotch that's basically a mid tier bottle for half the price.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "You're didn't vote for her you are obviously a racist, sexist, homophobe, you're the worst kinda person.",
+  "expected": "You're didn't vote for her you are obviously a racist, sexist, homophobe, you're the worst kinda person.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Gotta love the mermaid gems.",
+  "expected": "Gotta love the mermaid gems.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Aww, what was your favorite thing you did with him while you were there?",
+  "expected": "Aww, what was your favorite thing you did with him while you were there?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I forgot about that wonderfully horrible fact haha.",
+  "expected": "I forgot about that wonderfully horrible fact haha.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I feel kinda bad for them.",
+  "expected": "I feel kinda bad for them.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol the lefties are gonna see their arses over this!",
+  "expected": "Lol the lefties are gonna see their arses over this!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Gonna try and move over there.",
+  "expected": "Gonna try and move over there.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "That radio silence mid convo really gets on my nerves.",
+  "expected": "That radio silence mid convo really gets on my nerves.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "One day you'll get good maybe haha.",
+  "expected": "One day you'll get good maybe haha.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Omg I thought you were paraphrasing.",
+  "expected": "Omg I thought you were paraphrasing.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Haha get it, they're taking it literally haha.",
+  "expected": "Haha get it, they're taking it literally haha.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "It kinda looked like they made a little holder for their knife so they could come back to it later.",
+  "expected": "It kinda looked like they made a little holder for their knife so they could come back to it later.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lol, exactly what a failure would say.",
+  "expected": "Lol, exactly what a failure would say.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I gotta say, some of the things mentioned are pretty fun.",
+  "expected": "I gotta say, some of the things mentioned are pretty fun.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Oh nice, gonna add that to the list.",
+  "expected": "Oh nice, gonna add that to the list.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "This girl was kinda like that.",
+  "expected": "This girl was kinda like that.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Afro samurai lol, that's pretty interesting never new they actually existed.",
+  "expected": "Afro samurai lol, that's pretty interesting never new they actually existed.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I mean, who knows they're kinda making it all up as they go along.",
+  "expected": "I mean, who knows they're kinda making it all up as they go along.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Wtf did I just read?",
+  "expected": "Wtf did I just read?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Dude, if this was real you wouldn't have mentioned godfather.",
+  "expected": "Dude, if this was real you wouldn't have mentioned godfather.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Lmao, I really messed this up.",
+  "expected": "Lmao, I really messed this up.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "You're not gonna get away, might as get it over with quickly.",
+  "expected": "You're not gonna get away, might as get it over with quickly.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Dude alcohol is literally poison and talking about tryna self medicate?",
+  "expected": "Dude alcohol is literally poison and talking about tryna self medicate?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "But the panther saddle is sexy af.",
+  "expected": "But the panther saddle is sexy af.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "This exact scene, as a matter of fact, haha.",
+  "expected": "This exact scene, as a matter of fact, haha.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "LOL It would be freaking awesome if it happens.",
+  "expected": "LOL It would be freaking awesome if it happens.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Mods are gonna delete this post dude they are censoring.",
+  "expected": "Mods are gonna delete this post dude they are censoring.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "It would be an awful feeling to watch your date flirt with some other dude ON YOUR DATE.",
+  "expected": "It would be an awful feeling to watch your date flirt with some other dude ON YOUR DATE.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "But she's a bitch and we never liked her anyways, so neither of us really care lol.",
+  "expected": "But she's a bitch and we never liked her anyways, so neither of us really care lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "I have no idea Lmao.",
+  "expected": "I have no idea Lmao.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Locking a bunch in a kids in a room with their pedophile priest is fun af?",
+  "expected": "Locking a bunch in a kids in a room with their pedophile priest is fun af?",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Gonna be at the game!",
+  "expected": "Gonna be at the game!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Ugh I am in this same place right now.",
+  "expected": "Ugh I am in this same place right now.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Even if you were, all good my dude!",
+  "expected": "Even if you were, all good my dude!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Haha enjoy your life sweaty.",
+  "expected": "Haha enjoy your life sweaty.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "The dog has a very confused look on his face lol.",
+  "expected": "The dog has a very confused look on his face lol.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Most tenets of fascism are incompatible with Marxist ideology, just fyi.",
+  "expected": "Most tenets of fascism are incompatible with Marxist ideology, just fyi.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Up there with that retro '14 Timbers kit for my favorite non-Atlanta MLS kits.",
+  "expected": "Up there with that retro '14 Timbers kit for my favorite non-Atlanta MLS kits.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Sign my name to it too lol it was so awful we deserve pain and suffering for that!",
+  "expected": "Sign my name to it too lol it was so awful we deserve pain and suffering for that!",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Other opinions are not relevant imo.",
+  "expected": "Other opinions are not relevant imo.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Oh, lol, no, I was asserting that you are being racist and have prejudices.",
+  "expected": "Oh, lol, no, I was asserting that you are being racist and have prejudices.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "Idk about that, but if you were being genuine I apologize.",
+  "expected": "Idk about that, but if you were being genuine I apologize.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "You're gonna be okay dude.",
+  "expected": "You're gonna be okay dude.",
+  "errors": []
+ },
+ {
+  "group": "informal-unchanged",
+  "input": "And the new sword is kinda shitty, and not even a complete sword at that price.",
+  "expected": "And the new sword is kinda shitty, and not even a complete sword at that price.",
+  "errors": []
+ }
+]

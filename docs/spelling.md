@@ -15,7 +15,10 @@ A looked-at word's candidates are:
 - Apple's guesses (up to eight),
 - nearby words from the word list: those that become the same letters as
   the typed word after taking up to two letters out of each (one, for words
-  of four letters or fewer), and are at least 0.6 alike.
+  of four letters or fewer) and are at least 0.6 alike, plus words close on
+  a QWERTY keyboard, longer words sharing a four-letter start, words with
+  the same consonant sound, and common contractions close on a QWERTY
+  keyboard.
 
 For each candidate the keyboard collects what the model says about it:
 
@@ -23,16 +26,20 @@ For each candidate the keyboard collects what the model says about it:
 - how well it fills the gap when the typed word is blanked out, which also
   scores words longer than one vocabulary piece (one model pass for each
   length in pieces, up to six),
-- for up to 8 candidates, what the model makes of the sentence with the
-  candidate put in: whether it would keep the word, and whether the word
-  and the rest of the sentence still look wrong (one model pass each).
+- for up to 8 candidates (budgeted across Apple's top guesses, the top
+  blank-fillers, the closest words on a QWERTY keyboard, and then the
+  remaining model and nearby words), what the model makes of the sentence
+  with the candidate put in: whether it would keep the word, and whether
+  the word and the rest of the sentence still look wrong (one model pass
+  each).
 
 These, with how alike the candidate and the typed word are (Python's
-`difflib` ratio, and how many letters they share at each end), how common
-each is in the word list, and Apple's ranking, make 40 numbers. A small
-network (40 numbers, 16 hidden units, one score; the average of several
-copies) scores every candidate. The best one replaces the typed word when
-its score is above a bar.
+`difflib` ratio, how many letters they share at each end, raw and
+length-normalized QWERTY keyboard distance, and whether they share a
+consonant-sound key), how common each is in the word list, and Apple's
+ranking, make 43 numbers. A small network (43 numbers, 16 hidden units, one
+score; the average of several copies) scores every candidate. The best one
+replaces the typed word when its score is above a bar.
 
 The network and the bar are `spelling_ranker.json` in the model bundle.
 `features` in `scripts/training/combine.py` and

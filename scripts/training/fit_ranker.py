@@ -26,7 +26,7 @@ import sys
 
 import torch
 
-HIDDEN, EPOCHS, NETWORKS = 16, 100, 3
+HIDDEN, EPOCHS, NETWORKS = 16, 100, 5
 BARS = [number / 10 for number in range(-30, 101)]
 
 

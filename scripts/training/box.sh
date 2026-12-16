@@ -37,6 +37,7 @@ aws s3 cp $DATA/verb-form-vocab.txt . --only-show-errors
 aws s3 cp $DATA/grammar-rows.jsonl . --only-show-errors
 if [ -f code/grammar-pairs.jsonl ]; then cp code/grammar-pairs.jsonl .; fi
 if [ -f code/c4-pairs.jsonl ]; then cp code/c4-pairs.jsonl .; fi
+if [ -f code/informal-pairs.jsonl ]; then cp code/informal-pairs.jsonl .; fi
 git clone https://github.com/gotutiyan/gector gector-repo && git -C gector-repo checkout $GECTOR_COMMIT
 python3 -u code/scripts/training/train.py --work /mnt/work --store $STORE --workers \$(( \$(nproc) - 2 )) $TRAIN_ARGUMENTS
 " || status=$?

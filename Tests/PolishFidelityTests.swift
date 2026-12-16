@@ -29,9 +29,9 @@ final class PolishFidelityTests: XCTestCase {
         decision.update(1) { $0.likeness = SpellingDecision.likeness("Recieve", "relieved") }
         let expected: [[Double]] = [
             [-0.2, 0.0, 0.857143, 1.0, 0.0, 0.0, 0.7, 0.0, -0.02, -0.01, 0.0, 1.0, 1.0, 0.392857, 1.0, 1.0, 0.7, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0,
-             1.0, 0.0, 1.0, -0.15, 0.0, 0.2, -0.95, 0.6, 0.8, 1.0, -0.01, -0.004, 0.02, 0.59, -0.6, 0.5, 0.75],
+             1.0, 0.0, 1.0, -0.15, 0.0, 0.2, -0.95, 0.6, 0.8, 1.0, -0.01, -0.004, 0.02, 0.59, -0.6, 0.5, 0.75, 0.075, 0.064286, 1.0],
             [0.0, 1.0, 0.8, 0.0, 0.0, 1.0, 0.0, 1.0, -0.02, -0.01, 0.0, 1.0, 1.0, 0.392857, 1.0, 1.0, 0.7, 0.2, 1.0, 0.0, 0.277259, 0.0, 1.0,
-             0.0, 1.0, 0.0, 0.0, 1.0, 1.4, -0.95, 0.6, -0.25, 0.0, 0.0, 0.0, 0.0, 0.0, -0.6, 0.0, 0.5],
+             0.0, 1.0, 0.0, 0.0, 1.0, 1.4, -0.95, 0.6, -0.25, 0.0, 0.0, 0.0, 0.0, 0.0, -0.6, 0.0, 0.5, 0.316667, 0.2375, 0.0],
         ]
         for (candidate, (rank, numbers)) in zip(decision.candidates, zip([0, 3], expected)) {
             let found = decision.numbers(for: candidate, rank: rank)
@@ -44,7 +44,7 @@ final class PolishFidelityTests: XCTestCase {
 
     func testTheBestCandidateMustBeatTheBar() throws {
         // One network of one unit that looks only at likeness (the third number).
-        let weights = (0..<40).map { $0 == 2 ? "1" : "0" }.joined(separator: ",")
+        let weights = (0..<SpellingDecision.numberCount).map { $0 == 2 ? "1" : "0" }.joined(separator: ",")
         func ranker(bar: Double) throws -> SpellingDecision.Ranker {
             try JSONDecoder().decode(SpellingDecision.Ranker.self, from: Data("""
                 {"bar": \(bar), "nets": [{"a_weight": [[\(weights)]], "a_bias": [0], "b_weight": [[2]], "b_bias": [0.5]}]}
@@ -85,6 +85,19 @@ final class PolishFidelityTests: XCTestCase {
                        ["believe", "deceive", "receive", "receiver", "receives", "recipe", "recite", "relieve"])
         XCTAssertEqual(engine.listedFrequency("the"), 4)
         XCTAssertNil(engine.listedFrequency("teh"))
+    }
+
+    func testKeyboardAndContractionCandidatesCatchSevereTypos() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try ["pricing", "houston", "reconfigure", "traffic", "elections", "agreed"].map { "\($0)\t4.5\t1" }.joined(separator: "\n")
+            .write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let engine = try SpellingEngine(lexiconURL: file)
+        XCTAssertTrue(engine.keyboardAndPhoneticCandidates(for: "procomg").contains("pricing"))
+        XCTAssertTrue(engine.keyboardAndPhoneticCandidates(for: "huoudtin").contains("houston"))
+        XCTAssertTrue(engine.keyboardAndPhoneticCandidates(for: "reconfigurations").contains("reconfigure"))
+        XCTAssertTrue(engine.nearbyContractions(for: "hantent").contains("haven't"))
+        XCTAssertTrue(engine.nearbyContractions(for: "dont't").contains("didn't"))
     }
 
     func testSoundPairs() {

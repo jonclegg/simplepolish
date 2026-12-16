@@ -564,6 +564,14 @@ final class EditTaggerRunner: @unchecked Sendable {
                 where !decision.contains(word) && SpellingDecision.likeness(lower, word) >= 0.6 {
                     decision.addNearbyWord(word, score: score(of: word))
                 }
+                for word in spellingEngine.keyboardAndPhoneticCandidates(for: lower) where !decision.contains(word) {
+                    decision.addNearbyWord(word, score: score(of: word))
+                }
+            }
+            if guessesAt[index] != nil || readings.taggedSpell[index] || lower.contains("'") {
+                for word in spellingEngine.nearbyContractions(for: lower) where !decision.contains(word) {
+                    decision.addNearbyWord(word, score: score(of: word))
+                }
             }
 
             // How well each candidate fits the sentence with the typed word blanked out.
@@ -1024,10 +1032,13 @@ final class EditTaggerRunner: @unchecked Sendable {
     private static let present: Set<String> = ["am", "is", "are", "'m", "'s", "'re", "have", "has", "'ve", "do", "does"]
     private static let past: Set<String> = ["was", "were", "had", "did"]
     private static let people: Set<String> = ["i", "you", "he", "she", "we", "they", "me", "him", "her", "us", "them"]
+    private static let samePersonCasePairs: Set<Set<String>> = [
+        ["i", "me"], ["he", "him"], ["she", "her"], ["we", "us"], ["they", "them"],
+    ]
     private static let grammarWords: Set<String> = [
         "a", "an", "the", "be", "been", "being", "to", "of", "in", "on", "at", "for", "from",
-        "with", "by", "as", "and", "but", "that", "than", "which", "who", "it", "this", "these",
-        "those", "what", "there", "like", "rather", "'s", "'ve", "'re", "'m",
+        "with", "by", "about", "into", "as", "and", "but", "that", "than", "which", "who", "it",
+        "this", "these", "those", "what", "there", "like", "rather", "'s", "'ve", "'re", "'m",
     ]
 
     private static func allowsReplacement(of word: String, with replacement: String) -> Bool {
@@ -1035,7 +1046,9 @@ final class EditTaggerRunner: @unchecked Sendable {
         if irregularPlurals[word] == replacement { return true }
         if word == "much" && replacement == "many" || word == "many" && replacement == "much" { return true }
         if fixedMeaning.contains(replacement) || replacement.contains(where: \.isNumber) { return false }
-        if people.contains(word) && people.contains(replacement) { return false }
+        if people.contains(word) && people.contains(replacement) {
+            return samePersonCasePairs.contains([word, replacement])
+        }
         if word == "by" && ["in", "at"].contains(replacement) { return false }
         if word == "on" && replacement == "in" { return false }
         if word == "in" && replacement == "as" { return false }

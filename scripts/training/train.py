@@ -50,15 +50,16 @@ from transformers import AutoConfig, AutoModel, AutoModelForMaskedLM, AutoTokeni
 TAGGER = "gotutiyan/gector-roberta-base-5k"  # its tag list and tokenizer; its weights only with --init gector
 SPELL = "$SPELL"
 MAXIMUM_PIECES = 128
-GRAMMAR_ROW_SHARE = 0.08
-LEARNER_SHARE = 0.15  # share of examples that are a learner's real sentence, when grammar-pairs.jsonl is there
-C4_SHARE = 0.15  # share that are a small correction of web text, when c4-pairs.jsonl is there
-GRAMMAR_KIND_SHARE = 0.12  # share that are generated pairs with a grammar mistake, on top of their natural share
+GRAMMAR_ROW_SHARE = 0.06
+LEARNER_SHARE = 0.14  # share of examples that are a learner's real sentence, when grammar-pairs.jsonl is there
+C4_SHARE = 0.08  # share that are a small correction of web text, when c4-pairs.jsonl is there
+GRAMMAR_KIND_SHARE = 0.10  # share that are generated pairs with a grammar mistake, on top of their natural share
+INFORMAL_SHARE = 0.02  # share that are clean informal sentences taught as $KEEP, when informal-pairs.jsonl is there
 GRAMMAR_KINDS = [b'"agreement"', b'"verb form"', b'"article"', b'"missing word"', b'"doubled word"']
 BLANK_SHARE = 0.15
 BLANK_LOSS_WEIGHT = 0.3  # --blank-weight changes it
 BLANK_TEXTS = 0.5  # share of each batch's clean texts that are also used for filling blanks
-CLOSE_SPELLING = 0.5  # how alike a typed word and its replacement must be, from 0 to 1
+CLOSE_SPELLING = 0.38  # how alike a typed word and its replacement must be, from 0 to 1
 FROZEN = pathlib.Path(__file__).parent.parent / "frozen"
 
 
@@ -271,6 +272,7 @@ class Pairs(torch.utils.data.Dataset):
         self.grammar_rows = rows.read_text().splitlines() if rows.exists() else []
         self.learner_pairs = learners.read_text().splitlines() if learners.exists() else []
         self.c4_pairs = (work / "c4-pairs.jsonl").read_text().splitlines() if (work / "c4-pairs.jsonl").exists() else []
+        self.informal_pairs = (work / "informal-pairs.jsonl").read_text().splitlines() if (work / "informal-pairs.jsonl").exists() else []
         self.tokenizer, self.labels, self.verb_forms = tokenizer, labels, verb_forms
         self.file = None
 
@@ -289,6 +291,7 @@ class Pairs(torch.utils.data.Dataset):
         roll = rng.random()
         learners = LEARNER_SHARE if self.learner_pairs else 0
         web = C4_SHARE if self.c4_pairs else 0
+        informal = INFORMAL_SHARE if self.informal_pairs else 0
         if self.grammar_rows and roll < GRAMMAR_ROW_SHARE:
             row = json.loads(rng.choice(self.grammar_rows))
             typed, tags, words = row["tokens"], row["tags"], [None] * len(row["tokens"])
@@ -297,7 +300,9 @@ class Pairs(torch.utils.data.Dataset):
                 pair = json.loads(rng.choice(self.learner_pairs))
             elif roll < GRAMMAR_ROW_SHARE + learners + web:
                 pair = json.loads(rng.choice(self.c4_pairs))
-            elif learners and len(self.grammar_kind) and roll < GRAMMAR_ROW_SHARE + learners + web + GRAMMAR_KIND_SHARE:
+            elif roll < GRAMMAR_ROW_SHARE + learners + web + informal:
+                pair = json.loads(rng.choice(self.informal_pairs))
+            elif learners and len(self.grammar_kind) and roll < GRAMMAR_ROW_SHARE + learners + web + informal + GRAMMAR_KIND_SHARE:
                 pair = self.pair(int(rng.choice(self.grammar_kind)))
             else:
                 pair = self.pair(index)
@@ -403,8 +408,9 @@ def correct(model, tokenizer, labels, apply_tags, texts, device, passes=3, batch
 def test(model, tokenizer, labels, apply_tags, device, limit, work, store, step):
     # Progress is watched on the tuning sets. The frozen sets are scored once, afterwards.
     # The grammar set can't be passed on, so it is only there when launch.sh was given it.
-    for name in ("tuning", "grammar-tuning"):
-        named = FROZEN / ("spelling-tuning.json" if name == "tuning" else "grammar-tuning.json")
+    for name in ("tuning", "grammar-tuning", "informal-tuning"):
+        filename = "spelling-tuning.json" if name == "tuning" else f"{name}.json"
+        named = FROZEN / filename
         if not named.exists():
             continue
         cases = json.loads(named.read_text())
@@ -505,7 +511,7 @@ def main():
         threading.Thread(target=watch_for_reclaim, args=(stop,), daemon=True).start()
     pairs = Pairs(work, tokenizer, labels, verb_forms)
     log(f"{len(pairs):,} pairs ({len(pairs.grammar_kind):,} with a grammar mistake), {len(pairs.grammar_rows):,} grammar rows, "
-        f"{len(pairs.learner_pairs):,} learners' sentences, {len(pairs.c4_pairs):,} web corrections, {sum(p.numel() for p in model.parameters()):,} numbers, on {device}")
+        f"{len(pairs.learner_pairs):,} learners' sentences, {len(pairs.c4_pairs):,} web corrections, {len(pairs.informal_pairs):,} informal sentences, {sum(p.numel() for p in model.parameters()):,} numbers, on {device}")
     if step == 0:  # where the model starts, to compare with
         test(model, tokenizer, labels, apply_tags, device, arguments.test_limit, work, store, step)
     loader = torch.utils.data.DataLoader(pairs, batch_sampler=Batches(len(pairs), arguments.batch, step, arguments.steps),

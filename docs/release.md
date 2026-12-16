@@ -1,5 +1,52 @@
 # Release log
 
+## 2026-12-16 — Basic grammar, severe spelling, and informal-text preservation (`basic-grammar`, pending model upload)
+
+- **For users:** upgrades the on-device cleanup model (`gector-10`, 163.8 MB
+  compiled, 147 MB archive) and the Swift spelling/grammar pipeline so
+  Polish and Record fix basic English grammar and badly misspelled words
+  while leaving casual informal writing alone (`lol`, `tbh`, `gonna`,
+  `kinda`, `dude`, `nah`, etc.).
+  - **Spelling frozen set (3,085 sentences, 77.5 ms/sentence vs 87 ms on v7):**
+    fixes **142 of 362 (39.2%)** badly misspelled phone words (v7: 128,
+    35.4%; Mac 4B: 81, 22.4%), **93.7%** of TOEFL-Spell (v7: 92.0%),
+    **73.9%** of phone typing (v7: 74.7%; 4B: 69.9%), **93.8%** of
+    Wikipedia misspellings (v7: 94.9%), and leaves **97.4%** of clean text
+    and **94.5%** of clean phone text alone (v7: 98.6% / 93.9%).
+  - **Grammar frozen set (2,268 sentences, 75.0 ms/sentence):** fixes
+    **68.7%** agreement, **51.8%** articles, **54.8%** noun number,
+    **33.5%** prepositions, **60.5%** verb form, **15.9%** verb tense,
+    **36.3%** word form, and leaves **93.5%** of clean learner sentences
+    unchanged (on the grammar tuning set, shipped v7 fixed 29.5% agreement,
+    3.8% articles, 7.5% prepositions and 26.2% verb form).
+  - **Informal frozen set (300 Reddit sentences from GoEmotions, 44.2 ms/sentence):**
+    leaves **285 of 300 (95.0%)** unchanged.
+  - **Hand-written sets (exact matches):** 273/300 on `english-300` (v7:
+    262, 4B: 256), 243/250 on `english-250` (v7: 241), 153/160 on
+    `english-160` (v7: 150, 4B: 151), 106/112 on `spelling-development`,
+    70/72 on `english-development` (v7: 67), 60/62 on `sentence-endings`,
+    and 196/204 on `context-spelling` (v7: 195). Peak Mac footprint: 57.4 MiB.
+- **Operator:** this PR updates the Swift runtime (43-input spelling
+  decision network, keyboard/prefix/phonetic/contraction candidate search,
+  balanced in-place verification budget, grammar thresholds and safe
+  pronoun-case/preposition gates) and training/evaluation scripts, **without**
+  uploading the new archive or updating `Shared/CleanupPrompt.swift` yet.
+  Because the spelling network width changed from 40 to 43, do **not**
+  overwrite `simplepolish-edittagger-v7.aar` in place (existing v7 installs
+  expect 40 inputs). After Jon approves publishing, upload the exported
+  `gector-10` archive (`154,280,897 bytes`, SHA-256
+  `b8dece36d34a29a070c6e06de564024f3e2fc5e48e2e38d7dc05724a9d7c67c0`) as
+  `polish/simplepolish-edittagger-v8.aar`, update `Shared/CleanupPrompt.swift`
+  to point to `v8` (moving `v7` into `supersededFileNames`), and regenerate
+  both Xcode projects with `xcodegen generate`.
+- **Cost and licences:** training cost about **$2.60** of AWS spot GPU time
+  across four `us-east-1` runs (`gector-8a`, `gector-8`, `gector-9`,
+  `gector-10`); all fleets and launch templates were deleted after each run.
+  Non-commercial / research-only sources used: `gector-roberta-base-5k`
+  starting weights, plus FCE, W&I+LOCNESS and JFLEG learner corpora (never
+  committed to git). Additional public datasets used: C4_200M (CC BY 4.0)
+  and GoEmotions (Apache 2.0).
+
 ## 2026-12-15 — SimplePolish v7 on iPhone and Mac ([#26](https://github.com/jonclegg/simplepolish/pull/26), [#27](https://github.com/jonclegg/simplepolish/pull/27))
 
 - **For users:** the keyboard and the Mac app use a new cleanup model, v7,
