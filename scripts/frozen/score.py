@@ -4,7 +4,8 @@
 Usage: python3 scripts/frozen/score.py OUTPUTS.json [--show N] [--cases CASES.json]
 
 OUTPUTS.json is the list written by scripts/run-english.swift for
-scripts/frozen/spelling-frozen.json. Words are compared without case or
+scripts/frozen/spelling-frozen.json, or for the CASES.json named, which may
+be a grammar set from build_grammar.py. Words are compared without case or
 punctuation, so an added comma or period isn't counted as a change.
 """
 import collections
@@ -33,6 +34,8 @@ def main():
             result = "left unchanged" if written == wanted else "wrongly changed"
         elif written == wanted:
             result = "fixed"
+        elif "kind" in case:  # a grammar case: its mistake may be a missing or an extra word
+            result = "left wrong" if written == words(case["input"]) else "changed another way"
         elif any(wrong in written and wrong not in wanted for wrong, _ in errors):
             result = "left wrong"
         elif all(written.count(right) >= wanted.count(right) for _, right in errors):

@@ -5,8 +5,10 @@ Usage: python3 scripts/training/train.py --work DIRECTORY --store PLACE [options
 
 DIRECTORY holds pairs.jsonl, verb-form-vocab.txt, a clone of
 https://github.com/gotutiyan/gector (MIT) in gector-repo/, and optionally
-grammar-rows.jsonl (rows of {"tokens", "tags"} made for v6). PLACE is an
-s3:// prefix or a folder; checkpoints and test results are saved there.
+grammar-rows.jsonl (rows of {"tokens", "tags"} made for v6) and
+grammar-pairs.jsonl (learners' sentences and their corrections, from
+scripts/frozen/build_grammar.py). PLACE is an s3:// prefix or a folder;
+checkpoints and test results are saved there.
 
 The model is RoBERTa-base with three outputs for each word:
   a tag     keep, delete, append a word, change case or verb form (the 5,000
@@ -48,6 +50,9 @@ TAGGER = "gotutiyan/gector-roberta-base-5k"  # its tag list and tokenizer; its w
 SPELL = "$SPELL"
 MAXIMUM_PIECES = 128
 GRAMMAR_ROW_SHARE = 0.08
+LEARNER_SHARE = 0.15  # share of examples that are a learner's real sentence, when grammar-pairs.jsonl is there
+GRAMMAR_KIND_SHARE = 0.12  # share that are generated pairs with a grammar mistake, on top of their natural share
+GRAMMAR_KINDS = [b'"agreement"', b'"verb form"', b'"article"', b'"missing word"', b'"doubled word"']
 BLANK_SHARE = 0.15
 BLANK_LOSS_WEIGHT = 0.3  # --blank-weight changes it
 BLANK_TEXTS = 0.5  # share of each batch's clean texts that are also used for filling blanks
@@ -112,6 +117,17 @@ def join_words(words):
     return re.sub(r"\s+(n't)\b", r"\1", text, flags=re.IGNORECASE).strip()
 
 
+# Small words that hold a sentence together. One of these typed for another ("a" for
+# "an", "in" for "on", "this" for "these") is a grammar mistake, which the tagger this
+# model starts from writes as a $REPLACE tag, and not a misspelling.
+GRAMMAR_WORDS = set("""a an the this that these those am is are was were be been being have has had do does did
+    i me my he him his she her it we us our they them much many who whom which
+    in on at to for of with by from about into""".split())
+# Except the pairs that sound alike, which are mistaken for each other in typing.
+SOUND_ALIKE = [{"to", "too", "two"}, {"their", "there"}, {"then", "than"}, {"of", "off"}, {"were", "where"},
+               {"your", "you"}, {"its", "it"}, {"whose", "who"}, {"by", "buy", "bye"}, {"for", "four"}, {"our", "are", "hour"}]
+
+
 def close(typed, meant):
     return difflib.SequenceMatcher(None, typed.lower(), meant.lower(), autojunk=False).ratio() >= CLOSE_SPELLING
 
@@ -123,13 +139,18 @@ def tag_for(typed, meant, labels, verb_forms):
                              ("$TRANSFORM_CASE_CAPITAL", typed.capitalize())):
             if meant == changed:
                 return tag, None
+    # A verb's form is looked up before the plural is tried, the order the tagger this
+    # model starts from was trained with: "walk" to "walks" is a verb form there.
+    verb = verb_forms.get(f"{typed}_{meant}")
+    if verb and f"$TRANSFORM_VERB_{verb.strip()}" in labels:
+        return f"$TRANSFORM_VERB_{verb.strip()}", None
     if meant == typed + "s":
         return "$TRANSFORM_AGREEMENT_PLURAL", None
     if typed == meant + "s":
         return "$TRANSFORM_AGREEMENT_SINGULAR", None
-    verb = verb_forms.get(f"{typed}_{meant}")
-    if verb and f"$TRANSFORM_VERB_{verb.strip()}" in labels:
-        return f"$TRANSFORM_VERB_{verb.strip()}", None
+    pair = {typed.lower(), meant.lower()}
+    if pair <= GRAMMAR_WORDS and f"$REPLACE_{meant}" in labels and not any(pair <= group for group in SOUND_ALIKE):
+        return f"$REPLACE_{meant}", None
     if close(typed, meant):
         return SPELL, meant
     if f"$REPLACE_{meant}" in labels:
@@ -235,14 +256,18 @@ def build_model(init, tokenizer, label_count):
 class Pairs(torch.utils.data.Dataset):
     def __init__(self, work, tokenizer, labels, verb_forms):
         self.path = work / "pairs.jsonl"
-        offsets, position = [], 0
+        offsets, grammar, position = [], [], 0
         with open(self.path, "rb") as file:
             for line in file:
+                if any(kind in line for kind in GRAMMAR_KINDS) and b'"missing space"' not in line:
+                    grammar.append(len(offsets))
                 offsets.append(position)
                 position += len(line)
         self.offsets = numpy.array(offsets, dtype=numpy.int64)
-        rows = work / "grammar-rows.jsonl"
+        self.grammar_kind = numpy.array(grammar, dtype=numpy.int64)
+        rows, learners = work / "grammar-rows.jsonl", work / "grammar-pairs.jsonl"
         self.grammar_rows = rows.read_text().splitlines() if rows.exists() else []
+        self.learner_pairs = learners.read_text().splitlines() if learners.exists() else []
         self.tokenizer, self.labels, self.verb_forms = tokenizer, labels, verb_forms
         self.file = None
 
@@ -258,12 +283,19 @@ class Pairs(torch.utils.data.Dataset):
     def __getitem__(self, index):
         rng = random.Random(index)
         clean = None
-        if self.grammar_rows and rng.random() < GRAMMAR_ROW_SHARE:
+        roll = rng.random()
+        learners = LEARNER_SHARE if self.learner_pairs else 0
+        if self.grammar_rows and roll < GRAMMAR_ROW_SHARE:
             row = json.loads(rng.choice(self.grammar_rows))
             typed, tags, words = row["tokens"], row["tags"], [None] * len(row["tokens"])
         else:
-            pair = self.pair(index)
-            while "missing space" in pair["edits"]:  # no single tag splits a word in two
+            if roll < GRAMMAR_ROW_SHARE + learners:
+                pair = json.loads(rng.choice(self.learner_pairs))
+            elif learners and len(self.grammar_kind) and roll < GRAMMAR_ROW_SHARE + learners + GRAMMAR_KIND_SHARE:
+                pair = self.pair(int(rng.choice(self.grammar_kind)))
+            else:
+                pair = self.pair(index)
+            while "missing space" in pair.get("edits", []):  # no single tag splits a word in two
                 index = (index + 1) % len(self)
                 pair = self.pair(index)
             clean = pair["clean"]
@@ -363,20 +395,25 @@ def correct(model, tokenizer, labels, apply_tags, texts, device, passes=3, batch
 
 
 def test(model, tokenizer, labels, apply_tags, device, limit, work, store, step):
-    # Progress is watched on the tuning set. The frozen set is scored once, afterwards.
-    cases = json.loads((FROZEN / "spelling-tuning.json").read_text())
-    model.eval()
-    outputs = correct(model, tokenizer, labels, apply_tags, [case["input"] for case in (cases[:limit] if limit else cases)], device)
-    model.train()
-    outputs += [case["input"] for case in cases[len(outputs):]]  # with a limit, the rest count as untouched
-    path = work / f"tuning-step-{step}.json"
-    path.write_text(json.dumps(outputs))
-    score = subprocess.run([sys.executable, str(FROZEN / "score.py"), str(path), "--cases", str(FROZEN / "spelling-tuning.json")],
-                           capture_output=True, text=True, check=True).stdout
-    (work / f"tuning-step-{step}.txt").write_text(score)
-    log(f"tuning set at step {step}:\n{score}")
-    store.put(path, f"results/tuning-step-{step}.json")
-    store.put(work / f"tuning-step-{step}.txt", f"results/tuning-step-{step}.txt")
+    # Progress is watched on the tuning sets. The frozen sets are scored once, afterwards.
+    # The grammar set can't be passed on, so it is only there when launch.sh was given it.
+    for name in ("tuning", "grammar-tuning"):
+        named = FROZEN / ("spelling-tuning.json" if name == "tuning" else "grammar-tuning.json")
+        if not named.exists():
+            continue
+        cases = json.loads(named.read_text())
+        model.eval()
+        outputs = correct(model, tokenizer, labels, apply_tags, [case["input"] for case in (cases[:limit] if limit else cases)], device)
+        model.train()
+        outputs += [case["input"] for case in cases[len(outputs):]]  # with a limit, the rest count as untouched
+        path = work / f"{name}-step-{step}.json"
+        path.write_text(json.dumps(outputs))
+        score = subprocess.run([sys.executable, str(FROZEN / "score.py"), str(path), "--cases", str(named)],
+                               capture_output=True, text=True, check=True).stdout
+        (work / f"{name}-step-{step}.txt").write_text(score)
+        log(f"{name} set at step {step}:\n{score}")
+        store.put(path, f"results/{name}-step-{step}.json")
+        store.put(work / f"{name}-step-{step}.txt", f"results/{name}-step-{step}.txt")
 
 
 def watch_for_reclaim(stop):
@@ -409,6 +446,7 @@ def main():
     parser.add_argument("--save-minutes", type=float, default=10)
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--blank-weight", type=float, default=BLANK_LOSS_WEIGHT)
+    parser.add_argument("--start-from", help="weights.pt of an earlier run, an s3:// address or a path, to carry on training from")
     arguments = parser.parse_args()
     work, store = arguments.work, Store(arguments.store)
     if store.get("done.json", work / "done.json"):
@@ -441,6 +479,12 @@ def main():
         scaler.load_state_dict(saved["scaler"])
         step = saved["step"]
         log(f"carrying on from step {step}")
+    elif arguments.start_from:
+        if arguments.start_from.startswith("s3://"):
+            subprocess.run(["aws", "s3", "cp", arguments.start_from, str(work / "start.pt"), "--only-show-errors"], check=True)
+        model.load_state_dict(torch.load(work / "start.pt" if arguments.start_from.startswith("s3://") else arguments.start_from,
+                                         map_location=device))
+        log(f"starting from {arguments.start_from}")
 
     def save():
         torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
@@ -454,7 +498,10 @@ def main():
     if store.remote:
         threading.Thread(target=watch_for_reclaim, args=(stop,), daemon=True).start()
     pairs = Pairs(work, tokenizer, labels, verb_forms)
-    log(f"{len(pairs):,} pairs, {len(pairs.grammar_rows):,} grammar rows, {sum(p.numel() for p in model.parameters()):,} numbers, on {device}")
+    log(f"{len(pairs):,} pairs ({len(pairs.grammar_kind):,} with a grammar mistake), {len(pairs.grammar_rows):,} grammar rows, "
+        f"{len(pairs.learner_pairs):,} learners' sentences, {sum(p.numel() for p in model.parameters()):,} numbers, on {device}")
+    if step == 0:  # where the model starts, to compare with
+        test(model, tokenizer, labels, apply_tags, device, arguments.test_limit, work, store, step)
     loader = torch.utils.data.DataLoader(pairs, batch_sampler=Batches(len(pairs), arguments.batch, step, arguments.steps),
                                          num_workers=arguments.workers, collate_fn=functools.partial(collate, tokenizer=tokenizer))
     model.train()
