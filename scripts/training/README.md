@@ -318,14 +318,14 @@ under "Words the spelling stage leaves alone" in `docs/spelling.md` that
 Python does not have yet.
 
 To use the bundle in the iOS Simulator, build and install the app, then copy
-the compiled folder into the app group as `simplepolish-edittagger-v7`:
+the compiled folder into the app group as `simplepolish-edittagger-v8`:
 
 ```sh
 GROUP=$(xcrun simctl get_app_container DEVICE com.jonclegg.SimplePolish groups | cut -f2)
 mkdir -p "$GROUP/cleanup-model"
-rm -rf "$GROUP/cleanup-model/simplepolish-edittagger-v7"
-cp -R OUTPUT_DIRECTORY/simplepolish-edittagger-v7-compiled "$GROUP/cleanup-model/simplepolish-edittagger-v7"
+rm -rf "$GROUP/cleanup-model/simplepolish-edittagger-v8"
+cp -R OUTPUT_DIRECTORY/simplepolish-edittagger-v8-compiled "$GROUP/cleanup-model/simplepolish-edittagger-v8"
 ```
 
 On a Mac the app reads
-`~/Library/Application Support/SimplePolish/Models/cleanup/simplepolish-edittagger-v7`.
+`~/Library/Application Support/SimplePolish/Models/cleanup/simplepolish-edittagger-v8`.

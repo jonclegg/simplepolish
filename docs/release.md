@@ -1,12 +1,14 @@
 # Release log
 
-## 2026-12-16 — Basic grammar, severe spelling, and informal-text preservation (`basic-grammar`, pending model upload)
+## 2026-12-16 — SimplePolish v8: basic grammar, severe spelling, and informal-text preservation ([#28](https://github.com/jonclegg/simplepolish/pull/28))
 
-- **For users:** upgrades the on-device cleanup model (`gector-10`, 163.8 MB
-  compiled, 147 MB archive) and the Swift spelling/grammar pipeline so
-  Polish and Record fix basic English grammar and badly misspelled words
-  while leaving casual informal writing alone (`lol`, `tbh`, `gonna`,
-  `kinda`, `dude`, `nah`, etc.).
+- **For users:** upgrades the on-device cleanup model to **SimplePolish v8**
+  (`gector-10`, 163.8 MB compiled, 147 MB archive) and updates the Swift
+  spelling/grammar pipeline so Polish and Record fix basic English grammar
+  and badly misspelled words while leaving casual informal writing alone
+  (`lol`, `tbh`, `gonna`, `kinda`, `dude`, `nah`, etc.). Existing iPhone
+  installs download v8 automatically on next launch and remove v7 after
+  verification; Mac users click Download once in Settings > Cleanup.
   - **Spelling frozen set (3,085 sentences, 77.5 ms/sentence vs 87 ms on v7):**
     fixes **142 of 362 (39.2%)** badly misspelled phone words (v7: 128,
     35.4%; Mac 4B: 81, 22.4%), **93.7%** of TOEFL-Spell (v7: 92.0%),
@@ -26,19 +28,13 @@
     `english-160` (v7: 150, 4B: 151), 106/112 on `spelling-development`,
     70/72 on `english-development` (v7: 67), 60/62 on `sentence-endings`,
     and 196/204 on `context-spelling` (v7: 195). Peak Mac footprint: 57.4 MiB.
-- **Operator:** this PR updates the Swift runtime (43-input spelling
-  decision network, keyboard/prefix/phonetic/contraction candidate search,
-  balanced in-place verification budget, grammar thresholds and safe
-  pronoun-case/preposition gates) and training/evaluation scripts, **without**
-  uploading the new archive or updating `Shared/CleanupPrompt.swift` yet.
-  Because the spelling network width changed from 40 to 43, do **not**
-  overwrite `simplepolish-edittagger-v7.aar` in place (existing v7 installs
-  expect 40 inputs). After Jon approves publishing, upload the exported
-  `gector-10` archive (`154,280,897 bytes`, SHA-256
-  `b8dece36d34a29a070c6e06de564024f3e2fc5e48e2e38d7dc05724a9d7c67c0`) as
-  `polish/simplepolish-edittagger-v8.aar`, update `Shared/CleanupPrompt.swift`
-  to point to `v8` (moving `v7` into `supersededFileNames`), and regenerate
-  both Xcode projects with `xcodegen generate`.
+- **Operator:** run `xcodegen generate` in the repo root and in `Mac/`.
+  The v8 archive (`simplepolish-edittagger-v8.aar`, `154,281,288` bytes,
+  SHA-256 `7e14293703a8f3a2b5bdbc438772f36c758e7cd7b317efedb762030f2306608d`)
+  is hosted at `https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v8.aar`.
+  `simplepolish-edittagger-v7.aar` remains untouched on CloudFront so
+  existing v7 installs (which expect a 40-input spelling network) continue
+  to work until updated; v8 installs remove v7 automatically once verified.
 - **Cost and licences:** training cost about **$2.60** of AWS spot GPU time
   across four `us-east-1` runs (`gector-8a`, `gector-8`, `gector-9`,
   `gector-10`); all fleets and launch templates were deleted after each run.

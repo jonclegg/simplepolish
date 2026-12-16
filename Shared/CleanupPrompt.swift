@@ -8,18 +8,20 @@ import Foundation
 /// Both platforms verify the same model archive before compiling it locally.
 enum CleanupPrompt {
     // scripts/training/export_coreml.py prints the archive's byte count and SHA-256.
-    static let displayName = "SimplePolish v7"
-    static let fileName = "simplepolish-edittagger-v7.aar"
+    static let displayName = "SimplePolish v8"
+    static let fileName = "simplepolish-edittagger-v8.aar"
     static let sizeLabel = "147 MB"
-    static let byteCount = 154_313_150
-    static let sha256 = "0026f1ffef3e79f69d90a0219f942556a029445603fe6fa4b1159e076abbe912"
+    static let byteCount = 154_281_288
+    static let sha256 = "7e14293703a8f3a2b5bdbc438772f36c758e7cd7b317efedb762030f2306608d"
     static let remoteURL = URL(string:
-        "https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v7.aar")!
+        "https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v8.aar")!
 
     /// Earlier cleanup model files (including interrupted iOS `.partial` and Mac
     /// `.unverified` / `.unverified.partial` transfers) removed after the new model
     /// is verified in place.
     static let supersededFileNames: [String] = [
+        "simplepolish-edittagger-v7.aar",
+        "simplepolish-edittagger-v7",
         "simplepolish-edittagger-v6.aar",
         "simplepolish-edittagger-v6",
         "simplepolish-gemma3-4b-v4-Q4_K_M.gguf",

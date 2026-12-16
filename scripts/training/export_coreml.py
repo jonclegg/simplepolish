@@ -100,8 +100,8 @@ def folder_megabytes(folder):
     return sum(file.stat().st_size for file in folder.rglob("*") if file.is_file()) / 2**20
 
 
-def export(model, assets, ranker, output, float16, name=NAME):
-    bundle, compiled = output / name, output / f"{name}-compiled"
+def export(model, assets, ranker, output, float16, bundle_name=NAME):
+    bundle, compiled = output / bundle_name, output / f"{bundle_name}-compiled"
     for folder in (bundle, compiled):
         assert not assets.resolve().is_relative_to(folder.resolve()), f"--assets is inside {folder}, which this export replaces"
         if folder.exists():
@@ -145,7 +145,7 @@ def export(model, assets, ranker, output, float16, name=NAME):
     package = bundle / "SimplePolishEditTagger.mlpackage"
     converted.save(str(package))
 
-    archive = output / f"{name}.aar"
+    archive = output / f"{bundle_name}.aar"
     archive.unlink(missing_ok=True)
     subprocess.run(["aa", "archive", "-d", str(bundle), "-o", str(archive), "-a", "lzfse"], check=True)
 
