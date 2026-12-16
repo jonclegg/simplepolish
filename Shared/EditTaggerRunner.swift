@@ -148,7 +148,7 @@ final class EditTaggerRunner: @unchecked Sendable {
         working = repairModalVerbs(in: working)
         working = try capitalizePlaceNames(in: working)
         working = try applyConfusableResolution(working)
-        working = try applyGECToREdits(working, iterations: 4, minErrorProbability: 0.30, keepBias: 0.10, endsText: endsText)
+        working = try applyGECToREdits(working, iterations: 4, minErrorProbability: 0.30, keepBias: 0, endsText: endsText)
         working = SpellingEngine.postPolish(working)
         return working.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -975,7 +975,7 @@ final class EditTaggerRunner: @unchecked Sendable {
                     }
 
                     let tag = bestIdx < editTags.count ? editTags[bestIdx] : "$KEEP"
-                    chosenTags.append(pBest < 0.88 && Self.needsStrongEvidence(tag, for: word) ? "$KEEP" : tag)
+                    chosenTags.append(pBest < 0.5 && Self.needsStrongEvidence(tag, for: word) ? "$KEEP" : tag)
                 }
             }
         }
