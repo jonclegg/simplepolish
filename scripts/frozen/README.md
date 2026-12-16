@@ -94,8 +94,8 @@ weight and bar was locked on the tuning sets.
 
 Two additional frozen sets were added for this climb:
 
-- **Grammar (`build_grammar.py`, not committed):** built from FCE,
-  W&I+LOCNESS and JFLEG (all non-commercial / research licences that forbid
+- **Grammar (`build_grammar.py`, not committed):** built from FCE and
+  W&I+LOCNESS (non-commercial / research licences that forbid
   redistribution; never checked into git). `grammar-frozen.json` has 2,268
   one-mistake and clean learner sentences across 8 groups.
 - **Informal English (`build_informal.py` → `informal-{fitting,tuning,frozen}.json`):**

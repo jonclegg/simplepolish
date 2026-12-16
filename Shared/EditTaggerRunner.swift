@@ -568,7 +568,8 @@ final class EditTaggerRunner: @unchecked Sendable {
                     decision.addNearbyWord(word, score: score(of: word))
                 }
             }
-            if guessesAt[index] != nil || readings.taggedSpell[index] || lower.contains("'") {
+            let hasFollowingContractionPiece = index + 1 < words.count && Self.contractionPieces.contains(words[index + 1].lowercased())
+            if !hasFollowingContractionPiece && (guessesAt[index] != nil || readings.taggedSpell[index] || lower.contains("'")) {
                 for word in spellingEngine.nearbyContractions(for: lower) where !decision.contains(word) {
                     decision.addNearbyWord(word, score: score(of: word))
                 }
@@ -978,7 +979,7 @@ final class EditTaggerRunner: @unchecked Sendable {
                     let keepExp = exp(readLabel(lBase + Self.keepLabelId * stride2) - maxLogit)
                     let pKeep = (keepExp / max(sumExp, 1e-20)) + keepBias
                     let pBest = bestExp / max(sumExp, 1e-20)
-                    if pKeep >= pBest {
+                    if pKeep >= pBest || bestIdx == spellTagId {
                         bestIdx = Self.keepLabelId
                     }
 
@@ -992,7 +993,7 @@ final class EditTaggerRunner: @unchecked Sendable {
     }
 
     private func canApply(_ tagIndex: Int, to word: String) -> Bool {
-        guard tagIndex != spellTagId, tagIndex < editTags.count else { return false }
+        guard tagIndex < editTags.count else { return false }
         let tag = editTags[tagIndex]
         guard tag.hasPrefix("$TRANSFORM_VERB_") else { return true }
         return verbForms["\(word.lowercased())_\(tag.dropFirst("$TRANSFORM_VERB_".count))"] != nil
@@ -1011,12 +1012,13 @@ final class EditTaggerRunner: @unchecked Sendable {
         if tag.hasPrefix("$REPLACE_") {
             let replacement = String(tag.dropFirst("$REPLACE_".count))
             if articles.contains(replacement) { return word == "the" || replacement == "the" }
-            return ["in", "on", "at", "by", "from", "of", "for", "to", "with"].contains(replacement)
+            return ["in", "on", "at", "by", "from", "of", "for", "to", "with", "about", "into"].contains(replacement)
         }
         return tag.hasPrefix("$TRANSFORM_VERB_") && tag != "$TRANSFORM_VERB_VB_VBZ" && tag != "$TRANSFORM_VERB_VBZ_VB"
     }
 
     private func isProtected(_ word: String, after previous: String) -> Bool {
+        if word == "I" { return false }
         if word.contains(where: \.isNumber) || word.dropFirst().contains(where: \.isUppercase) { return true }
         let lower = word.lowercased()
         if SpellingEngine.mixedCaseBrands[lower] != nil || Self.fixedMeaning.contains(lower) { return true }

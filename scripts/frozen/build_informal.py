@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the informal English unchanged sets from GoEmotions Reddit comments.
 
-Usage: python3 scripts/frozen/build_informal.py DATA_DIRECTORY LEXICON.tsv
+Usage: python3 scripts/frozen/build_informal.py DATA_DIRECTORY LEXICON.tsv [--training-out OUT.jsonl]
 
 DATA_DIRECTORY holds `goemotions-train.tsv`, `goemotions-dev.tsv` and
 `goemotions-test.tsv` from Google Research's GoEmotions dataset (Demszky
@@ -10,10 +10,13 @@ https://github.com/google-research/google-research/tree/master/goemotions).
 LEXICON.tsv is the bundle's English word list.
 
 It writes `informal-fitting.json`, `informal-tuning.json` and
-`informal-frozen.json` into DATA_DIRECTORY, each holding clean single-sentence
-informal Reddit lines that contain real slang or casual abbreviations and must
-be left unchanged. Every split choice is made from a SHA-256 hash of the text,
-so the same downloads give the same files.
+`informal-frozen.json` into `scripts/frozen/`, each holding clean
+single-sentence informal Reddit lines that contain real slang or casual
+abbreviations and must be left unchanged. With `--training-out OUT.jsonl`,
+it also writes the remaining clean disjoint informal sentences as
+`{"noisy": text, "clean": text}` pairs for `train.py`. Every split choice is
+made from a SHA-256 hash of the text, so the same downloads give the same
+files.
 """
 import collections
 import hashlib
@@ -115,6 +118,13 @@ def main():
         rows = [{"group": "informal-unchanged", "input": text, "expected": text, "errors": []} for text in group]
         (output_directory / f"informal-{name}.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False))
         print(f"informal-{name}.json: {len(rows)} sentences")
+    if "--training-out" in sys.argv:
+        training_path = pathlib.Path(sys.argv[sys.argv.index("--training-out") + 1])
+        training_sentences = sentences[PER_SPLIT * 3:]
+        with open(training_path, "w") as out:
+            for text in training_sentences:
+                out.write(json.dumps({"noisy": text, "clean": text}, ensure_ascii=False) + "\n")
+        print(f"{training_path.name}: {len(training_sentences)} disjoint clean informal training sentences")
     tally = collections.Counter(
         word for text in sentences[:PER_SPLIT * 3]
         for word in set(re.findall(r"[a-z]+", text.lower())) & INFORMAL_WORDS

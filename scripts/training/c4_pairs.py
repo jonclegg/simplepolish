@@ -15,13 +15,33 @@ grammar-pairs.jsonl.
 """
 import difflib
 import json
+import pathlib
 import re
 import sys
 
+FROZEN = pathlib.Path(__file__).parent.parent / "frozen"
 SMALL_WORDS = set("""a an the this that these those am is are was were be been being have has had do does did will would
     can could should may might must i me my he him his she her it its we us our they them their you your who whom which
     what in on at to for of with by from about into than then as and or but if so not n't 's 're 've 'm 'll 'd there""".split())
+INFORMAL_WORDS = set("""lol lmao rofl omg tbh imo imho idk btw smh fyi asap rn af wtf wth tf ngl irl dm dms pm nvm brb ttyl
+    gonna wanna gotta kinda sorta outta dunno ya nah nope yep yup yea yeah ugh meh aww haha hahaha hehe
+    dude bro bruh fam homie bestie noob yolo mid cap sus lit vibe vibes salty lowkey highkey flex ghosted
+    cuz bc tho thru prolly def defo fav fave prod dev devs repo repos pics pic vid vids info stats specs
+    congrats props legit totes hella stoked bummed hyped chill dope sick rad retro mod mods admin admins
+    meme memes selfie selfies ok okay pls plz thx ty np gg op oc tldr""".split())
 MOST_DIFFERENCES = 3
+
+
+def held_out():
+    words, sentences = set(), set()
+    for split in ("held-out", "tuning", "fitting"):
+        words_file = FROZEN / f"{split}-words.txt"
+        if words_file.exists():
+            words.update(line.strip().lower() for line in words_file.read_text().splitlines() if line.strip())
+        sentences_file = FROZEN / f"{split}-sentences.txt"
+        if sentences_file.exists():
+            sentences.update(line.strip().lower() for line in sentences_file.read_text().splitlines() if line.strip())
+    return words, sentences
 
 
 def split_words(text):
@@ -48,6 +68,7 @@ def small(before, after):
 
 def main():
     kept = seen = 0
+    held_words, held_sentences = held_out()
     with open(sys.argv[1], encoding="utf-8", errors="replace") as source, open(sys.argv[2], "w") as out:
         for line in source:
             seen += 1
@@ -58,6 +79,14 @@ def main():
             if noisy == clean or not clean.isascii() or not noisy.isascii() or "http" in clean or "@" in clean:
                 continue
             if not clean[:1].isupper() or clean[-1:] not in ".?!":
+                continue
+            if clean.strip().lower() in held_sentences or noisy.strip().lower() in held_sentences:
+                continue
+            noisy_words = set(re.findall(r"[a-z]+", noisy.lower()))
+            clean_words = set(re.findall(r"[a-z]+", clean.lower()))
+            if (noisy_words - clean_words) & INFORMAL_WORDS:
+                continue
+            if (clean_words - noisy_words) & held_words:
                 continue
             typed, meant = split_words(noisy), split_words(clean)
             if not 5 <= len(meant) <= 40:

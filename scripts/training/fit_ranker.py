@@ -114,7 +114,13 @@ def main():
 
     limits = json.loads(os.environ.get("KEPT", "{}"))
     if sets["--shipped"]:
-        shipped_bar = json.load(open(sets["--shipped"][0]))["bar"]
+        shipped = json.load(open(sets["--shipped"][0]))
+        shipped_width = len(shipped["nets"][0]["a_weight"][0])
+        current_width = fitting[0][3].shape[1]
+        assert shipped_width == current_width, (
+            f"--shipped ranker expects {shipped_width} numbers, but candidates have {current_width}; pass KEPT instead"
+        )
+        shipped_bar = shipped["bar"]
         for cases, words in tuning:
             shares, clean = results(cases, words, lambda word: word[4], shipped_bar)
             print("shipped network:", {group: round(share, 3) for group, share in sorted(shares.items())})

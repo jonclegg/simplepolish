@@ -43,7 +43,7 @@
   across four `us-east-1` runs (`gector-8a`, `gector-8`, `gector-9`,
   `gector-10`); all fleets and launch templates were deleted after each run.
   Non-commercial / research-only sources used: `gector-roberta-base-5k`
-  starting weights, plus FCE, W&I+LOCNESS and JFLEG learner corpora (never
+  starting weights, plus FCE and W&I+LOCNESS learner corpora (never
   committed to git). Additional public datasets used: C4_200M (CC BY 4.0)
   and GoEmotions (Apache 2.0).
 

@@ -5,11 +5,12 @@ Usage: python3 scripts/training/train.py --work DIRECTORY --store PLACE [options
 
 DIRECTORY holds pairs.jsonl, verb-form-vocab.txt, a clone of
 https://github.com/gotutiyan/gector (MIT) in gector-repo/, and optionally
-grammar-rows.jsonl (rows of {"tokens", "tags"} made for v6) and
+grammar-rows.jsonl (rows of {"tokens", "tags"} made for v6),
 grammar-pairs.jsonl (learners' sentences and their corrections, from
-scripts/frozen/build_grammar.py) and c4-pairs.jsonl (small corrections of
-web text, from c4_pairs.py). PLACE is an s3:// prefix or a folder;
-checkpoints and test results are saved there.
+scripts/frozen/build_grammar.py), c4-pairs.jsonl (small corrections of
+web text, from c4_pairs.py), and informal-pairs.jsonl (clean informal
+sentences, from scripts/frozen/build_informal.py). PLACE is an s3:// prefix
+or a folder; checkpoints and test results are saved there.
 
 The model is RoBERTa-base with three outputs for each word:
   a tag     keep, delete, append a word, change case or verb form (the 5,000
@@ -289,20 +290,21 @@ class Pairs(torch.utils.data.Dataset):
         rng = random.Random(index)
         clean = None
         roll = rng.random()
+        rows_share = GRAMMAR_ROW_SHARE if self.grammar_rows else 0
         learners = LEARNER_SHARE if self.learner_pairs else 0
         web = C4_SHARE if self.c4_pairs else 0
         informal = INFORMAL_SHARE if self.informal_pairs else 0
-        if self.grammar_rows and roll < GRAMMAR_ROW_SHARE:
+        if rows_share and roll < rows_share:
             row = json.loads(rng.choice(self.grammar_rows))
             typed, tags, words = row["tokens"], row["tags"], [None] * len(row["tokens"])
         else:
-            if roll < GRAMMAR_ROW_SHARE + learners:
+            if roll < rows_share + learners:
                 pair = json.loads(rng.choice(self.learner_pairs))
-            elif roll < GRAMMAR_ROW_SHARE + learners + web:
+            elif roll < rows_share + learners + web:
                 pair = json.loads(rng.choice(self.c4_pairs))
-            elif roll < GRAMMAR_ROW_SHARE + learners + web + informal:
+            elif roll < rows_share + learners + web + informal:
                 pair = json.loads(rng.choice(self.informal_pairs))
-            elif learners and len(self.grammar_kind) and roll < GRAMMAR_ROW_SHARE + learners + web + informal + GRAMMAR_KIND_SHARE:
+            elif learners and len(self.grammar_kind) and roll < rows_share + learners + web + informal + GRAMMAR_KIND_SHARE:
                 pair = self.pair(int(rng.choice(self.grammar_kind)))
             else:
                 pair = self.pair(index)

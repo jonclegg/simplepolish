@@ -42,10 +42,11 @@ score; the average of several copies) scores every candidate. The best one
 replaces the typed word when its score is above a bar.
 
 The network and the bar are `spelling_ranker.json` in the model bundle.
-`features` in `scripts/training/combine.py` and
-`scripts/training/ranker_experiment.py` are the Python reference.
-`EditTaggerRunner.spellingDecisions` gathers the same numbers in the app
-and `Shared/SpellingDecision.swift` scores them.
+`EditTaggerRunner.spellingDecisions` gathers all 43 numbers in the app,
+`Shared/SpellingDecision.swift` scores them, and `scripts/training/fit_ranker.py`
+fits the network directly from the app's candidate dumps (`features` in
+`scripts/training/combine.py` and `scripts/training/ranker_experiment.py`
+are the earlier 40-number Python reference).
 `scripts/training/export_coreml.py` builds the bundle from trained weights
 and a fitted network; `scripts/evaluate-bundle.sh` scores it.
 

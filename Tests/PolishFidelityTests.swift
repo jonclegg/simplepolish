@@ -100,6 +100,25 @@ final class PolishFidelityTests: XCTestCase {
         XCTAssertTrue(engine.nearbyContractions(for: "dont't").contains("didn't"))
     }
 
+    func testCandidatesToTryInPlaceRespectsAppleRankTypedAndZeroLimit() {
+        var decision = SpellingDecision(typed: "procomg", taggedByModel: true, flaggedByApple: true, spellTag: 0, errorFlag: 0,
+                                        keepTag: 0, noErrorElsewhere: 0, typedWordScore: nil, common: nil)
+        // Insert typed word and lower-ranked Apple guesses before Apple's rank-0 guess.
+        decision.addModelWord("procomg", score: -1)
+        decision.addModelWord("promo", score: -2)
+        decision.addModelWord("probing", score: -3)
+        decision.addModelWord("pruning", score: -4)
+        decision.addAppleGuess("promo", rank: 3, score: -2)
+        decision.addAppleGuess("probing", rank: 2, score: -3)
+        decision.addAppleGuess("pruning", rank: 1, score: -4)
+        decision.addAppleGuess("pricing", rank: 0, score: nil)
+
+        XCTAssertEqual(decision.candidatesToTryInPlace(modelWords: 8, nearbyWords: 6, most: 0), [])
+        let picked = decision.candidatesToTryInPlace(modelWords: 8, nearbyWords: 6, most: 3).map { decision.candidates[$0].word }
+        XCTAssertEqual(picked.first, "pricing")
+        XCTAssertFalse(picked.contains("procomg"))
+    }
+
     func testSoundPairs() {
         XCTAssertTrue(SpellingEngine.soundPair("flour", "flower"))
         XCTAssertTrue(SpellingEngine.soundPair("flower", "flour"))

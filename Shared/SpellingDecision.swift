@@ -11,7 +11,7 @@ import Foundation
 /// ships in the model bundle as `spelling_ranker.json`. A new signal is a new
 /// property here, a new entry in `numbers(for:rank:)` and a refitted network.
 struct SpellingDecision {
-    /// The average of several small networks, each 40 numbers -> tanh layer -> one score.
+    /// The average of several small networks, each 43 numbers -> tanh layer -> one score.
     struct Ranker: Decodable {
         struct Network: Decodable {
             let firstWeights: [[Double]]
@@ -163,26 +163,29 @@ struct SpellingDecision {
     /// words), the closest words on a QWERTY keyboard, then the model's likeliest
     /// and nearby words up to `most`.
     func candidatesToTryInPlace(modelWords: Int, nearbyWords: Int, most: Int) -> [Int] {
+        guard most > 0 else { return [] }
         let lowerTyped = typed.lowercased()
+        let eligible = candidates.indices.filter { candidates[$0].word != typed }
         let keyboardDistances = candidates.map {
             SpellingEngine.qwertyDamerauDistance(lowerTyped, $0.word.lowercased(), maxCost: 6.0)
         }
-        let apple = candidates.indices.filter { candidates[$0].appleRank != nil }
-        let byBlank = candidates.indices.filter { candidates[$0].blank != nil }
+        let apple = eligible.filter { candidates[$0].appleRank != nil }
+            .sorted { (candidates[$0].appleRank!, $0) < (candidates[$1].appleRank!, $1) }
+        let byBlank = eligible.filter { candidates[$0].blank != nil }
             .sorted { (candidates[$0].blank!.score, $1) > (candidates[$1].blank!.score, $0) }
-        let byKeyboard = candidates.indices.sorted { left, right in
+        let byKeyboard = eligible.sorted { left, right in
             if keyboardDistances[left] != keyboardDistances[right] {
                 return keyboardDistances[left] < keyboardDistances[right]
             }
             return left < right
         }
-        let byScore = candidates.indices.sorted { (candidates[$0].modelScore ?? -99, $1) > (candidates[$1].modelScore ?? -99, $0) }
-        let nearby = candidates.indices.filter { candidates[$0].isNearbyWord }
+        let byScore = eligible.sorted { (candidates[$0].modelScore ?? -99, $1) > (candidates[$1].modelScore ?? -99, $0) }
+        let nearby = eligible.filter { candidates[$0].isNearbyWord }
             .sorted { (candidates[$0].likeness, $1) > (candidates[$1].likeness, $0) }
         var tried: [Int] = []
         let order = Array(apple.prefix(3)) + Array(byBlank.prefix(3)) + Array(byKeyboard.prefix(2))
             + Array(apple.dropFirst(3)) + Array(byScore.prefix(modelWords)) + Array(nearby.prefix(nearbyWords))
-        for index in order where candidates[index].word != typed && !tried.contains(index) {
+        for index in order where !tried.contains(index) {
             tried.append(index)
             if tried.count == most { break }
         }

@@ -8,9 +8,9 @@
 # uploaded, to train on the same pairs without having them on this computer.
 # With GRAMMAR_DATA set to the folder scripts/frozen/build_grammar.py wrote
 # into, its learners' sentences are trained on and its grammar tuning set is
-# scored during the run; so are the web corrections in c4-pairs.jsonl, if
-# c4_pairs.py wrote that file there. With TYPES set ("g4dn.xlarge"), only those machine
-# types are used.
+# scored during the run; so are c4-pairs.jsonl (from c4_pairs.py) and
+# informal-pairs.jsonl (from scripts/frozen/build_informal.py), if present
+# there. With TYPES set ("g4dn.xlarge"), only those machine types are used.
 #
 # Needs AWS_PROFILE set, GPU spot capacity allowed in REGION, and the
 # instance profile "allow-s3-access". Everything the run produces goes to

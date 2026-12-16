@@ -129,14 +129,30 @@ def main():
         chosen, _ = cases(paths)
         (data / f"grammar-{name}.json").write_text(json.dumps(chosen, indent=1, ensure_ascii=False))
         print(name, len(chosen), dict(collections.Counter(case["group"] for case in chosen)))
-    # Whole sentences with all their mistakes, for training. The fitting set's sentences are left out.
-    fitting = {case["expected"] for case in json.loads((data / "grammar-fitting.json").read_text())}
+    # Whole sentences with all their mistakes, for training. Sentences in any
+    # evaluation split (fitting, tuning, frozen) and held-out spelling words are left out.
+    excluded = set()
+    for name in sets:
+        excluded.update(case["expected"].strip().lower() for case in json.loads((data / f"grammar-{name}.json").read_text()))
+    frozen_dir = pathlib.Path(__file__).parent
+    held_words = set()
+    for split in ("held-out", "tuning", "fitting"):
+        words_file = frozen_dir / f"{split}-words.txt"
+        if words_file.exists():
+            held_words.update(line.strip().lower() for line in words_file.read_text().splitlines() if line.strip())
     _, pairs = cases([fce / "fce.train.gold.bea19.m2", wi / "ABC.train.gold.bea19.m2"])
-    pairs = [pair for pair in pairs if pair["clean"] not in fitting]
+    filtered_pairs = []
+    for pair in pairs:
+        if pair["clean"].strip().lower() in excluded:
+            continue
+        changed_targets = set(re.findall(r"[a-z]+", pair["clean"].lower())) - set(re.findall(r"[a-z]+", pair["noisy"].lower()))
+        if changed_targets & held_words:
+            continue
+        filtered_pairs.append(pair)
     with open(data / "grammar-pairs.jsonl", "w") as file:
-        for pair in pairs:
+        for pair in filtered_pairs:
             file.write(json.dumps(pair, ensure_ascii=False) + "\n")
-    print("pairs", len(pairs), "with a mistake", sum(pair["noisy"] != pair["clean"] for pair in pairs))
+    print("pairs", len(filtered_pairs), "with a mistake", sum(pair["noisy"] != pair["clean"] for pair in filtered_pairs))
 
 
 if __name__ == "__main__":
