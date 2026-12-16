@@ -8,7 +8,8 @@
 # uploaded, to train on the same pairs without having them on this computer.
 # With GRAMMAR_DATA set to the folder scripts/frozen/build_grammar.py wrote
 # into, its learners' sentences are trained on and its grammar tuning set is
-# scored during the run. With TYPES set ("g4dn.xlarge"), only those machine
+# scored during the run; so are the web corrections in c4-pairs.jsonl, if
+# c4_pairs.py wrote that file there. With TYPES set ("g4dn.xlarge"), only those machine
 # types are used.
 #
 # Needs AWS_PROFILE set, GPU spot capacity allowed in REGION, and the
@@ -45,6 +46,7 @@ aws s3 sync "$here/../frozen" "$store/code/scripts/frozen" --exclude "*" --inclu
 if [[ -n ${GRAMMAR_DATA:-} ]]; then
   aws s3 cp "$GRAMMAR_DATA/grammar-pairs.jsonl" "$store/code/grammar-pairs.jsonl" --only-show-errors
   aws s3 cp "$GRAMMAR_DATA/grammar-tuning.json" "$store/code/scripts/frozen/grammar-tuning.json" --only-show-errors
+  if [[ -f $GRAMMAR_DATA/c4-pairs.jsonl ]]; then aws s3 cp "$GRAMMAR_DATA/c4-pairs.jsonl" "$store/code/c4-pairs.jsonl" --only-show-errors; fi
 fi
 
 user_data=$(sed -e "s|__STORE__|$store|" -e "s|__DATA__|$data|" -e "s|__DEADLINE__|$deadline|" \

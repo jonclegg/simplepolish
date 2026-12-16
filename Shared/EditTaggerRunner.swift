@@ -960,7 +960,9 @@ final class EditTaggerRunner: @unchecked Sendable {
                         if tagIdx == Self.oovLabelId { continue }
                         let e = exp(readLabel(lBase + tagIdx * stride2) - maxLogit)
                         sumExp += e
-                        if tagIdx != Self.keepLabelId && e > bestExp {
+                        // The best edit is one that can be made: not the spelling tag, which the
+                        // spelling stage has already decided, and not a verb form this verb doesn't have.
+                        if tagIdx != Self.keepLabelId && e > bestExp && canApply(tagIdx, to: word) {
                             bestExp = e
                             bestIdx = tagIdx
                         }
@@ -972,14 +974,20 @@ final class EditTaggerRunner: @unchecked Sendable {
                         bestIdx = Self.keepLabelId
                     }
 
-                    // The spelling stage has already decided the words tagged $SPELL.
-                    let tag = bestIdx < editTags.count && bestIdx != spellTagId ? editTags[bestIdx] : "$KEEP"
+                    let tag = bestIdx < editTags.count ? editTags[bestIdx] : "$KEEP"
                     chosenTags.append(pBest < 0.88 && Self.needsStrongEvidence(tag, for: word) ? "$KEEP" : tag)
                 }
             }
         }
 
         return chosenTags
+    }
+
+    private func canApply(_ tagIndex: Int, to word: String) -> Bool {
+        guard tagIndex != spellTagId, tagIndex < editTags.count else { return false }
+        let tag = editTags[tagIndex]
+        guard tag.hasPrefix("$TRANSFORM_VERB_") else { return true }
+        return verbForms["\(word.lowercased())_\(tag.dropFirst("$TRANSFORM_VERB_".count))"] != nil
     }
 
     // Don't rewrite tense or add a word just because part of a sentence

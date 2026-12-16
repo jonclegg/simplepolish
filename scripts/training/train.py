@@ -7,7 +7,8 @@ DIRECTORY holds pairs.jsonl, verb-form-vocab.txt, a clone of
 https://github.com/gotutiyan/gector (MIT) in gector-repo/, and optionally
 grammar-rows.jsonl (rows of {"tokens", "tags"} made for v6) and
 grammar-pairs.jsonl (learners' sentences and their corrections, from
-scripts/frozen/build_grammar.py). PLACE is an s3:// prefix or a folder;
+scripts/frozen/build_grammar.py) and c4-pairs.jsonl (small corrections of
+web text, from c4_pairs.py). PLACE is an s3:// prefix or a folder;
 checkpoints and test results are saved there.
 
 The model is RoBERTa-base with three outputs for each word:
@@ -51,6 +52,7 @@ SPELL = "$SPELL"
 MAXIMUM_PIECES = 128
 GRAMMAR_ROW_SHARE = 0.08
 LEARNER_SHARE = 0.15  # share of examples that are a learner's real sentence, when grammar-pairs.jsonl is there
+C4_SHARE = 0.15  # share that are a small correction of web text, when c4-pairs.jsonl is there
 GRAMMAR_KIND_SHARE = 0.12  # share that are generated pairs with a grammar mistake, on top of their natural share
 GRAMMAR_KINDS = [b'"agreement"', b'"verb form"', b'"article"', b'"missing word"', b'"doubled word"']
 BLANK_SHARE = 0.15
@@ -268,6 +270,7 @@ class Pairs(torch.utils.data.Dataset):
         rows, learners = work / "grammar-rows.jsonl", work / "grammar-pairs.jsonl"
         self.grammar_rows = rows.read_text().splitlines() if rows.exists() else []
         self.learner_pairs = learners.read_text().splitlines() if learners.exists() else []
+        self.c4_pairs = (work / "c4-pairs.jsonl").read_text().splitlines() if (work / "c4-pairs.jsonl").exists() else []
         self.tokenizer, self.labels, self.verb_forms = tokenizer, labels, verb_forms
         self.file = None
 
@@ -285,13 +288,16 @@ class Pairs(torch.utils.data.Dataset):
         clean = None
         roll = rng.random()
         learners = LEARNER_SHARE if self.learner_pairs else 0
+        web = C4_SHARE if self.c4_pairs else 0
         if self.grammar_rows and roll < GRAMMAR_ROW_SHARE:
             row = json.loads(rng.choice(self.grammar_rows))
             typed, tags, words = row["tokens"], row["tags"], [None] * len(row["tokens"])
         else:
             if roll < GRAMMAR_ROW_SHARE + learners:
                 pair = json.loads(rng.choice(self.learner_pairs))
-            elif learners and len(self.grammar_kind) and roll < GRAMMAR_ROW_SHARE + learners + GRAMMAR_KIND_SHARE:
+            elif roll < GRAMMAR_ROW_SHARE + learners + web:
+                pair = json.loads(rng.choice(self.c4_pairs))
+            elif learners and len(self.grammar_kind) and roll < GRAMMAR_ROW_SHARE + learners + web + GRAMMAR_KIND_SHARE:
                 pair = self.pair(int(rng.choice(self.grammar_kind)))
             else:
                 pair = self.pair(index)
@@ -499,7 +505,7 @@ def main():
         threading.Thread(target=watch_for_reclaim, args=(stop,), daemon=True).start()
     pairs = Pairs(work, tokenizer, labels, verb_forms)
     log(f"{len(pairs):,} pairs ({len(pairs.grammar_kind):,} with a grammar mistake), {len(pairs.grammar_rows):,} grammar rows, "
-        f"{len(pairs.learner_pairs):,} learners' sentences, {sum(p.numel() for p in model.parameters()):,} numbers, on {device}")
+        f"{len(pairs.learner_pairs):,} learners' sentences, {len(pairs.c4_pairs):,} web corrections, {sum(p.numel() for p in model.parameters()):,} numbers, on {device}")
     if step == 0:  # where the model starts, to compare with
         test(model, tokenizer, labels, apply_tags, device, arguments.test_limit, work, store, step)
     loader = torch.utils.data.DataLoader(pairs, batch_sampler=Batches(len(pairs), arguments.batch, step, arguments.steps),
