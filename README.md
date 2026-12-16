@@ -41,9 +41,9 @@ paragraph breaks.
 | Lives in         | Any app's keyboard switcher                        | The menu bar                                                  |
 | Needs            | iOS 17+                                            | Apple Silicon, macOS 14+                                      |
 
-Both apps run **SimplePolish v7** (147 MB download) with the same spelling,
+Both apps run **SimplePolish v8** (147 MB download) with the same spelling,
 grammar, punctuation and paragraph rules. An install with an older cleanup
-model downloads v7 once; the old model is removed once v7 is installed (on Mac, download it in
+model downloads v8 once; the old model is removed once v8 is installed (on Mac, download it in
 Settings > Cleanup).
 
 ## Private by design
@@ -59,26 +59,34 @@ Settings > Cleanup).
 
 ## How good is the cleanup?
 
-Measured on a test set built from published collections of real mistakes
-(phone typing from the ITE study, Wikipedia's common misspellings and
-TOEFL-Spell). No rule or model was tuned against it; see
-[scripts/frozen](scripts/frozen/README.md). The v7 column is the app's own
-pipeline run on a Mac.
+Measured on frozen test sets built from published collections of real mistakes
+(phone typing from the ITE study, Wikipedia's common misspellings,
+TOEFL-Spell, learner grammar corpora, and GoEmotions Reddit sentences). No
+rule or model was tuned against them; see
+[scripts/frozen](scripts/frozen/README.md). The v8 and v7 columns are the
+app's own pipeline run on a Mac.
 
-| | SimplePolish v7 (147 MB) | SimplePolish 4B (2.49 GB, earlier Mac model) | SimplePolish v6 |
+| | SimplePolish v8 (147 MB) | SimplePolish v7 (147 MB) | SimplePolish 4B (2.49 GB, earlier Mac model) |
 | --- | --- | --- | --- |
-| Phone typing mistakes fixed | 74.7% | 69.9% | 50.5% |
-| Badly wrong words fixed | 128 of 362 | 81 of 362 | 27 of 362 |
-| Wikipedia misspellings fixed | 94.9% | 97.4% | 92.9% |
-| Learners' misspellings fixed | 92.0% | 94.1% | 90.2% |
-| Correct text left unchanged | 98.6% | 97.4% | 97.9% |
+| Phone typing mistakes fixed | 73.9% | 74.7% | 69.9% |
+| Badly wrong words fixed | 142 of 362 (39.2%) | 128 of 362 (35.4%) | 81 of 362 (22.4%) |
+| Wikipedia misspellings fixed | 93.8% | 94.9% | 97.4% |
+| Learners' misspellings fixed | 93.7% | 92.0% | 94.1% |
+| Correct text left unchanged | 97.4% | 98.6% | 97.4% |
+| Informal Reddit sentences left unchanged | 95.0% (285 of 300) | — | — |
 
-v7 is a RoBERTa-base edit tagger trained on real typing mistakes. It works
-with the system spell checker: for each doubtful word it weighs the
-checker's guesses and its own against the sentence. How it was trained is
-in [scripts/training](scripts/training/README.md). Speed and memory have
-been measured on a Mac (about 87 ms a sentence, 53 MiB), not yet on an
-iPhone.
+On the held-out learner grammar frozen set, v8 fixes 68.7% of agreement
+mistakes, 60.5% of verb-form mistakes, 54.8% of noun-number mistakes, 51.8%
+of article mistakes, 33.5% of preposition mistakes, and leaves 93.5% of
+clean learner sentences unchanged.
+
+v8 is a RoBERTa-base edit tagger trained on real typing mistakes, learner
+grammar pairs, web corrections, and clean informal text. It works with the
+system spell checker: for each doubtful word it weighs the checker's guesses,
+keyboard/phonetic matches, and its own predictions against the sentence. How
+it was trained is in [scripts/training](scripts/training/README.md). Speed
+and memory have been measured on a Mac (about 77 ms a sentence, 57 MiB), not
+yet on an iPhone.
 
 The model starts from
 [gotutiyan/gector-roberta-base-5k](https://huggingface.co/gotutiyan/gector-roberta-base-5k),

@@ -10,6 +10,7 @@ import Foundation
 //                           case, a list of [word, guesses]) in place of asking NSSpellChecker
 //   --candidates OUT.json   with --spelling-only, also write every looked-at word's candidates, their
 //                           numbers and scores for the first 300 cases, as ranker_experiment.py does
+//   --every-case            with --candidates, write them for every case: what fit_ranker.py reads
 @main
 struct RunEnglish {
     static func main() async throws {
@@ -23,7 +24,8 @@ struct RunEnglish {
         let applePath = option("--apple")
         let candidatesPath = option("--candidates")
         let spellingOnly = arguments.contains("--spelling-only")
-        arguments.removeAll { $0 == "--spelling-only" }
+        let everyCase = arguments.contains("--every-case")
+        arguments.removeAll { $0 == "--spelling-only" || $0 == "--every-case" }
         precondition(arguments.count == 4, "Expected a compiled model directory, a JSON test set and an output path")
         let data = try Data(contentsOf: URL(fileURLWithPath: arguments[2]))
         let cases = try JSONSerialization.jsonObject(with: data) as! [[String: Any]]
@@ -42,7 +44,7 @@ struct RunEnglish {
                 let text = SpellingEngine.restoreMissingApostrophes(in: input)
                 let guesses = await MainActor.run { SpellingEngine.appleSpellGuesses(for: text) }
                 outputs.append(try runner.applySpelling(text, appleGuesses: guesses))
-                if candidatesPath != nil, number < 300 {
+                if candidatesPath != nil, everyCase || number < 300 {
                     for var word in try runner.spellingCandidateReport(text, appleGuesses: guesses) {
                         word["case"] = number
                         candidates.append(word)

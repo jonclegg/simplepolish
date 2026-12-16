@@ -1,5 +1,48 @@
 # Release log
 
+## 2026-12-16 — SimplePolish v8: basic grammar, severe spelling, and informal-text preservation ([#28](https://github.com/jonclegg/simplepolish/pull/28))
+
+- **For users:** upgrades the on-device cleanup model to **SimplePolish v8**
+  (`gector-10`, 163.8 MB compiled, 147 MB archive) and updates the Swift
+  spelling/grammar pipeline so Polish and Record fix basic English grammar
+  and badly misspelled words while leaving casual informal writing alone
+  (`lol`, `tbh`, `gonna`, `kinda`, `dude`, `nah`, etc.). Existing iPhone
+  installs download v8 automatically on next launch and remove v7 after
+  verification; Mac users click Download once in Settings > Cleanup.
+  - **Spelling frozen set (3,085 sentences, 77.5 ms/sentence vs 87 ms on v7):**
+    fixes **142 of 362 (39.2%)** badly misspelled phone words (v7: 128,
+    35.4%; Mac 4B: 81, 22.4%), **93.7%** of TOEFL-Spell (v7: 92.0%),
+    **73.9%** of phone typing (v7: 74.7%; 4B: 69.9%), **93.8%** of
+    Wikipedia misspellings (v7: 94.9%), and leaves **97.4%** of clean text
+    and **94.5%** of clean phone text alone (v7: 98.6% / 93.9%).
+  - **Grammar frozen set (2,268 sentences, 75.0 ms/sentence):** fixes
+    **68.7%** agreement, **51.8%** articles, **54.8%** noun number,
+    **33.5%** prepositions, **60.5%** verb form, **15.9%** verb tense,
+    **36.3%** word form, and leaves **93.5%** of clean learner sentences
+    unchanged (on the grammar tuning set, shipped v7 fixed 29.5% agreement,
+    3.8% articles, 7.5% prepositions and 26.2% verb form).
+  - **Informal frozen set (300 Reddit sentences from GoEmotions, 44.2 ms/sentence):**
+    leaves **285 of 300 (95.0%)** unchanged.
+  - **Hand-written sets (exact matches):** 273/300 on `english-300` (v7:
+    262, 4B: 256), 243/250 on `english-250` (v7: 241), 153/160 on
+    `english-160` (v7: 150, 4B: 151), 106/112 on `spelling-development`,
+    70/72 on `english-development` (v7: 67), 60/62 on `sentence-endings`,
+    and 196/204 on `context-spelling` (v7: 195). Peak Mac footprint: 57.4 MiB.
+- **Operator:** run `xcodegen generate` in the repo root and in `Mac/`.
+  The v8 archive (`simplepolish-edittagger-v8.aar`, `154,281,288` bytes,
+  SHA-256 `7e14293703a8f3a2b5bdbc438772f36c758e7cd7b317efedb762030f2306608d`)
+  is hosted at `https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v8.aar`.
+  `simplepolish-edittagger-v7.aar` remains untouched on CloudFront so
+  existing v7 installs (which expect a 40-input spelling network) continue
+  to work until updated; v8 installs remove v7 automatically once verified.
+- **Cost and licences:** training cost about **$2.60** of AWS spot GPU time
+  across four `us-east-1` runs (`gector-8a`, `gector-8`, `gector-9`,
+  `gector-10`); all fleets and launch templates were deleted after each run.
+  Non-commercial / research-only sources used: `gector-roberta-base-5k`
+  starting weights, plus FCE and W&I+LOCNESS learner corpora (never
+  committed to git). Additional public datasets used: C4_200M (CC BY 4.0)
+  and GoEmotions (Apache 2.0).
+
 ## 2026-12-15 — SimplePolish v7 on iPhone and Mac ([#26](https://github.com/jonclegg/simplepolish/pull/26), [#27](https://github.com/jonclegg/simplepolish/pull/27))
 
 - **For users:** the keyboard and the Mac app use a new cleanup model, v7,

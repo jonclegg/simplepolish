@@ -1,6 +1,6 @@
 # How spelling corrections are chosen
 
-SimplePolish uses one downloaded model, v7, for spelling, grammar and word
+SimplePolish uses one downloaded model, v8, for spelling, grammar and word
 choice. No message history is used to train the app.
 
 The model reads the sentence once and gives each word a tag. One tag,
@@ -15,7 +15,10 @@ A looked-at word's candidates are:
 - Apple's guesses (up to eight),
 - nearby words from the word list: those that become the same letters as
   the typed word after taking up to two letters out of each (one, for words
-  of four letters or fewer), and are at least 0.6 alike.
+  of four letters or fewer) and are at least 0.6 alike, plus words close on
+  a QWERTY keyboard, longer words sharing a four-letter start, words with
+  the same consonant sound, and common contractions close on a QWERTY
+  keyboard.
 
 For each candidate the keyboard collects what the model says about it:
 
@@ -23,22 +26,27 @@ For each candidate the keyboard collects what the model says about it:
 - how well it fills the gap when the typed word is blanked out, which also
   scores words longer than one vocabulary piece (one model pass for each
   length in pieces, up to six),
-- for up to 8 candidates, what the model makes of the sentence with the
-  candidate put in: whether it would keep the word, and whether the word
-  and the rest of the sentence still look wrong (one model pass each).
+- for up to 8 candidates (budgeted across Apple's top guesses, the top
+  blank-fillers, the closest words on a QWERTY keyboard, and then the
+  remaining model and nearby words), what the model makes of the sentence
+  with the candidate put in: whether it would keep the word, and whether
+  the word and the rest of the sentence still look wrong (one model pass
+  each).
 
 These, with how alike the candidate and the typed word are (Python's
-`difflib` ratio, and how many letters they share at each end), how common
-each is in the word list, and Apple's ranking, make 40 numbers. A small
-network (40 numbers, 16 hidden units, one score; the average of several
-copies) scores every candidate. The best one replaces the typed word when
-its score is above a bar.
+`difflib` ratio, how many letters they share at each end, raw and
+length-normalized QWERTY keyboard distance, and whether they share a
+consonant-sound key), how common each is in the word list, and Apple's
+ranking, make 43 numbers. A small network (43 numbers, 16 hidden units, one
+score; the average of several copies) scores every candidate. The best one
+replaces the typed word when its score is above a bar.
 
 The network and the bar are `spelling_ranker.json` in the model bundle.
-`features` in `scripts/training/combine.py` and
-`scripts/training/ranker_experiment.py` are the Python reference.
-`EditTaggerRunner.spellingDecisions` gathers the same numbers in the app
-and `Shared/SpellingDecision.swift` scores them.
+`EditTaggerRunner.spellingDecisions` gathers all 43 numbers in the app,
+`Shared/SpellingDecision.swift` scores them, and `scripts/training/fit_ranker.py`
+fits the network directly from the app's candidate dumps (`features` in
+`scripts/training/combine.py` and `scripts/training/ranker_experiment.py`
+are the earlier 40-number Python reference).
 `scripts/training/export_coreml.py` builds the bundle from trained weights
 and a fitted network; `scripts/evaluate-bundle.sh` scores it.
 
@@ -91,10 +99,10 @@ for suite in scripts/{spelling-development,english-development,sentence-endings,
 done
 ```
 
-Set `COMPILED_MODEL_DIRECTORY` to the `simplepolish-edittagger-v7-compiled`
+Set `COMPILED_MODEL_DIRECTORY` to the `simplepolish-edittagger-v8-compiled`
 folder `export_coreml.py` writes. The evaluator reports exact matches
 separately for corrections and unchanged text, and prints each mismatch.
-These are development examples written while v6's rules were tuned, so v7
+These are development examples written while v6's rules were tuned, so v8
 does not match all of them. `scripts/frozen/README.md` has the test set
 nothing is tuned against, and how to score it.
 

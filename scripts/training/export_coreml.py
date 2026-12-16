@@ -4,11 +4,11 @@
 Usage: python3 scripts/training/export_coreml.py WEIGHTS OUTPUT_DIRECTORY --assets BUNDLE --ranker RANKER.json [options]
 
 WEIGHTS is the state dict train.py saves (final/weights.pt). Written into
-OUTPUT_DIRECTORY:
-  simplepolish-edittagger-v7/           the bundle with the uncompiled model
-  simplepolish-edittagger-v7-compiled/  the same with the model compiled, which
+OUTPUT_DIRECTORY (with default --name simplepolish-edittagger-v8):
+  simplepolish-edittagger-v8/           the bundle with the uncompiled model
+  simplepolish-edittagger-v8-compiled/  the same with the model compiled, which
                                         EditTaggerRunner and run-english load
-  simplepolish-edittagger-v7.aar        the archive the app downloads
+  simplepolish-edittagger-v8.aar        the archive the app downloads
 
 The Core ML model holds the twelve encoder layers, the tag and flag outputs
 and the word output's dense layer, with 8-bit weights, at a fixed length of
@@ -20,7 +20,7 @@ The tokenizer, word list and verb table are copied from BUNDLE, an earlier
 bundle such as the unpacked v6 archive: they don't depend on the weights.
 edit_tags.json is that bundle's tag list with $SPELL added at the index the
 model was trained with. spelling_ranker.json is RANKER.json, the scoring
-network ranker_experiment.py fitted for these weights.
+network fit_ranker.py fitted for these weights.
 
 Unless --verify 0, the exported model is then compared with PyTorch on
 sentences spread evenly through the tuning set: the tag chosen for
@@ -47,12 +47,12 @@ from transformers import AutoConfig, AutoModel, AutoModelForMaskedLM, AutoTokeni
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import train
 
-NAME = "simplepolish-edittagger-v7"
+NAME = "simplepolish-edittagger-v8"
 SEQUENCE_LENGTH = 128
 WORD_COUNT = 50265  # vocabulary entries the word output can name; the table has one more row, $START
 HERE = pathlib.Path(__file__).parent
 COPIED = ["vocab.json", "merges.txt", "lexicon.tsv", "verb_forms.tsv"]
-RANKER_NUMBERS = 40  # what SpellingDecision.swift and vector() in ranker_experiment.py compute for a candidate
+RANKER_NUMBERS = 43  # what SpellingDecision.swift computes for a candidate
 MODEL_CANDIDATES = 100  # as combine.py: how many of the word output's likeliest words are candidates
 
 
@@ -100,8 +100,8 @@ def folder_megabytes(folder):
     return sum(file.stat().st_size for file in folder.rglob("*") if file.is_file()) / 2**20
 
 
-def export(model, assets, ranker, output, float16):
-    bundle, compiled = output / NAME, output / f"{NAME}-compiled"
+def export(model, assets, ranker, output, float16, bundle_name=NAME):
+    bundle, compiled = output / bundle_name, output / f"{bundle_name}-compiled"
     for folder in (bundle, compiled):
         assert not assets.resolve().is_relative_to(folder.resolve()), f"--assets is inside {folder}, which this export replaces"
         if folder.exists():
@@ -145,7 +145,7 @@ def export(model, assets, ranker, output, float16):
     package = bundle / "SimplePolishEditTagger.mlpackage"
     converted.save(str(package))
 
-    archive = output / f"{NAME}.aar"
+    archive = output / f"{bundle_name}.aar"
     archive.unlink(missing_ok=True)
     subprocess.run(["aa", "archive", "-d", str(bundle), "-o", str(archive), "-a", "lzfse"], check=True)
 
@@ -234,14 +234,15 @@ def main():
     parser.add_argument("--assets", type=pathlib.Path, required=True,
                         help="an earlier bundle to copy the tokenizer, word list and verb table from")
     parser.add_argument("--ranker", type=pathlib.Path, required=True,
-                        help="the scoring network ranker_experiment.py fitted for these weights")
+                        help="the scoring network fit_ranker.py fitted for these weights")
+    parser.add_argument("--name", default=NAME, help=f"bundle and archive base name (default: {NAME})")
     parser.add_argument("--float16", action="store_true", help="keep 16-bit weights instead of 8-bit")
     parser.add_argument("--verify", type=int, default=200, help="how many tuning-set sentences to compare with PyTorch; 0 for none")
     arguments = parser.parse_args()
     for name in COPIED + ["edit_tags.json"]:
         assert (arguments.assets / name).exists(), f"{arguments.assets} has no {name}"
     model = load_model(arguments.weights)
-    package, bundle = export(model, arguments.assets, arguments.ranker, arguments.output, arguments.float16)
+    package, bundle = export(model, arguments.assets, arguments.ranker, arguments.output, arguments.float16, arguments.name)
     if arguments.verify:
         verify(model, package, bundle, arguments.verify)
 

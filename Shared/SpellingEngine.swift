@@ -13,11 +13,19 @@ import UIKit
 ///
 /// Pure Swift, ~4 MB RAM when indexed, <2 ms per paragraph, shared by iPhone and Mac.
 final class SpellingEngine: @unchecked Sendable {
+    private struct IndexedWord {
+        let word: String
+        let letters: [UInt8]
+        let letterMask: UInt32
+        let frequency: Float
+    }
+
     private let frequencies: [String: Float]
     private let candidateWords: Set<String>
     private let byPhonetic: [String: [String]]
     /// Every listed word made of letters, by its length: the words' letters end to end.
     private let lettersByLength: [Int: [UInt32]]
+    private let indexedWordsByLength: [Int: [IndexedWord]]
 
     /// Loads a tab-separated `word\tzipf[\tis_candidate]` lexicon file.
     /// Every word's `zipf` protects modern English vocabulary (`normies`, `backend`, `debugging`,
@@ -29,6 +37,7 @@ final class SpellingEngine: @unchecked Sendable {
         var candidates = Set<String>()
         var phonetic: [String: [String]] = [:]
         var letters: [Int: [UInt32]] = [:]
+        var indexed: [Int: [IndexedWord]] = [:]
         freqs.reserveCapacity(65_000)
         candidates.reserveCapacity(45_000)
 
@@ -40,6 +49,11 @@ final class SpellingEngine: @unchecked Sendable {
             if freqs[word] == nil, word.isAllLetters {
                 let scalars = word.unicodeScalars.map(\.value)
                 letters[scalars.count, default: []].append(contentsOf: scalars)
+                if zipf >= 2.4, let (letters, mask) = Self.asciiLettersAndMask(word) {
+                    indexed[scalars.count, default: []].append(
+                        IndexedWord(word: word, letters: letters, letterMask: mask, frequency: zipf)
+                    )
+                }
             }
             freqs[word] = zipf
             if isCandidate {
@@ -54,6 +68,7 @@ final class SpellingEngine: @unchecked Sendable {
         self.candidateWords = candidates
         self.byPhonetic = phonetic
         self.lettersByLength = letters
+        self.indexedWordsByLength = indexed
     }
 
     func zipfFrequency(_ word: String) -> Float {
@@ -98,6 +113,179 @@ final class SpellingEngine: @unchecked Sendable {
         }
         // The order Python's sorted() gives: by code point.
         return found.sorted { $0.unicodeScalars.lexicographicallyPrecedes($1.unicodeScalars) }
+    }
+
+    /// Additional candidates for badly misspelled words that `nearbyWords` misses:
+    /// words close on a QWERTY keyboard (three or more adjacent-key slips), longer
+    /// words sharing a four-letter start, and words with the same consonant sound.
+    func keyboardAndPhoneticCandidates(for lower: String) -> [String] {
+        guard lower.count >= 4, let (typedLetters, typedMask) = Self.asciiLettersAndMask(lower) else { return [] }
+        let nearMask = Self.keyboardNeighborhoodMask(for: typedMask, table: Self.qwertyNearMasks)
+        let midMask = Self.keyboardNeighborhoodMask(for: typedMask, table: Self.qwertyMidMasks)
+        var scored: [String: (distance: Double, frequency: Float)] = [:]
+        let count = typedLetters.count
+        var rowTwo = [Double](repeating: 0, count: count + 4)
+        var rowOne = [Double](repeating: 0, count: count + 4)
+        var rowCurrent = [Double](repeating: 0, count: count + 4)
+
+        for length in max(3, count - 2)...(count + 2) {
+            guard let entries = indexedWordsByLength[length] else { continue }
+            for entry in entries {
+                if (entry.letterMask & ~midMask).nonzeroBitCount > 2 { continue }
+                if (entry.letterMask & ~nearMask).nonzeroBitCount > 3 { continue }
+                if entry.word == lower { continue }
+                let distance = Self.fastAsciiQwertyDistance(
+                    typedLetters, entry.letters, maxCost: 2.55,
+                    rowTwo: &rowTwo, rowOne: &rowOne, rowCurrent: &rowCurrent
+                )
+                if distance <= 2.55 {
+                    scored[entry.word] = (distance, entry.frequency)
+                }
+            }
+        }
+
+        if count >= 6 {
+            let prefixFour = String(lower.prefix(4))
+            for length in max(4, count - 5)...(count + 4) {
+                guard let entries = indexedWordsByLength[length] else { continue }
+                for entry in entries where entry.word != lower && scored[entry.word] == nil && entry.word.hasPrefix(prefixFour) {
+                    guard SpellingDecision.likeness(lower, entry.word) >= 0.70 else { continue }
+                    let distance = Self.qwertyDamerauDistance(lower, entry.word, maxCost: 5.0)
+                    scored[entry.word] = (distance, entry.frequency)
+                }
+            }
+        }
+
+        let phonetic = Self.phoneticKey(lower)
+        if phonetic.count >= 2, let soundMatches = byPhonetic[phonetic] {
+            for word in soundMatches where word != lower && scored[word] == nil && abs(word.count - count) <= 3 {
+                guard SpellingDecision.likeness(lower, word) >= 0.55 else { continue }
+                let distance = Self.qwertyDamerauDistance(lower, word, maxCost: 5.0)
+                scored[word] = (distance, zipfFrequency(word))
+            }
+        }
+
+        return scored.sorted { left, right in
+            if left.value.distance != right.value.distance { return left.value.distance < right.value.distance }
+            if left.value.frequency != right.value.frequency { return left.value.frequency > right.value.frequency }
+            return left.key < right.key
+        }.prefix(24).map(\.key)
+    }
+
+    private static let commonContractions: [String] = [
+        "didn't", "haven't", "wouldn't", "couldn't", "wasn't", "weren't", "doesn't", "don't",
+        "can't", "won't", "isn't", "aren't", "hasn't", "hadn't", "shouldn't", "mustn't",
+        "you'll", "you're", "you've", "you'd", "we're", "we've", "we'll", "we'd",
+        "they're", "they've", "they'll", "they'd", "he's", "she's", "it's",
+        "that's", "there's", "what's", "who's", "let's", "I'm", "I've", "I'll", "I'd",
+    ]
+
+    /// Common contractions close on a QWERTY keyboard to a badly mistyped word ("dont't", "hantent").
+    func nearbyContractions(for lower: String) -> [String] {
+        guard (4...12).contains(lower.count) else { return [] }
+        var matches: [(word: String, distance: Double)] = []
+        for contraction in Self.commonContractions {
+            let candidate = contraction.lowercased()
+            if candidate == lower { continue }
+            let distance = Self.qwertyDamerauDistance(lower, candidate, maxCost: 2.55)
+            if distance <= 2.55 {
+                matches.append((contraction, distance))
+            }
+        }
+        return matches.sorted { ($0.distance, $0.word) < ($1.distance, $1.word) }.prefix(4).map(\.word)
+    }
+
+    private static let qwertyAsciiCosts: [Double] = {
+        var costs = [Double](repeating: 1.0, count: 26 * 26)
+        let alphabet = Array("abcdefghijklmnopqrstuvwxyz")
+        for (firstIndex, first) in alphabet.enumerated() {
+            for (secondIndex, second) in alphabet.enumerated() {
+                costs[firstIndex * 26 + secondIndex] = qwertySubstitutionCost(first, second)
+            }
+        }
+        return costs
+    }()
+
+    private static let qwertyNearMasks: [UInt32] = buildNeighborMasks(maximumCost: 0.35)
+    private static let qwertyMidMasks: [UInt32] = buildNeighborMasks(maximumCost: 0.70)
+
+    private static func buildNeighborMasks(maximumCost: Double) -> [UInt32] {
+        var masks = [UInt32](repeating: 0, count: 26)
+        let alphabet = Array("abcdefghijklmnopqrstuvwxyz")
+        for (firstIndex, first) in alphabet.enumerated() {
+            var mask: UInt32 = 1 << firstIndex
+            for (secondIndex, second) in alphabet.enumerated() {
+                if qwertySubstitutionCost(first, second) <= maximumCost {
+                    mask |= (1 << secondIndex)
+                }
+            }
+            masks[firstIndex] = mask
+        }
+        return masks
+    }
+
+    private static func asciiLettersAndMask(_ word: String) -> ([UInt8], UInt32)? {
+        var letters: [UInt8] = []
+        letters.reserveCapacity(word.utf8.count)
+        var mask: UInt32 = 0
+        for byte in word.utf8 {
+            guard byte >= 97 && byte <= 122 else { return nil }
+            let index = byte - 97
+            letters.append(index)
+            mask |= (1 << UInt32(index))
+        }
+        return (letters, mask)
+    }
+
+    private static func keyboardNeighborhoodMask(for letterMask: UInt32, table: [UInt32]) -> UInt32 {
+        var allowed: UInt32 = 0
+        var bits = letterMask
+        while bits != 0 {
+            let index = bits.trailingZeroBitCount
+            allowed |= table[index]
+            bits &= bits - 1
+        }
+        return allowed
+    }
+
+    private static func fastAsciiQwertyDistance(
+        _ source: [UInt8], _ target: [UInt8], maxCost: Double,
+        rowTwo: inout [Double], rowOne: inout [Double], rowCurrent: inout [Double]
+    ) -> Double {
+        let countA = source.count
+        let countB = target.count
+        if countB + 1 > rowCurrent.count {
+            rowTwo = [Double](repeating: 0, count: countB + 1)
+            rowOne = [Double](repeating: 0, count: countB + 1)
+            rowCurrent = [Double](repeating: 0, count: countB + 1)
+        }
+        for j in 0...countB { rowOne[j] = Double(j) * 0.90 }
+        let costs = qwertyAsciiCosts
+        for i in 1...countA {
+            rowCurrent[0] = Double(i) * 0.85
+            var rowMin = rowCurrent[0]
+            let letterA = source[i - 1]
+            let rowOffset = Int(letterA) * 26
+            let previousA: UInt8 = i > 1 ? source[i - 2] : 255
+            for j in 1...countB {
+                let letterB = target[j - 1]
+                let sub = rowOne[j - 1] + costs[rowOffset + Int(letterB)]
+                let ins = rowCurrent[j - 1] + 0.90
+                let del = rowOne[j] + 0.85
+                var best = sub < ins ? sub : ins
+                if del < best { best = del }
+                if i > 1 && j > 1 && letterA == target[j - 2] && previousA == letterB {
+                    let transpose = rowTwo[j - 2] + 0.45
+                    if transpose < best { best = transpose }
+                }
+                rowCurrent[j] = best
+                if best < rowMin { rowMin = best }
+            }
+            if rowMin > maxCost { return maxCost + 1.0 }
+            swap(&rowTwo, &rowOne)
+            swap(&rowOne, &rowCurrent)
+        }
+        return rowOne[countB]
     }
 
     func isCommonWord(_ lower: String) -> Bool {
@@ -555,6 +743,21 @@ final class SpellingEngine: @unchecked Sendable {
     static func qwertyDamerauDistance(
         _ source: String, _ target: String, maxCost: Double = 5.0, substitutionPenalty: Double = 0
     ) -> Double {
+        if substitutionPenalty == 0,
+           let (lettersA, _) = asciiLettersAndMask(source),
+           let (lettersB, _) = asciiLettersAndMask(target)
+        {
+            if lettersA.isEmpty { return Double(lettersB.count) * 0.90 }
+            if lettersB.isEmpty { return Double(lettersA.count) * 0.85 }
+            if Double(abs(lettersA.count - lettersB.count)) > maxCost + 1.0 { return maxCost + 1.0 }
+            var rowTwo = [Double](repeating: 0, count: lettersB.count + 1)
+            var rowOne = [Double](repeating: 0, count: lettersB.count + 1)
+            var rowCurrent = [Double](repeating: 0, count: lettersB.count + 1)
+            return fastAsciiQwertyDistance(
+                lettersA, lettersB, maxCost: maxCost,
+                rowTwo: &rowTwo, rowOne: &rowOne, rowCurrent: &rowCurrent
+            )
+        }
         let a = Array(source)
         let b = Array(target)
         let countA = a.count

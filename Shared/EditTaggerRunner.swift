@@ -148,7 +148,7 @@ final class EditTaggerRunner: @unchecked Sendable {
         working = repairModalVerbs(in: working)
         working = try capitalizePlaceNames(in: working)
         working = try applyConfusableResolution(working)
-        working = try applyGECToREdits(working, iterations: 4, minErrorProbability: 0.30, keepBias: 0.10, endsText: endsText)
+        working = try applyGECToREdits(working, iterations: 4, minErrorProbability: 0.30, keepBias: 0, endsText: endsText)
         working = SpellingEngine.postPolish(working)
         return working.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -564,6 +564,15 @@ final class EditTaggerRunner: @unchecked Sendable {
                 where !decision.contains(word) && SpellingDecision.likeness(lower, word) >= 0.6 {
                     decision.addNearbyWord(word, score: score(of: word))
                 }
+                for word in spellingEngine.keyboardAndPhoneticCandidates(for: lower) where !decision.contains(word) {
+                    decision.addNearbyWord(word, score: score(of: word))
+                }
+            }
+            let hasFollowingContractionPiece = index + 1 < words.count && Self.contractionPieces.contains(words[index + 1].lowercased())
+            if !hasFollowingContractionPiece && (guessesAt[index] != nil || readings.taggedSpell[index] || lower.contains("'")) {
+                for word in spellingEngine.nearbyContractions(for: lower) where !decision.contains(word) {
+                    decision.addNearbyWord(word, score: score(of: word))
+                }
             }
 
             // How well each candidate fits the sentence with the typed word blanked out.
@@ -960,7 +969,9 @@ final class EditTaggerRunner: @unchecked Sendable {
                         if tagIdx == Self.oovLabelId { continue }
                         let e = exp(readLabel(lBase + tagIdx * stride2) - maxLogit)
                         sumExp += e
-                        if tagIdx != Self.keepLabelId && e > bestExp {
+                        // The best edit is one that can be made: not the spelling tag, which the
+                        // spelling stage has already decided, and not a verb form this verb doesn't have.
+                        if tagIdx != Self.keepLabelId && e > bestExp && canApply(tagIdx, to: word) {
                             bestExp = e
                             bestIdx = tagIdx
                         }
@@ -968,18 +979,24 @@ final class EditTaggerRunner: @unchecked Sendable {
                     let keepExp = exp(readLabel(lBase + Self.keepLabelId * stride2) - maxLogit)
                     let pKeep = (keepExp / max(sumExp, 1e-20)) + keepBias
                     let pBest = bestExp / max(sumExp, 1e-20)
-                    if pKeep >= pBest {
+                    if pKeep >= pBest || bestIdx == spellTagId {
                         bestIdx = Self.keepLabelId
                     }
 
-                    // The spelling stage has already decided the words tagged $SPELL.
-                    let tag = bestIdx < editTags.count && bestIdx != spellTagId ? editTags[bestIdx] : "$KEEP"
-                    chosenTags.append(pBest < 0.88 && Self.needsStrongEvidence(tag, for: word) ? "$KEEP" : tag)
+                    let tag = bestIdx < editTags.count ? editTags[bestIdx] : "$KEEP"
+                    chosenTags.append(pBest < 0.5 && Self.needsStrongEvidence(tag, for: word) ? "$KEEP" : tag)
                 }
             }
         }
 
         return chosenTags
+    }
+
+    private func canApply(_ tagIndex: Int, to word: String) -> Bool {
+        guard tagIndex < editTags.count else { return false }
+        let tag = editTags[tagIndex]
+        guard tag.hasPrefix("$TRANSFORM_VERB_") else { return true }
+        return verbForms["\(word.lowercased())_\(tag.dropFirst("$TRANSFORM_VERB_".count))"] != nil
     }
 
     // Don't rewrite tense or add a word just because part of a sentence
@@ -995,12 +1012,13 @@ final class EditTaggerRunner: @unchecked Sendable {
         if tag.hasPrefix("$REPLACE_") {
             let replacement = String(tag.dropFirst("$REPLACE_".count))
             if articles.contains(replacement) { return word == "the" || replacement == "the" }
-            return ["in", "on", "at", "by", "from", "of", "for", "to", "with"].contains(replacement)
+            return ["in", "on", "at", "by", "from", "of", "for", "to", "with", "about", "into"].contains(replacement)
         }
         return tag.hasPrefix("$TRANSFORM_VERB_") && tag != "$TRANSFORM_VERB_VB_VBZ" && tag != "$TRANSFORM_VERB_VBZ_VB"
     }
 
     private func isProtected(_ word: String, after previous: String) -> Bool {
+        if word == "I" { return false }
         if word.contains(where: \.isNumber) || word.dropFirst().contains(where: \.isUppercase) { return true }
         let lower = word.lowercased()
         if SpellingEngine.mixedCaseBrands[lower] != nil || Self.fixedMeaning.contains(lower) { return true }
@@ -1016,10 +1034,13 @@ final class EditTaggerRunner: @unchecked Sendable {
     private static let present: Set<String> = ["am", "is", "are", "'m", "'s", "'re", "have", "has", "'ve", "do", "does"]
     private static let past: Set<String> = ["was", "were", "had", "did"]
     private static let people: Set<String> = ["i", "you", "he", "she", "we", "they", "me", "him", "her", "us", "them"]
+    private static let samePersonCasePairs: Set<Set<String>> = [
+        ["i", "me"], ["he", "him"], ["she", "her"], ["we", "us"], ["they", "them"],
+    ]
     private static let grammarWords: Set<String> = [
         "a", "an", "the", "be", "been", "being", "to", "of", "in", "on", "at", "for", "from",
-        "with", "by", "as", "and", "but", "that", "than", "which", "who", "it", "this", "these",
-        "those", "what", "there", "like", "rather", "'s", "'ve", "'re", "'m",
+        "with", "by", "about", "into", "as", "and", "but", "that", "than", "which", "who", "it",
+        "this", "these", "those", "what", "there", "like", "rather", "'s", "'ve", "'re", "'m",
     ]
 
     private static func allowsReplacement(of word: String, with replacement: String) -> Bool {
@@ -1027,7 +1048,9 @@ final class EditTaggerRunner: @unchecked Sendable {
         if irregularPlurals[word] == replacement { return true }
         if word == "much" && replacement == "many" || word == "many" && replacement == "much" { return true }
         if fixedMeaning.contains(replacement) || replacement.contains(where: \.isNumber) { return false }
-        if people.contains(word) && people.contains(replacement) { return false }
+        if people.contains(word) && people.contains(replacement) {
+            return samePersonCasePairs.contains([word, replacement])
+        }
         if word == "by" && ["in", "at"].contains(replacement) { return false }
         if word == "on" && replacement == "in" { return false }
         if word == "in" && replacement == "as" { return false }

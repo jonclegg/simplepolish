@@ -76,6 +76,50 @@ v6 with PR #21 fixes 27 (7.5%), v6 with PR #22 fixes 27 and
 mindtype-tagger-v1.6 fixes 22 (6.1%). Some can't be fixed by anyone: the
 typist wrote "Saturday" where the sentence said "Sunday".
 
+## Results for gector-10 (grammar, severe spelling and informal text), 2026-12-16
+
+The app's whole pipeline on a Mac with the `gector-10` bundle (8-bit, 5-net
+43-input spelling ranker fitted on `spelling-fitting.json` and
+`informal-fitting.json`, bar `-0.3` chosen on tuning sets, this Mac's spell
+checker), scored once on each frozen set after every code change, model
+weight and bar was locked on the tuning sets.
+
+| System | Phone typing (1,168) | Phone severe (362) | Wikipedia (352) | TOEFL-Spell (410) | Clean left alone (500) | Clean phone text left alone (293) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `gector-10`, app pipeline | 863, 73.9% | 142, 39.2% | 330, 93.8% | 384, 93.7% | 487, 97.4% | 277, 94.5% |
+| v7 (`gector-6`), app pipeline | 872, 74.7% | 128, 35.4% | 334, 94.9% | 377, 92.0% | 493, 98.6% | 275, 93.9% |
+| SimplePolish 4B (2.49 GB) | 816, 69.9% | 81, 22.4% | 343, 97.4% | 386, 94.1% | 487, 97.4% | 275, 93.9% |
+
+### Frozen grammar and informal sets
+
+Two additional frozen sets were added for this climb:
+
+- **Grammar (`build_grammar.py`, not committed):** built from FCE and
+  W&I+LOCNESS (non-commercial / research licences that forbid
+  redistribution; never checked into git). `grammar-frozen.json` has 2,268
+  one-mistake and clean learner sentences across 8 groups.
+- **Informal English (`build_informal.py` → `informal-{fitting,tuning,frozen}.json`):**
+  900 clean informal Reddit sentences (300 per split, hashed deterministically)
+  from Google Research's [GoEmotions](https://github.com/google-research/google-research/tree/master/goemotions)
+  dataset (Apache 2.0), containing everyday casual wording (`lol`, `dude`,
+  `gonna`, `gotta`, `kinda`, `tbh`, `nah`, `wanna`, `bro`, `idk`, `imo`,
+  `btw`, `pics`). `informal-{fitting,tuning,frozen}.json` are licensed
+  Apache 2.0.
+
+`gector-10` whole app pipeline on the two new frozen sets (scored once):
+
+| Frozen group | Sentences | Fixed / left unchanged |
+| --- | --- | --- |
+| `informal-unchanged` (`informal-frozen.json`) | 300 | 285 (95.0%) |
+| `agreement` (`grammar-frozen.json`) | 99 | 68 (68.7%) |
+| `article` (`grammar-frozen.json`) | 400 | 207 (51.8%) |
+| `noun-number` (`grammar-frozen.json`) | 155 | 85 (54.8%) |
+| `preposition` (`grammar-frozen.json`) | 400 | 134 (33.5%) |
+| `verb-form` (`grammar-frozen.json`) | 167 | 101 (60.5%) |
+| `verb-tense` (`grammar-frozen.json`) | 246 | 39 (15.9%) |
+| `word-form` (`grammar-frozen.json`) | 201 | 73 (36.3%) |
+| `grammar-unchanged` (`grammar-frozen.json`) | 600 | 561 (93.5%) |
+
 ## Results for v7, 2026-12-15
 
 The app's whole pipeline on a Mac with the shipped v7 bundle (gector-6

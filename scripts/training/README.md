@@ -98,8 +98,25 @@ and the model would learn to change correct text.
 | lowercase name | 42,016 | "london" |
 | run-on | 41,064 | two sentences joined with no full stop |
 
-These are made by rule, not taken from real writing. No collection of real
-grammar mistakes was found with a licence that allows this use.
+These are made by rule, not taken from real writing. For real grammar
+mistakes and web corrections, see **Grammar and informal data** below.
+
+## Grammar and informal data
+
+Three extra training sources complement the generated pairs:
+
+| Source | Script / file | What it is | Licence |
+| --- | --- | --- | --- |
+| FCE, W&I+LOCNESS | `scripts/frozen/build_grammar.py` → `grammar-pairs.jsonl`, `grammar-{fitting,tuning,frozen}.json` | Real learner essays and corrections, split into training pairs and one-mistake evaluation sets (never committed to git). | Non-commercial / research only (cannot be redistributed) |
+| [C4_200M](https://huggingface.co/datasets/liweili/c4_200m) | `scripts/training/c4_pairs.py` → `c4-pairs.jsonl` | Small grammar and spelling corrections from web text (465,836 kept from 3M lines; 294 slang-removal pairs dropped before training). | CC BY 4.0 |
+| [GoEmotions](https://github.com/google-research/google-research/tree/master/goemotions) | `scripts/frozen/build_informal.py` → `informal-{fitting,tuning,frozen}.json`, `--training-out informal-pairs.jsonl` | Clean informal Reddit sentences containing everyday slang (`lol`, `tbh`, `gonna`, `kinda`, `dude`, `nah`, etc.) so the model and ranker learn not to rewrite casual wording. | Apache 2.0 |
+
+`launch.sh` uploads `grammar-pairs.jsonl`, `c4-pairs.jsonl`, and
+`informal-pairs.jsonl` from `GRAMMAR_DATA` when set. In `train.py`, each
+batch mixes 60% spelling/clean `pairs.jsonl`, 14% learner pairs, 10%
+oversampled generated grammar pairs, 8% filtered C4 web corrections, 6%
+v6 grammar rows, and 2% clean disjoint informal sentences, with
+`CLOSE_SPELLING = 0.38` so badly mangled typos are taught as `$SPELL`.
 
 ## Nothing from the test set
 
@@ -188,19 +205,28 @@ decide each replacement from more evidence:
 1. A word is looked at when the model tags it `$SPELL`, gives it at least
    a 3% chance of that tag, or Apple's spell checker flags it
    (`apple-guesses.swift` collects Apple's guesses).
-2. Its candidates are Apple's guesses, the model's 100 likeliest words and
-   dictionary words within two letter changes.
-3. Each candidate gets 40 numbers: the model's score for it, how alike it
-   and the typed word are, Apple's rank, how common each word is, how well
-   it fits when the typed word is blanked out, and whether the model still
-   sees a mistake when the candidate is put in the sentence.
-4. A small network (40 numbers to 16 to 1, three copies averaged) scores
+2. Its candidates are Apple's guesses, the model's 100 likeliest words,
+   dictionary words within two letter changes, QWERTY-nearby words,
+   four-letter-prefix matches for longer words, phonetic matches, and
+   common contractions close on a QWERTY keyboard.
+3. Each candidate gets 43 numbers: the model's score for it, how alike it
+   and the typed word are (sequence ratio, shared ends, raw and
+   length-normalized QWERTY keyboard distance, matching consonant sound),
+   Apple's rank, how common each word is, how well it fits when the typed
+   word is blanked out, and whether the model still sees a mistake when the
+   candidate is put in the sentence (up to 8 candidates budgeted across
+   Apple's top guesses, top blank-fillers, closest QWERTY matches, and then
+   remaining model and nearby words).
+4. A small network (43 numbers to 16 to 1, five copies averaged) scores
    each candidate. The best one replaces the typed word if it beats a bar.
 
-The network is fitted on the fitting set and the bar is the lowest that
-keeps as much clean tuning text unchanged as the Mac's 4B model does.
-`ranker_experiment.py` is the working version of steps 3 and 4; the app's
-`SpellingDecision.swift` is the same calculation.
+`scripts/training/fit_ranker.py` fits this network directly on the candidate
+vectors dumped by the app's own Swift binary (`run-english --spelling-only
+--candidates ... --every-case`) across `spelling-fitting.json` and
+`informal-fitting.json`, and selects the bar on the tuning sets
+(`spelling-tuning.json`, `grammar-tuning.json`, `informal-tuning.json`).
+`ranker_experiment.py` is the earlier Python reference for the first 40
+numbers; the app's `SpellingDecision.swift` computes all 43 numbers.
 
 ```sh
 swiftc -O scripts/training/apple-guesses.swift -o apple-guesses
@@ -223,13 +249,14 @@ v6's training; an empty file trains on the pairs alone.
 
 ## Limits
 
-- The grammar mistakes follow a short list of rules. They cover what the
-  rules name and nothing else, and nothing measures how close they are to
-  mistakes people make. The frozen test set has no grammar group yet.
+- The rule-made grammar mistakes in `pairs.jsonl` follow a short list of
+  rules; real learner grammar coverage comes from the non-commercial FCE
+  and W&I+LOCNESS corpora (`scripts/frozen/build_grammar.py`) and CC BY 4.0
+  C4_200M web corrections (`scripts/training/c4_pairs.py`).
 - The rules still make a small share of changes that leave a correct
   sentence, where a rule's guess about the grammar is wrong.
-- Wrong prepositions, wrong tenses and word order are left out because the
-  changed sentence is usually still correct.
+- Wrong prepositions, wrong tenses and word order are left out of the
+  synthetic generator because the changed sentence is usually still correct.
 - The real phone mistakes come from people copying short emails and news
   lines in 2019 and 2020, not from their own messages.
 - Stack Exchange text skews toward careful writers explaining things. It
@@ -245,24 +272,25 @@ Two commands: export, then evaluate. Both run on a Mac.
 
 ```sh
 python3 scripts/training/export_coreml.py WEIGHTS.pt OUTPUT_DIRECTORY --assets v6-bundle --ranker RANKER.json
-scripts/evaluate-bundle.sh OUTPUT_DIRECTORY/simplepolish-edittagger-v7-compiled APPLE_TUNING.json PYTHON_SPELLING_OUTPUTS.json
+scripts/evaluate-bundle.sh OUTPUT_DIRECTORY/simplepolish-edittagger-v8-compiled
 ```
 
 `export_coreml.py` turns the weights `train.py` saves, and the scoring
-network `ranker_experiment.py` writes for them, into the bundle the app
+network `fit_ranker.py` writes for them, into the bundle the app
 loads. It then compares the exported model with PyTorch on 200 tuning-set
 sentences. It needs `coremltools` beside the training packages, and an
 unpacked earlier bundle for the tokenizer, word list and verb table (any
 earlier archive, for example
 `https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v7.aar`,
 unpacked with `aa extract -i ARCHIVE -d v6-bundle`). It
-writes `simplepolish-edittagger-v7-compiled/` (what the evaluation and the
-simulator load), `simplepolish-edittagger-v7/` and
-`simplepolish-edittagger-v7.aar` (what the app downloads), and prints the
-archive's byte count and SHA-256 for `Shared/CleanupPrompt.swift`. The
-weights are stored in 8 bits; `--float16` keeps 16 (a bundle of 249 MB in
-place of 164 MB). The network must score the 40 numbers
-`Shared/SpellingDecision.swift` computes; the export refuses another width.
+writes `simplepolish-edittagger-v8-compiled/` (what the evaluation and the
+simulator load), `simplepolish-edittagger-v8/` and
+`simplepolish-edittagger-v8.aar` (what the app downloads; override with
+`--name`), and prints the archive's byte count and SHA-256 for
+`Shared/CleanupPrompt.swift`. The weights are stored in 8 bits; `--float16`
+keeps 16 (a bundle of 249 MB in place of 164 MB). The network must score
+the 43 numbers `Shared/SpellingDecision.swift` computes; the export refuses
+another width.
 
 `scripts/evaluate-bundle.sh` compiles the app's code and prints, for the
 bundle: exact matches on the seven hand-written sets with speed and peak
@@ -290,14 +318,14 @@ under "Words the spelling stage leaves alone" in `docs/spelling.md` that
 Python does not have yet.
 
 To use the bundle in the iOS Simulator, build and install the app, then copy
-the compiled folder into the app group as `simplepolish-edittagger-v7`:
+the compiled folder into the app group as `simplepolish-edittagger-v8`:
 
 ```sh
 GROUP=$(xcrun simctl get_app_container DEVICE com.jonclegg.SimplePolish groups | cut -f2)
 mkdir -p "$GROUP/cleanup-model"
-rm -rf "$GROUP/cleanup-model/simplepolish-edittagger-v7"
-cp -R OUTPUT_DIRECTORY/simplepolish-edittagger-v7-compiled "$GROUP/cleanup-model/simplepolish-edittagger-v7"
+rm -rf "$GROUP/cleanup-model/simplepolish-edittagger-v8"
+cp -R OUTPUT_DIRECTORY/simplepolish-edittagger-v8-compiled "$GROUP/cleanup-model/simplepolish-edittagger-v8"
 ```
 
 On a Mac the app reads
-`~/Library/Application Support/SimplePolish/Models/cleanup/simplepolish-edittagger-v7`.
+`~/Library/Application Support/SimplePolish/Models/cleanup/simplepolish-edittagger-v8`.

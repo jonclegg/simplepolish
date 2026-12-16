@@ -4,6 +4,14 @@
 #
 # Usage: scripts/training/launch.sh REGION RUN_NAME HOURS PAIRS.jsonl VERB_FORMS GRAMMAR_ROWS [train.py options]
 #
+# PAIRS.jsonl may instead be the s3://.../data/NAME folder an earlier launch
+# uploaded, to train on the same pairs without having them on this computer.
+# With GRAMMAR_DATA set to the folder scripts/frozen/build_grammar.py wrote
+# into, its learners' sentences are trained on and its grammar tuning set is
+# scored during the run; so are c4-pairs.jsonl (from c4_pairs.py) and
+# informal-pairs.jsonl (from scripts/frozen/build_informal.py), if present
+# there. With TYPES set ("g4dn.xlarge"), only those machine types are used.
+#
 # Needs AWS_PROFILE set, GPU spot capacity allowed in REGION, and the
 # instance profile "allow-s3-access". Everything the run produces goes to
 # s3://simplepolish-training-REGION-ACCOUNT/runs/RUN_NAME/. Nothing is kept
@@ -20,7 +28,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 account=$(aws sts get-caller-identity --query Account --output text)
 bucket=simplepolish-training-$region-$account
 store=s3://$bucket/runs/$run
-data=s3://$bucket/data/$(shasum -a 256 "$pairs" | cut -c1-16)
+if [[ $pairs == s3://* ]]; then data=${pairs%/}; else data=s3://$bucket/data/$(shasum -a 256 "$pairs" | cut -c1-16); fi
 deadline=$(( $(date +%s) + hours * 3600 ))
 
 if aws s3 ls "$store/fleet.txt" >/dev/null; then
@@ -34,7 +42,13 @@ if ! aws s3 ls "$data/pairs.jsonl.gz" >/dev/null; then
   aws s3 cp "$grammar_rows" "$data/grammar-rows.jsonl" --only-show-errors
 fi
 aws s3 cp "$here/train.py" "$store/code/scripts/training/train.py" --only-show-errors
-aws s3 sync "$here/../frozen" "$store/code/scripts/frozen" --exclude "*" --include score.py --include spelling-tuning.json --only-show-errors
+aws s3 sync "$here/../frozen" "$store/code/scripts/frozen" --exclude "*" --include score.py --include spelling-tuning.json --include informal-tuning.json --only-show-errors
+if [[ -n ${GRAMMAR_DATA:-} ]]; then
+  aws s3 cp "$GRAMMAR_DATA/grammar-pairs.jsonl" "$store/code/grammar-pairs.jsonl" --only-show-errors
+  aws s3 cp "$GRAMMAR_DATA/grammar-tuning.json" "$store/code/scripts/frozen/grammar-tuning.json" --only-show-errors
+  if [[ -f $GRAMMAR_DATA/c4-pairs.jsonl ]]; then aws s3 cp "$GRAMMAR_DATA/c4-pairs.jsonl" "$store/code/c4-pairs.jsonl" --only-show-errors; fi
+  if [[ -f $GRAMMAR_DATA/informal-pairs.jsonl ]]; then aws s3 cp "$GRAMMAR_DATA/informal-pairs.jsonl" "$store/code/informal-pairs.jsonl" --only-show-errors; fi
+fi
 
 user_data=$(sed -e "s|__STORE__|$store|" -e "s|__DATA__|$data|" -e "s|__DEADLINE__|$deadline|" \
   -e "s|__TRAIN_ARGUMENTS__|$*|" "$here/box.sh" | base64 | tr -d '\n')
@@ -50,7 +64,7 @@ template=$(aws ec2 create-launch-template --region "$region" --launch-template-n
 
 overrides=""
 for subnet in $(aws ec2 describe-subnets --region "$region" --filters Name=default-for-az,Values=true --query 'Subnets[].SubnetId' --output text); do
-  for type in g6.xlarge g6.2xlarge g5.xlarge g5.2xlarge g4dn.xlarge g4dn.2xlarge; do
+  for type in ${TYPES:-g6.xlarge g6.2xlarge g5.xlarge g5.2xlarge g4dn.xlarge g4dn.2xlarge}; do
     overrides="$overrides{\"InstanceType\": \"$type\", \"SubnetId\": \"$subnet\"},"
   done
 done
