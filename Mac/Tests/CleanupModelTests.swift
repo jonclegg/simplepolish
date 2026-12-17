@@ -43,6 +43,8 @@ final class CleanupModelTests: XCTestCase {
         XCTAssertEqual(good.score(Array(repeating: 1, count: SpellingDecision.numberCount)), 1)
         XCTAssertEqual(good.preScore(Array(repeating: 1, count: SpellingDecision.numberCount)), 1)
         XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "pre_nets": [], "nets": [\#(oneNet)]}"#))
+        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "nets": [\#(oneNet)]}"#))
+        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "pre_nets": [{"a_weight": [[0, 0]], "a_bias": [0], "b_weight": [[2]], "b_bias": [1]}], "nets": [\#(oneNet)]}"#))
         XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "pre_nets": [\#(oneNet)], "nets": []}"#))
         XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "pre_nets": [\#(oneNet)], "nets": [{"a_weight": [[0, 0]], "a_bias": [0], "b_weight": [[2]], "b_bias": [1]}]}"#))
         XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "pre_nets": [\#(oneNet)], "nets": [{"a_weight": [[\#(weights)]], "a_bias": [], "b_weight": [[2]], "b_bias": [1]}]}"#))

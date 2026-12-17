@@ -24,6 +24,8 @@ import pathlib
 import re
 import zipfile
 
+from huggingface_hub import hf_hub_download
+
 FROZEN = pathlib.Path(__file__).parent.parent / "frozen"
 SMALL_WORDS = set("""a an the this that these those am is are was were be been being have has had do does did will would
     can could should may might must i me my he him his she her it its we us our they them their you your who whom which
@@ -44,11 +46,12 @@ def held_out():
     words, sentences = set(), set()
     for split in ("held-out", "tuning", "fitting"):
         words_file = FROZEN / f"{split}-words.txt"
-        if words_file.exists():
-            words.update(line.strip().lower() for line in words_file.read_text().splitlines() if line.strip())
+        assert words_file.exists(), f"missing frozen held-out word list: {words_file}"
+        words.update(line.strip().lower() for line in words_file.read_text().splitlines() if line.strip())
         sentences_file = FROZEN / f"{split}-sentences.txt"
-        if sentences_file.exists():
-            sentences.update(line.strip().lower() for line in sentences_file.read_text().splitlines() if line.strip())
+        assert sentences_file.exists(), f"missing frozen held-out sentence list: {sentences_file}"
+        sentences.update(line.strip().lower() for line in sentences_file.read_text().splitlines() if line.strip())
+    assert words and sentences, "frozen held-out word/sentence lists must be non-empty"
     return words, sentences
 
 
@@ -75,7 +78,7 @@ def small(before, after):
 
 
 def filter_line(line, held_words, held_sentences):
-    parts = line.rstrip("\n").split("\t")
+    parts = line.rstrip("\r\n").split("\t")
     if len(parts) != 2:
         return None
     noisy, clean = parts
@@ -120,6 +123,7 @@ def iter_lines(source_path, is_zip, max_lines):
     if is_zip:
         with zipfile.ZipFile(source_path) as archive:
             members = sorted(name for name in archive.namelist() if ".tsv" in name and not name.endswith("/"))
+            assert members, f"no .tsv entries found in zip archive {source_path}"
             for member in members:
                 with archive.open(member) as raw:
                     for line in io.TextIOWrapper(raw, encoding="utf-8", errors="replace"):
@@ -159,7 +163,6 @@ def main():
     source_path = arguments.source
     is_zip = arguments.zip
     if source_path == "hf://liweili/c4_200m":
-        from huggingface_hub import hf_hub_download
         source_path = hf_hub_download("liweili/c4_200m", "data.zip", repo_type="dataset")
         is_zip = True
 

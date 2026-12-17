@@ -107,18 +107,19 @@ def load_held_out():
     held_words, held_sentences = set(), set()
     for split in ("held-out", "tuning", "fitting"):
         words_file = FROZEN / f"{split}-words.txt"
-        if words_file.exists():
-            held_words.update(line.strip().lower() for line in words_file.read_text().splitlines() if line.strip())
+        assert words_file.exists(), f"missing frozen held-out word list: {words_file}"
+        held_words.update(line.strip().lower() for line in words_file.read_text().splitlines() if line.strip())
         sentences_file = FROZEN / f"{split}-sentences.txt"
-        if sentences_file.exists():
-            held_sentences.update(line.strip().lower() for line in sentences_file.read_text().splitlines() if line.strip())
+        assert sentences_file.exists(), f"missing frozen held-out sentence list: {sentences_file}"
+        held_sentences.update(line.strip().lower() for line in sentences_file.read_text().splitlines() if line.strip())
     for name in ("spelling-frozen.json", "spelling-tuning.json", "spelling-fitting.json",
                  "informal-frozen.json", "informal-tuning.json", "informal-fitting.json"):
         path = FROZEN / name
-        if path.exists():
-            for row in json.loads(path.read_text()):
-                held_sentences.add(row["input"].strip().lower())
-                held_sentences.add(row["expected"].strip().lower())
+        assert path.exists(), f"missing frozen evaluation set: {path}"
+        for row in json.loads(path.read_text()):
+            held_sentences.add(row["input"].strip().lower())
+            held_sentences.add(row["expected"].strip().lower())
+    assert held_words and held_sentences, "frozen held-out word/sentence lists must be non-empty"
     return held_words, held_sentences
 
 
@@ -132,12 +133,9 @@ def load_common_words(lexicon_path):
         word = parts[0].strip().lower()
         if not word.isalpha() or len(word) < 3:
             continue
-        try:
-            freq = float(parts[1])
-        except ValueError:
-            continue
-        if freq >= 3.5:
-            words[word] = freq
+        frequency = float(parts[1])
+        if frequency >= 3.5:
+            words[word] = frequency
     return words
 
 
@@ -160,7 +158,7 @@ def build_confusion_tables(common_words, held_words):
     neighbors = qwerty_neighbors()
     vocab = set(common_words)
     # Only use well-known words as replacement noise so autocorrect/typos look real.
-    frequent = {word for word, freq in common_words.items() if freq >= 4.2}
+    frequent = {word for word, frequency in common_words.items() if frequency >= 4.2}
 
     by_prefix2 = collections.defaultdict(list)
     for word in sorted(frequent):
@@ -177,56 +175,56 @@ def build_confusion_tables(common_words, held_words):
         if word in SKIP_WORDS and word not in ALWAYS_ALLOW_PAIRS:
             continue
         if word in ALWAYS_ALLOW_PAIRS:
-            allowed = [cand for cand in ALWAYS_ALLOW_PAIRS[word] if cand not in held_words]
+            allowed = [candidate for candidate in ALWAYS_ALLOW_PAIRS[word] if candidate not in held_words]
             if allowed:
                 qwerty_map[word] = allowed
             continue
 
         # 1. QWERTY 1-key neighbor real words
-        q_cands = set()
-        for index, char in enumerate(word):
-            for near in neighbors.get(char, ()):
-                cand = word[:index] + near + word[index + 1:]
-                if cand in frequent and not same_stem(word, cand):
-                    q_cands.add(cand)
-        if q_cands:
-            qwerty_map[word] = sorted(q_cands)
+        qwerty_candidates = set()
+        for index, character in enumerate(word):
+            for near in neighbors.get(character, ()):
+                candidate = word[:index] + near + word[index + 1:]
+                if candidate in frequent and not same_stem(word, candidate):
+                    qwerty_candidates.add(candidate)
+        if qwerty_candidates:
+            qwerty_map[word] = sorted(qwerty_candidates)
 
         # 2. 1-edit transposition / deletion / insertion real words (length >= 4)
-        e_cands = set()
+        edit_candidates = set()
         if len(word) >= 4:
             for index in range(len(word) - 1):
                 swapped = word[:index] + word[index + 1] + word[index] + word[index + 2:]
                 if swapped in frequent and not same_stem(word, swapped):
-                    e_cands.add(swapped)
+                    edit_candidates.add(swapped)
             for index in range(len(word)):
                 deleted = word[:index] + word[index + 1:]
                 if len(deleted) >= 3 and deleted in frequent and not same_stem(word, deleted):
-                    e_cands.add(deleted)
+                    edit_candidates.add(deleted)
             for index in range(len(word) + 1):
-                for char in "etaoinshrdlcumwfgypbvkjxqz":
-                    inserted = word[:index] + char + word[index:]
+                for character in "etaoinshrdlcumwfgypbvkjxqz":
+                    inserted = word[:index] + character + word[index:]
                     if inserted in frequent and not same_stem(word, inserted):
-                        e_cands.add(inserted)
-        e_cands -= q_cands
-        if e_cands:
-            edit1_map[word] = sorted(e_cands)
+                        edit_candidates.add(inserted)
+        edit_candidates -= qwerty_candidates
+        if edit_candidates:
+            edit1_map[word] = sorted(edit_candidates)
 
         # 3. Same-prefix phone-autocorrect real words (length >= 4)
         if len(word) >= 4:
             pool = by_prefix2.get(word[:2], ())
-            p_cands = []
-            for cand in pool:
-                if cand == word or cand in q_cands or cand in e_cands:
+            prefix_candidates = []
+            for candidate in pool:
+                if candidate == word or candidate in qwerty_candidates or candidate in edit_candidates:
                     continue
-                if abs(len(cand) - len(word)) > 3 or same_stem(word, cand):
+                if abs(len(candidate) - len(word)) > 3 or same_stem(word, candidate):
                     continue
-                if difflib.SequenceMatcher(None, word, cand, autojunk=False).ratio() >= 0.48:
-                    p_cands.append(cand)
-            if p_cands:
+                if difflib.SequenceMatcher(None, word, candidate, autojunk=False).ratio() >= 0.48:
+                    prefix_candidates.append(candidate)
+            if prefix_candidates:
                 # Prefer closer-length, higher-frequency phone autocorrect candidates.
-                p_cands.sort(key=lambda c: (-common_words[c], abs(len(c) - len(word))))
-                prefix_map[word] = p_cands[:12]
+                prefix_candidates.sort(key=lambda candidate: (-common_words[candidate], abs(len(candidate) - len(word))))
+                prefix_map[word] = prefix_candidates[:12]
 
     return qwerty_map, edit1_map, prefix_map
 
@@ -239,9 +237,9 @@ def corrupt_sentence(sentence, qwerty_map, edit1_map, prefix_map, held_words):
     matches = list(TOKEN.finditer(sentence))
     if len(matches) < 5:
         return None
-    words = [m.group() for m in matches]
-    ends = [m.end() for m in matches]
-    gaps = [sentence[a:b.start()] for a, b in zip([0] + ends, matches)] + [sentence[ends[-1]:]]
+    words = [match.group() for match in matches]
+    ends = [match.end() for match in matches]
+    gaps = [sentence[start:match.start()] for start, match in zip([0] + ends, matches)] + [sentence[ends[-1]:]]
 
     eligible = []
     for index, word in enumerate(words):
@@ -313,10 +311,9 @@ def main():
                 for line in source:
                     if written >= arguments.max_sentences:
                         break
-                    try:
-                        row = json.loads(line)
-                    except json.JSONDecodeError:
+                    if not line.strip():
                         continue
+                    row = json.loads(line)
                     clean = row.get("clean", "").strip()
                     if not clean or not clean.isascii() or len(clean) > 260:
                         continue

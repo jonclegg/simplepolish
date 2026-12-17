@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-17 — SimplePolish v9: RoBERTa-large (355M) cleanup model with expanded grammar and real-word typo data
+## 2026-12-17 — SimplePolish v9: RoBERTa-large (355M) cleanup model with expanded grammar and real-word typo data ([#29](https://github.com/jonclegg/simplepolish/pull/29))
 
 - **For users:** upgrades the on-device cleanup model from RoBERTa-base (125M)
   to **SimplePolish v9** (`gector-large-1`, RoBERTa-large 355M, INT8 per-channel

@@ -199,11 +199,31 @@ final class SpellingEngine: @unchecked Sendable {
     ]
     private static let commonContractionSet: Set<String> = Set(commonContractions.map { $0.lowercased() })
 
+    /// Cheap syntactic gate for tokens worth spell-checking when the model raises a soft spell signal.
+    static func isSpellCheckableToken(_ token: String) -> Bool {
+        if token.isAllLetters { return true }
+        if token.contains("-") {
+            let parts = token.split(separator: "-", omittingEmptySubsequences: false)
+            if parts.count >= 2 && parts.allSatisfy({ !$0.isEmpty && String($0).isAllLetters }) { return true }
+        }
+        if token.contains("'") {
+            let parts = token.split(separator: "'", omittingEmptySubsequences: false)
+            if parts.count >= 2 && parts.allSatisfy({ !$0.isEmpty && String($0).isAllLetters }) { return true }
+        }
+        let lower = token.lowercased()
+        guard (4...16).contains(lower.count) else { return false }
+        let scalars = Array(lower.unicodeScalars)
+        let digitPositions = scalars.indices.filter { (48...57).contains(scalars[$0].value) }
+        guard digitPositions.count == 1 else { return false }
+        let digitIndex = digitPositions[0]
+        return scalars.indices.allSatisfy { $0 == digitIndex || (97...122).contains(scalars[$0].value) }
+    }
+
     /// Nearby words for a single-digit phone slip inside a word ("Dayn3" -> "Dayne", "Portl5" -> "Portland").
     func digitSlipCandidates(for lower: String) -> [String] {
         guard (4...16).contains(lower.count) else { return [] }
         let scalars = Array(lower.unicodeScalars)
-        let digitPositions = scalars.indices.filter { CharacterSet.decimalDigits.contains(scalars[$0]) }
+        let digitPositions = scalars.indices.filter { (48...57).contains(scalars[$0].value) }
         guard digitPositions.count == 1 else { return [] }
         let digitIndex = digitPositions[0]
         guard scalars.indices.allSatisfy({ $0 == digitIndex || (97...122).contains(scalars[$0].value) }) else { return [] }
@@ -223,15 +243,17 @@ final class SpellingEngine: @unchecked Sendable {
         }
         let prefix = String(String.UnicodeScalarView(scalars[..<digitIndex]))
         let suffix = String(String.UnicodeScalarView(scalars[(digitIndex + 1)...]))
+        let probes = replacements.map { prefix + $0 + suffix }
         var found: [String] = []
         var seen = Set<String>()
-        for letter in replacements {
-            let probe = prefix + letter + suffix
-            if frequencies[probe] != nil, seen.insert(probe).inserted {
-                found.append(probe)
-            }
+        // Collect exact 1-key lexicon replacements first so fuzzy neighbors cannot crowd them out.
+        for probe in probes where frequencies[probe] != nil && seen.insert(probe).inserted {
+            found.append(probe)
+        }
+        for probe in probes {
             for word in keyboardAndPhoneticCandidates(for: probe) where seen.insert(word).inserted {
                 found.append(word)
+                if found.count >= 12 { return found }
             }
         }
         return Array(found.prefix(12))

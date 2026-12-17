@@ -381,13 +381,19 @@ final class EditTaggerRunner: @unchecked Sendable {
         appleGuesses: [String]
     ) throws -> Bool {
         let lower = original.lowercased()
+        let startsUpper = original.first?.isUppercase == true
         var singleWordAlternatives: [String] = []
-        for guess in appleGuesses where !guess.contains(" ") && guess.lowercased() != lower {
+        var seenAlternatives: Set<String> = [lower]
+        for guess in appleGuesses where !guess.contains(" ") {
+            let guessLower = guess.lowercased()
+            guard seenAlternatives.insert(guessLower).inserted else { continue }
             singleWordAlternatives.append(guess)
             if singleWordAlternatives.count == 2 { break }
         }
-        for word in spellingEngine.keyboardAndPhoneticCandidates(for: lower) where !singleWordAlternatives.contains(word) {
-            singleWordAlternatives.append(word)
+        for word in spellingEngine.keyboardAndPhoneticCandidates(for: lower) {
+            guard seenAlternatives.insert(word.lowercased()).inserted else { continue }
+            let cased = startsUpper && prefix.isEmpty ? word.prefix(1).uppercased() + word.dropFirst() : word
+            singleWordAlternatives.append(cased)
             if singleWordAlternatives.count == 4 { break }
         }
         let scores = try scoreCandidatesInContext(
@@ -539,12 +545,9 @@ final class EditTaggerRunner: @unchecked Sendable {
                 // A literal's marker stands for a link, an address or code. Rewriting one
                 // would make the whole cleanup fail when the literals are put back.
                 if PolishLiterals.containsMarker(typed) { continue }
-                let isSpellCheckable = typed.isAllLetters
-                    || (typed.contains("-") && typed.split(separator: "-").allSatisfy { String($0).isAllLetters })
-                    || (typed.contains("'") && typed.split(separator: "'").allSatisfy { String($0).isAllLetters })
-                    || !spellingEngine.digitSlipCandidates(for: typed.lowercased()).isEmpty
                 guard readings.taggedSpell[index] || appleGuesses[typed] != nil
-                        || (readings.spellTag[index] > log(Self.lookAtSpellChance) && isSpellCheckable) else { continue }
+                        || (readings.spellTag[index] > log(Self.lookAtSpellChance)
+                            && SpellingEngine.isSpellCheckableToken(typed)) else { continue }
                 guessesAt[index] = appleGuesses[typed]
                 looked.append(index)
             }
@@ -602,8 +605,18 @@ final class EditTaggerRunner: @unchecked Sendable {
                 let parts = lower.components(separatedBy: "-")
                 if parts.count == 2, parts.allSatisfy({ $0.isAllLetters }) {
                     for (partIndex, part) in parts.enumerated() where spellingEngine.listedFrequency(part) == nil {
-                        let replacements = spellingEngine.nearbyWords(part).filter { SpellingDecision.likeness(part, $0) >= 0.6 }
-                            + spellingEngine.keyboardAndPhoneticCandidates(for: part)
+                        var replacements: [String] = []
+                        var seenParts = Set<String>()
+                        for word in spellingEngine.keyboardAndPhoneticCandidates(for: part)
+                        where seenParts.insert(word).inserted {
+                            replacements.append(word)
+                        }
+                        let rankedNearby = spellingEngine.nearbyWords(part)
+                            .filter { SpellingDecision.likeness(part, $0) >= 0.6 }
+                            .sorted { SpellingDecision.likeness(part, $0) > SpellingDecision.likeness(part, $1) }
+                        for word in rankedNearby where seenParts.insert(word).inserted {
+                            replacements.append(word)
+                        }
                         for replacement in replacements.prefix(16) {
                             let combined = partIndex == 0 ? "\(replacement)-\(parts[1])" : "\(parts[0])-\(replacement)"
                             if !decision.contains(combined) {
@@ -1059,10 +1072,10 @@ final class EditTaggerRunner: @unchecked Sendable {
             return !tag.dropFirst("$APPEND_".count).allSatisfy(\.isPunctuation)
         }
         if tag.hasPrefix("$REPLACE_") {
-            let replacement = String(tag.dropFirst("$REPLACE_".count))
+            let replacement = String(tag.dropFirst("$REPLACE_".count)).lowercased()
             if articles.contains(replacement) { return word == "the" || replacement == "the" }
             return ["in", "on", "at", "by", "from", "of", "for", "to", "with", "about", "into",
-                    "can", "could", "will", "would", "it", "them"].contains(replacement)
+                    "it", "them"].contains(replacement)
         }
         return tag.hasPrefix("$TRANSFORM_VERB_") && tag != "$TRANSFORM_VERB_VB_VBZ" && tag != "$TRANSFORM_VERB_VBZ_VB"
     }
@@ -1094,13 +1107,11 @@ final class EditTaggerRunner: @unchecked Sendable {
     ]
 
     private static let modalVerbs: Set<String> = ["can", "could", "may", "might", "must", "shall", "should", "will", "would"]
-    private static let modalPairs: Set<Set<String>> = [["can", "could"], ["will", "would"]]
 
     private static func allowsReplacement(of word: String, with replacement: String) -> Bool {
         if word == replacement { return true }
         if irregularPlurals[word] == replacement { return true }
         if word == "much" && replacement == "many" || word == "many" && replacement == "much" { return true }
-        if modalPairs.contains([word, replacement]) { return true }
         if (word == "it" && replacement == "them") || (word == "them" && replacement == "it") { return true }
         if fixedMeaning.contains(replacement) || replacement.contains(where: \.isNumber) { return false }
         if people.contains(word) && people.contains(replacement) {
@@ -1174,7 +1185,6 @@ final class EditTaggerRunner: @unchecked Sendable {
         if lower == "it", index + 1 < words.count, words[index + 1] == "'s" { return "$KEEP" }
         if tag.hasPrefix("$REPLACE_") {
             let replacement = String(tag.dropFirst("$REPLACE_".count)).lowercased()
-            if previous.lowercased() == "born", lower == "on", replacement == "in" { return tag }
             if ["from", "to"].contains(lower), index + 1 < words.count,
                words[index + 1].first?.isUppercase == true { return "$KEEP" }
             return Self.allowsReplacement(of: lower, with: replacement) ? tag : "$KEEP"
@@ -1443,7 +1453,7 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     /// Computes exact `log_softmax` over all 50,265 RoBERTa vocabulary tokens for each word vector,
     /// using hardware-accelerated `vImageConvert_Planar16FtoPlanarF` + `vDSP_mmul` in 2,048-row tiles.
-    /// Reading the 74 MB table is most of the cost, so several vectors share one reading of it.
+    /// Reading the word-embedding table is most of the cost, so several vectors share one reading of it.
     private func wordLogProbabilities(_ wordVectors: [[Float]]) -> [[Float]] {
         let vocabCount = mlmDecoderBias.count
         let hidden = hiddenSize
@@ -1506,8 +1516,8 @@ final class EditTaggerRunner: @unchecked Sendable {
         return logits
     }
 
-    /// Runs one CoreML pass inside an `autoreleasepool` and returns only the 768-element
-    /// word vector at one position, immediately freeing the 1.28 MB `logits_labels` output tensor.
+    /// Runs one CoreML pass inside an `autoreleasepool` and returns only the hidden-size
+    /// word vector at one position, immediately freeing the `logits_labels` output tensor.
     private func runForwardPassWordVector(tokenIds: [Int], at position: Int) throws -> [Float] {
         try autoreleasepool {
             try Self.row(of: runForwardPass(tokenIds: tokenIds).wordVectors, at: min(position, Self.maxSequenceLength - 1))

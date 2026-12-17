@@ -495,6 +495,7 @@ def main():
     parser.add_argument("--informal-share", type=float, default=INFORMAL_SHARE)
     parser.add_argument("--start-from", help="weights.pt of an earlier run, an s3:// address or a path, to carry on training from")
     arguments = parser.parse_args()
+    assert arguments.grad_accum > 0, f"--grad-accum must be positive, got {arguments.grad_accum}"
     work, store = arguments.work, Store(arguments.store)
     if store.get("done.json", work / "done.json"):
         log("this run already finished")
@@ -526,7 +527,8 @@ def main():
         model.load_state_dict(saved["model"])
         optimizer.load_state_dict(saved["optimizer"])
         scheduler.load_state_dict(saved["scheduler"])
-        scaler.load_state_dict(saved["scaler"])
+        if scaler.is_enabled() and saved.get("scaler"):
+            scaler.load_state_dict(saved["scaler"])
         step = saved["step"]
         log(f"carrying on from step {step}")
     elif arguments.start_from:
@@ -541,10 +543,10 @@ def main():
                     "scaler": scaler.state_dict(), "step": step, "arguments": run_signature}, work / "latest.pt")
         store.put(work / "latest.pt", "checkpoint/latest.pt")
         if milestone:
-            snap = work / f"weights-step-{step}.pt"
-            torch.save(model.state_dict(), snap)
-            store.put(snap, f"checkpoints/step-{step}.pt")
-            snap.unlink(missing_ok=True)
+            snapshot = work / f"weights-step-{step}.pt"
+            torch.save(model.state_dict(), snapshot)
+            store.put(snapshot, f"checkpoints/step-{step}.pt")
+            snapshot.unlink(missing_ok=True)
         log(f"saved at step {step}" + (" (milestone weights uploaded)" if milestone else ""))
 
     stop = threading.Event()
@@ -559,6 +561,8 @@ def main():
         "informal": arguments.informal_share,
         "grammar_kind": GRAMMAR_KIND_SHARE,
     }
+    total_share = sum(shares.values())
+    assert 0 <= total_share < 1.0, f"auxiliary dataset shares must sum to < 1.0, got {total_share:.3f}"
     pairs = Pairs(work, tokenizer, labels, verb_forms, shares)
     log(f"{len(pairs):,} pairs ({len(pairs.grammar_kind):,} grammar), {len(pairs.grammar_rows):,} grammar rows, "
         f"{len(pairs.learner_pairs):,} learners, {len(pairs.c4_pairs):,} C4, {len(pairs.realword_pairs):,} realword, "

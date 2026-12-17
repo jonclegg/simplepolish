@@ -151,8 +151,8 @@ def main():
         sys.exit("no bar leaves enough clean text alone")
     for shares, _ in measured:
         print(f"new network, bar {bar}:", {group: round(share, 3) for group, share in sorted(shares.items())})
-    json.dump({"bar": bar, "pre_nets": serialize(pre_networks), "nets": serialize(networks)},
-              open(sys.argv[1], "w"))
+    with open(sys.argv[1], "w") as output_file:
+        json.dump({"bar": bar, "pre_nets": serialize(pre_networks), "nets": serialize(networks)}, output_file)
 
 
 if __name__ == "__main__":

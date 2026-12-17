@@ -55,14 +55,14 @@ final class PolishFidelityTests: XCTestCase {
                                         keepTag: 0, noErrorElsewhere: 0, typedWordScore: nil, common: nil)
         for word in ["Teh", "teh", "ten", "the"] { decision.addModelWord(word, score: -1) }
         for index in 0..<4 { decision.update(index) { $0.likeness = SpellingDecision.likeness("Teh", $0.word) } }
-        let r0 = try ranker(bar: 0)
-        let scores = decision.scores(ranker: r0)
+        let rankZero = try ranker(bar: 0)
+        let scores = decision.scores(ranker: rankZero)
         XCTAssertEqual(scores.map(\.candidate.word), ["ten", "the"])
         XCTAssertEqual(scores[0].score, 0.5 + 2 * tanh(2.0 / 3), accuracy: 1e-12)
         // Equal scores: the first found wins. It is capitalized like the typed word.
-        XCTAssertEqual(decision.replacement(ranker: r0), "Ten")
+        XCTAssertEqual(decision.replacement(ranker: rankZero), "Ten")
         XCTAssertNil(try decision.replacement(ranker: ranker(bar: 0.5 + 2 * tanh(2.0 / 3))))
-        XCTAssertEqual(decision.candidatesToTryInPlace(using: r0, most: 1).map { decision.candidates[$0].word }, ["ten"])
+        XCTAssertEqual(decision.candidatesToTryInPlace(using: rankZero, most: 1).map { decision.candidates[$0].word }, ["ten"])
 
         // The model finds "Sunday" likelier than "Saturday": the word is spelled right, and capitals are decided later.
         var weekday = SpellingDecision(typed: "sunday", taggedByModel: true, flaggedByApple: true, spellTag: 0, errorFlag: 0,
@@ -103,28 +103,74 @@ final class PolishFidelityTests: XCTestCase {
     }
 
     func testCandidatesToTryInPlaceRespectsPreRankerTypedAndZeroLimit() throws {
-        // Pre-ranker that scores purely by Apple rank-0 flag (column 3: flag(appleRank == 0)).
-        let weights = (0..<SpellingDecision.numberCount).map { $0 == 3 ? "1" : "0" }.joined(separator: ",")
-        let net = #"{"a_weight": [[\#(weights)]], "a_bias": [0], "b_weight": [[2]], "b_bias": [0]}"#
+        // Distinct networks prove Stage 1 uses `pre_nets` (column 3: Apple rank-0 flag)
+        // rather than `nets` (column 0: modelScore, which prefers "promo" over "pricing").
+        let preWeights = (0..<SpellingDecision.numberCount).map { $0 == 3 ? "1" : "0" }.joined(separator: ",")
+        let finalWeights = (0..<SpellingDecision.numberCount).map { $0 == 0 ? "1" : "0" }.joined(separator: ",")
+        let preNet = #"{"a_weight": [[\#(preWeights)]], "a_bias": [0], "b_weight": [[2]], "b_bias": [0]}"#
+        let finalNet = #"{"a_weight": [[\#(finalWeights)]], "a_bias": [0], "b_weight": [[2]], "b_bias": [0]}"#
         let ranker = try JSONDecoder().decode(SpellingDecision.Ranker.self, from: Data("""
-            {"bar": 0, "pre_nets": [\(net)], "nets": [\(net)]}
+            {"bar": 0, "pre_nets": [\(preNet)], "nets": [\(finalNet)]}
             """.utf8))
         var decision = SpellingDecision(typed: "procomg", taggedByModel: true, flaggedByApple: true, spellTag: 0, errorFlag: 0,
                                         keepTag: 0, noErrorElsewhere: 0, typedWordScore: nil, common: nil)
         // Insert typed word and lower-ranked Apple guesses before Apple's rank-0 guess.
         decision.addModelWord("procomg", score: -1)
-        decision.addModelWord("promo", score: -2)
+        decision.addModelWord("promo", score: -0.1)
         decision.addModelWord("probing", score: -3)
         decision.addModelWord("pruning", score: -4)
-        decision.addAppleGuess("promo", rank: 3, score: -2)
+        decision.addAppleGuess("promo", rank: 3, score: -0.1)
         decision.addAppleGuess("probing", rank: 2, score: -3)
         decision.addAppleGuess("pruning", rank: 1, score: -4)
-        decision.addAppleGuess("pricing", rank: 0, score: nil)
+        decision.addAppleGuess("pricing", rank: 0, score: -9)
 
         XCTAssertEqual(decision.candidatesToTryInPlace(using: ranker, most: 0), [])
         let picked = decision.candidatesToTryInPlace(using: ranker, most: 3).map { decision.candidates[$0].word }
         XCTAssertEqual(picked.first, "pricing")
         XCTAssertFalse(picked.contains("procomg"))
+        XCTAssertEqual(decision.scores(ranker: ranker).first?.candidate.word, "promo")
+    }
+
+    func testDigitSlipAndSpellCheckableTokens() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        // Pack >12 words near "soace" so first-letter fuzzy expansion would crowd out exact "space"
+        // unless direct 1-key replacements are collected first.
+        let words = [
+            "space", "soak", "soaks", "soap", "soaps", "soar", "soars", "soared", "sauce", "sauces",
+            "source", "sources", "soothe", "solace", "slate", "stage", "state", "stale", "scale",
+            "dayne",
+        ]
+        try words.map { $0 == "dayne" ? "\($0)\t2.0\t1" : "\($0)\t4.5\t1" }.joined(separator: "\n")
+            .write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let engine = try SpellingEngine(lexiconURL: file)
+        XCTAssertEqual(engine.digitSlipCandidates(for: "s0ace").first, "space")
+        XCTAssertEqual(engine.digitSlipCandidates(for: "dayn3").first, "dayne")
+        XCTAssertEqual(engine.digitSlipCandidates(for: "dayn\u{0663}"), [])
+
+        XCTAssertTrue(SpellingEngine.isSpellCheckableToken("hello"))
+        XCTAssertTrue(SpellingEngine.isSpellCheckableToken("well-known"))
+        XCTAssertTrue(SpellingEngine.isSpellCheckableToken("I'il"))
+        XCTAssertTrue(SpellingEngine.isSpellCheckableToken("Dayn3"))
+        for rejected in ["-", "--", "'", "''", "-word", "word-", "a--b", "'word", "word'", "step12"] {
+            XCTAssertFalse(SpellingEngine.isSpellCheckableToken(rejected), rejected)
+        }
+    }
+
+    func testListedFrequencyAndTitleAbbreviations() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try ["well\t5.0\t1", "known\t4.5\t1", "dog\t4.2\t1", "that\t6.0\t1", "st\t5.8\t1", "in\t6.5\t1", "the\t7.0\t1"]
+            .joined(separator: "\n")
+            .write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let engine = try SpellingEngine(lexiconURL: file)
+        XCTAssertEqual(engine.listedFrequency("well-known"), 4.5)
+        XCTAssertNil(engine.listedFrequency("wel-known"))
+        XCTAssertEqual(try XCTUnwrap(engine.listedFrequency("dog's")), 3.7, accuracy: 1e-5)
+        XCTAssertNotNil(engine.listedFrequency("haven't"))
+        // Title abbreviations ("st", "mr", "ms", "dr") must not trigger boundary-word splits like "thatst" -> "that st".
+        XCTAssertTrue(engine.missingSpaces(in: "we saw thatst today", appleMap: [:]).isEmpty)
+        XCTAssertEqual(engine.missingSpaces(in: "we are inthe room", appleMap: [:]).first?.split, "in the")
     }
 
     func testSoundPairs() {

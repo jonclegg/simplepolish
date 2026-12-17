@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the pair: the Mac app into /Applications and the iPhone app onto the
-# paired phone named in .buildtail.yml. Both use SimplePolish v8.
+# paired phone named in .buildtail.yml. Both use SimplePolish v9.
 # Usage: ./scripts/install-both.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."

@@ -13,11 +13,21 @@
 # (from scripts/frozen/build_informal.py), if present there.
 # With HC3_DATA_PREFIX set (e.g. s3://bucket/data/hc3-v1), box.sh caches and
 # reuses 30M-line filtered C4_200M grammar pairs + 1.2M real-word typo pairs
-# directly on S3 so spot restarts never rebuild them.
+# directly on S3 so spot restarts never rebuild them. Set LEXICON to the local
+# lexicon.tsv path when building realword-pairs.jsonl for the first time.
 # With TYPES set ("g6.2xlarge g5.2xlarge"), only those machine types are used.
+# With SPOT_STRATEGY set (default: capacity-optimized), sets EC2 Fleet allocation.
 set -euo pipefail
 region=$1 run=$2 hours=$3 pairs=$4 verb_forms=$5 grammar_rows=$6
 shift 6
+hc3_prefix="${HC3_DATA_PREFIX:-}"
+hc3_prefix="${hc3_prefix%/}"
+if [[ -n $hc3_prefix ]] && ! aws s3 ls "$hc3_prefix/realword-pairs.jsonl.gz" >/dev/null 2>&1; then
+  if [[ -z ${LEXICON:-} || ! -f ${LEXICON:-} ]]; then
+    echo "LEXICON must point to lexicon.tsv when HC3_DATA_PREFIX has no cached realword-pairs.jsonl.gz" >&2
+    exit 1
+  fi
+fi
 here=$(cd "$(dirname "$0")" && pwd)
 account=$(aws sts get-caller-identity --query Account --output text)
 bucket=simplepolish-training-$region-$account
@@ -54,7 +64,6 @@ if [[ -n ${GRAMMAR_DATA:-} ]]; then
   if [[ -f $GRAMMAR_DATA/informal-pairs.jsonl ]]; then aws s3 cp "$GRAMMAR_DATA/informal-pairs.jsonl" "$store/code/informal-pairs.jsonl" --only-show-errors; fi
 fi
 
-hc3_prefix="${HC3_DATA_PREFIX:-}"
 user_data=$(sed -e "s|__STORE__|$store|" -e "s|__DATA__|$data|" -e "s|__DEADLINE__|$deadline|" \
   -e "s|__HC3_DATA_PREFIX__|$hc3_prefix|" -e "s|__TRAIN_ARGUMENTS__|$*|" "$here/box.sh" | base64 | tr -d '\n')
 image=$(aws ssm get-parameter --region "$region" --query Parameter.Value --output text \

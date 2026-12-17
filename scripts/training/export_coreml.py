@@ -245,14 +245,12 @@ def main():
     parser.add_argument("--name", default=NAME, help=f"bundle and archive base name (default: {NAME})")
     parser.add_argument("--quant", choices=["int8", "int6", "float16"], default="int8",
                         help="weight quantization mode (default: int8)")
-    parser.add_argument("--float16", action="store_true", help="keep 16-bit weights instead of 8-bit")
     parser.add_argument("--verify", type=int, default=200, help="how many tuning-set sentences to compare with PyTorch; 0 for none")
     arguments = parser.parse_args()
-    quant = "float16" if arguments.float16 else arguments.quant
     for name in COPIED + ["edit_tags.json"]:
         assert (arguments.assets / name).exists(), f"{arguments.assets} has no {name}"
     model = load_model(arguments.weights)
-    package, bundle = export(model, arguments.assets, arguments.ranker, arguments.output, quant=quant, bundle_name=arguments.name)
+    package, bundle = export(model, arguments.assets, arguments.ranker, arguments.output, quant=arguments.quant, bundle_name=arguments.name)
     if arguments.verify:
         verify(model, package, bundle, arguments.verify)
 
