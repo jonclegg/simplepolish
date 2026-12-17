@@ -6,6 +6,7 @@ set -euxo pipefail
 STORE=__STORE__
 DATA=__DATA__
 DEADLINE=__DEADLINE__  # seconds since 1970; the fleet ends then too
+HC3_DATA_PREFIX=__HC3_DATA_PREFIX__
 TRAIN_ARGUMENTS="__TRAIN_ARGUMENTS__"
 GECTOR_COMMIT=a4a342e
 
@@ -37,7 +38,26 @@ aws s3 cp $DATA/verb-form-vocab.txt . --only-show-errors
 aws s3 cp $DATA/grammar-rows.jsonl . --only-show-errors
 if [ -f code/grammar-pairs.jsonl ]; then cp code/grammar-pairs.jsonl .; fi
 if [ -f code/c4-pairs.jsonl ]; then cp code/c4-pairs.jsonl .; fi
+if [ -f code/realword-pairs.jsonl ]; then cp code/realword-pairs.jsonl .; fi
 if [ -f code/informal-pairs.jsonl ]; then cp code/informal-pairs.jsonl .; fi
+
+# Build and cache Hill Climb 3 upgraded data (30M-line filtered C4_200M + 1.2M real-word typos) on S3 once.
+if [ -n \"$HC3_DATA_PREFIX\" ]; then
+  if aws s3 ls \"$HC3_DATA_PREFIX/c4-pairs-30m.jsonl.gz\" >/dev/null 2>&1; then
+    aws s3 cp \"$HC3_DATA_PREFIX/c4-pairs-30m.jsonl.gz\" - | gunzip > c4-pairs.jsonl
+  else
+    python3 -u code/scripts/training/c4_pairs.py hf://liweili/c4_200m c4-pairs.jsonl --max-lines 30000000 --workers \$(nproc)
+    rm -rf ~/.cache/huggingface/hub/datasets--liweili--c4_200m
+    gzip -c c4-pairs.jsonl | aws s3 cp - \"$HC3_DATA_PREFIX/c4-pairs-30m.jsonl.gz\" --only-show-errors
+  fi
+  if aws s3 ls \"$HC3_DATA_PREFIX/realword-pairs.jsonl.gz\" >/dev/null 2>&1; then
+    aws s3 cp \"$HC3_DATA_PREFIX/realword-pairs.jsonl.gz\" - | gunzip > realword-pairs.jsonl
+  else
+    python3 -u code/scripts/training/realword_pairs.py code/lexicon.tsv realword-pairs.jsonl pairs.jsonl c4-pairs.jsonl --max-sentences 1200000
+    gzip -c realword-pairs.jsonl | aws s3 cp - \"$HC3_DATA_PREFIX/realword-pairs.jsonl.gz\" --only-show-errors
+  fi
+fi
+
 git clone https://github.com/gotutiyan/gector gector-repo && git -C gector-repo checkout $GECTOR_COMMIT
 python3 -u code/scripts/training/train.py --work /mnt/work --store $STORE --workers \$(( \$(nproc) - 2 )) $TRAIN_ARGUMENTS
 " || status=$?

@@ -1,5 +1,52 @@
 # Release log
 
+## 2026-12-17 — SimplePolish v9: RoBERTa-large (355M) cleanup model with expanded grammar and real-word typo data
+
+- **For users:** upgrades the on-device cleanup model from RoBERTa-base (125M)
+  to **SimplePolish v9** (`gector-large-1`, RoBERTa-large 355M, INT8 per-channel
+  Core ML, 358 MB archive) trained on 3.7M filtered C4_200M grammar pairs (8× v8),
+  1.2M real-word autocorrect/phone-slip pairs, learner grammar, and 6,214 clean
+  informal Reddit/web sentences, paired with a two-stage neural spelling ranker
+  (Stage-1 pre-ranker + Stage-2 in-place ranker), apostrophe typo coverage
+  (`I'il`, `I'be`, `cant't`), and stricter confidence gating for optional commas.
+  Existing iPhone installs download v9 automatically on next launch and remove v8
+  after verification; Mac users click Download once in Settings > Cleanup.
+  - **Spelling frozen set (3,085 sentences, 198.6 ms/sentence):** fixes
+    **153 of 362 (42.3%)** badly misspelled phone words (v8: 142, 39.2%; v7: 128,
+    35.4%; Mac 4B: 81, 22.4%), **884 of 1,168 (75.7%)** phone typing (v8: 73.9%;
+    v7: 74.7%; 4B: 69.9%), **386 of 410 (94.1%)** TOEFL-Spell (v8: 93.7%; 4B:
+    94.1%), **326 of 352 (92.6%)** Wikipedia misspellings (v8: 93.8%), and leaves
+    **491 of 500 (98.2%)** clean text and **278 of 293 (94.9%)** clean phone text
+    unchanged (v8: 97.4% / 94.5%).
+  - **Grammar frozen set (2,268 sentences, 203.6 ms/sentence):** beats v8 in all
+    7 error categories — **26.8%** verb tense (v8: 15.9%, +10.9 pts), **64.5%**
+    noun number (v8: 54.8%, +9.7 pts), **44.8%** word form (v8: 36.3%, +8.5 pts),
+    **38.2%** prepositions (v8: 33.5%, +4.7 pts), **55.0%** articles (v8: 51.8%,
+    +3.2 pts), **70.7%** agreement (v8: 68.7%, +2.0 pts), and **61.7%** verb form
+    (v8: 60.5%, +1.2 pts) — while leaving **91.7%** of clean learner sentences
+    unchanged (v8: 93.5%).
+  - **Informal frozen set (300 Reddit sentences from GoEmotions, 104.1 ms/sentence):**
+    leaves **284 of 300 (94.7%)** unchanged (v8: 285, 95.0%).
+  - **Hand-written sets (exact matches):** 273/300 on `english-300` (v8: 273,
+    v7: 262, 4B: 256), 240/250 on `english-250`, 155/160 on `english-160`
+    (v8: 153, v7: 150, 4B: 151), 106/112 on `spelling-development`, 69/72 on
+    `english-development`, 60/62 on `sentence-endings`, and 195/204 on
+    `context-spelling`. Peak Mac footprint: **65.0 MiB** (+62.5 MiB).
+- **Operator:** run `xcodegen generate` in the repo root and in `Mac/`.
+  Once approved, upload `simplepolish-edittagger-v9.aar` (`375,246,978` bytes,
+  SHA-256 `a02255bba60b9cc7c03e0695415c91c52f456554c9d0988f17ac3f430b8c647d`) to
+  `https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v9.aar`.
+  `simplepolish-edittagger-v8.aar` remains untouched on CloudFront so existing v8
+  installs keep working until updated; v9 installs remove v8 automatically once
+  verified.
+- **Cost and licences:** data prep and 30,000-step training (`gector-large-1` on
+  `g6e.xlarge` spot in `us-east-1`) cost about **$4.22** total of AWS spot time;
+  all spot fleets, instances, and launch templates were deleted after completion.
+  Non-commercial / research-only sources used: `gector-roberta-large-5k` starting
+  weights, plus FCE and W&I+LOCNESS learner corpora (never committed to git).
+  Additional public datasets used: C4_200M (CC BY 4.0), GoEmotions (Apache 2.0),
+  and Universal Dependencies EWT/GUM.
+
 ## 2026-12-16 — SimplePolish v8: basic grammar, severe spelling, and informal-text preservation ([#28](https://github.com/jonclegg/simplepolish/pull/28))
 
 - **For users:** upgrades the on-device cleanup model to **SimplePolish v8**

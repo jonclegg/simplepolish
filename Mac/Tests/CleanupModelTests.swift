@@ -38,20 +38,24 @@ final class CleanupModelTests: XCTestCase {
             try JSONDecoder().decode(SpellingDecision.Ranker.self, from: Data(json.utf8))
         }
         let weights = Array(repeating: "0", count: SpellingDecision.numberCount).joined(separator: ",")
-        let good = try ranker(#"{"bar": 0.5, "nets": [{"a_weight": [[\#(weights)]], "a_bias": [0], "b_weight": [[2]], "b_bias": [1]}]}"#)
+        let oneNet = #"{"a_weight": [[\#(weights)]], "a_bias": [0], "b_weight": [[2]], "b_bias": [1]}"#
+        let good = try ranker(#"{"bar": 0.5, "pre_nets": [\#(oneNet)], "nets": [\#(oneNet)]}"#)
         XCTAssertEqual(good.score(Array(repeating: 1, count: SpellingDecision.numberCount)), 1)
-        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "nets": []}"#))
-        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "nets": [{"a_weight": [[0, 0]], "a_bias": [0], "b_weight": [[2]], "b_bias": [1]}]}"#))
-        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "nets": [{"a_weight": [[\#(weights)]], "a_bias": [], "b_weight": [[2]], "b_bias": [1]}]}"#))
-        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "nets": [{"a_weight": [[\#(weights)]], "a_bias": [0], "b_weight": [[]], "b_bias": [1]}]}"#))
+        XCTAssertEqual(good.preScore(Array(repeating: 1, count: SpellingDecision.numberCount)), 1)
+        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "pre_nets": [], "nets": [\#(oneNet)]}"#))
+        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "pre_nets": [\#(oneNet)], "nets": []}"#))
+        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "pre_nets": [\#(oneNet)], "nets": [{"a_weight": [[0, 0]], "a_bias": [0], "b_weight": [[2]], "b_bias": [1]}]}"#))
+        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "pre_nets": [\#(oneNet)], "nets": [{"a_weight": [[\#(weights)]], "a_bias": [], "b_weight": [[2]], "b_bias": [1]}]}"#))
+        XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "pre_nets": [\#(oneNet)], "nets": [{"a_weight": [[\#(weights)]], "a_bias": [0], "b_weight": [[]], "b_bias": [1]}]}"#))
     }
 
     func testSharedModelMetadata() {
-        XCTAssertEqual(CleanupModel.displayName, "SimplePolish v8")
-        XCTAssertEqual(CleanupModel.fileName, "simplepolish-edittagger-v8.aar")
-        XCTAssertEqual(CleanupModel.byteCount, 154_281_288)
-        XCTAssertEqual(CleanupModel.sizeLabel, "147 MB")
+        XCTAssertEqual(CleanupModel.displayName, "SimplePolish v9")
+        XCTAssertEqual(CleanupModel.fileName, "simplepolish-edittagger-v9.aar")
+        XCTAssertEqual(CleanupModel.byteCount, 375_246_978)
+        XCTAssertEqual(CleanupModel.sizeLabel, "358 MB")
         XCTAssertEqual(CleanupModel.remoteURL.lastPathComponent, CleanupModel.fileName)
+        XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-edittagger-v8.aar"))
         XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-edittagger-v7.aar"))
         XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-gemma3-4b-v4-Q4_K_M.gguf"))
         XCTAssertFalse(CleanupPrompt.supersededFileNames.contains(CleanupModel.fileName))

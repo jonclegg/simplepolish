@@ -8,11 +8,12 @@ https://github.com/gotutiyan/gector (MIT) in gector-repo/, and optionally
 grammar-rows.jsonl (rows of {"tokens", "tags"} made for v6),
 grammar-pairs.jsonl (learners' sentences and their corrections, from
 scripts/frozen/build_grammar.py), c4-pairs.jsonl (small corrections of
-web text, from c4_pairs.py), and informal-pairs.jsonl (clean informal
+web text, from c4_pairs.py), realword-pairs.jsonl (real-word phone/autocorrect
+typos, from realword_pairs.py), and informal-pairs.jsonl (clean informal
 sentences, from scripts/frozen/build_informal.py). PLACE is an s3:// prefix
 or a folder; checkpoints and test results are saved there.
 
-The model is RoBERTa-base with three outputs for each word:
+The model is RoBERTa-base or RoBERTa-large with three outputs for each word:
   a tag     keep, delete, append a word, change case or verb form (the 5,000
             GECToR tags), or the new tag $SPELL
   a flag    whether the word needs any change
@@ -48,14 +49,16 @@ import torch.nn.functional as functional
 from huggingface_hub import hf_hub_download
 from transformers import AutoConfig, AutoModel, AutoModelForMaskedLM, AutoTokenizer, RobertaConfig
 
-TAGGER = "gotutiyan/gector-roberta-base-5k"  # its tag list and tokenizer; its weights only with --init gector
+TAGGER = "gotutiyan/gector-roberta-base-5k"  # its tag list and tokenizer; identical to gector-roberta-large-5k
+TAGGER_LARGE = "gotutiyan/gector-roberta-large-5k"
 SPELL = "$SPELL"
 MAXIMUM_PIECES = 128
-GRAMMAR_ROW_SHARE = 0.06
+GRAMMAR_ROW_SHARE = 0.05
 LEARNER_SHARE = 0.14  # share of examples that are a learner's real sentence, when grammar-pairs.jsonl is there
-C4_SHARE = 0.08  # share that are a small correction of web text, when c4-pairs.jsonl is there
-GRAMMAR_KIND_SHARE = 0.10  # share that are generated pairs with a grammar mistake, on top of their natural share
-INFORMAL_SHARE = 0.02  # share that are clean informal sentences taught as $KEEP, when informal-pairs.jsonl is there
+C4_SHARE = 0.14  # share that are a small correction of web text, when c4-pairs.jsonl is there
+REALWORD_SHARE = 0.16  # share that are real-word autocorrect/QWERTY typos, when realword-pairs.jsonl is there
+GRAMMAR_KIND_SHARE = 0.08  # share that are generated pairs with a grammar mistake, on top of their natural share
+INFORMAL_SHARE = 0.04  # share that are clean informal sentences taught as $KEEP, when informal-pairs.jsonl is there
 GRAMMAR_KINDS = [b'"agreement"', b'"verb form"', b'"article"', b'"missing word"', b'"doubled word"']
 BLANK_SHARE = 0.15
 BLANK_LOSS_WEIGHT = 0.3  # --blank-weight changes it
@@ -89,7 +92,6 @@ class Store:
         if self.remote:
             listed = subprocess.run(["aws", "s3", "ls", f"{self.place}/{key}"], capture_output=True, text=True)
             if listed.returncode != 0:
-                # A missing object gives status 1 and says nothing. Any other failure must not start the run over.
                 if listed.returncode == 1 and not listed.stderr.strip():
                     return False
                 raise RuntimeError(f"could not check {self.place}/{key}: {listed.stderr.strip()}")
@@ -121,13 +123,9 @@ def join_words(words):
     return re.sub(r"\s+(n't)\b", r"\1", text, flags=re.IGNORECASE).strip()
 
 
-# Small words that hold a sentence together. One of these typed for another ("a" for
-# "an", "in" for "on", "this" for "these") is a grammar mistake, which the tagger this
-# model starts from writes as a $REPLACE tag, and not a misspelling.
 GRAMMAR_WORDS = set("""a an the this that these those am is are was were be been being have has had do does did
     i me my he him his she her it we us our they them much many who whom which
     in on at to for of with by from about into""".split())
-# Except the pairs that sound alike, which are mistaken for each other in typing.
 SOUND_ALIKE = [{"to", "too", "two"}, {"their", "there"}, {"then", "than"}, {"of", "off"}, {"were", "where"},
                {"your", "you"}, {"its", "it"}, {"whose", "who"}, {"by", "buy", "bye"}, {"for", "four"}, {"our", "are", "hour"}]
 
@@ -143,8 +141,6 @@ def tag_for(typed, meant, labels, verb_forms):
                              ("$TRANSFORM_CASE_CAPITAL", typed.capitalize())):
             if meant == changed:
                 return tag, None
-    # A verb's form is looked up before the plural is tried, the order the tagger this
-    # model starts from was trained with: "walk" to "walks" is a verb form there.
     verb = verb_forms.get(f"{typed}_{meant}")
     if verb and f"$TRANSFORM_VERB_{verb.strip()}" in labels:
         return f"$TRANSFORM_VERB_{verb.strip()}", None
@@ -163,12 +159,7 @@ def tag_for(typed, meant, labels, verb_forms):
 
 
 def align(typed, meant, labels, verb_forms):
-    """One tag for each typed word, after a $START word, that turns the typed words into the meant ones.
-
-    A stretch of words is tagged only when the tags make the whole change.
-    Half a change is never taught: "dont" is not tagged as "do", it is left
-    for the apostrophe rule, and "their" for "they're" is left alone.
-    """
+    """One tag for each typed word, after a $START word, that turns the typed words into the meant ones."""
     tags, words = ["$KEEP"] * (len(typed) + 1), [None] * (len(typed) + 1)
     matcher = difflib.SequenceMatcher(None, typed, meant, autojunk=False)
     for operation, i1, i2, j1, j2 in matcher.get_opcodes():
@@ -197,8 +188,6 @@ def align(typed, meant, labels, verb_forms):
                         tags[i1 + 1 + offset], words[i1 + 1 + offset] = tag, word
                     tags[i1 + 1 + len(after):i2 + 1] = ["$DELETE"] * (len(before) - len(after))
             elif len(before) == 1 and "".join(after).replace("'", "").lower() != before[0].lower():
-                # One typed word for several: it becomes the one it is most like, with at
-                # most one word added before it ("we" to ". We") or, if it is kept, after it.
                 alike = max(range(len(after)), key=lambda at: (after[at].lower() == before[0].lower(),
                                                                difflib.SequenceMatcher(None, before[0].lower(), after[at].lower()).ratio()))
                 tag, word = ("$KEEP", None) if before[0] == after[alike] else tag_for(before[0], after[alike], labels, verb_forms)
@@ -234,31 +223,61 @@ class Corrector(torch.nn.Module):
 
 
 def build_model(init, tokenizer, label_count):
-    if init == "tiny":  # a small random model, to test this script quickly
+    if init == "tiny":
         config = RobertaConfig(vocab_size=50265, hidden_size=64, num_hidden_layers=2, num_attention_heads=2,
                                intermediate_size=128, max_position_embeddings=514, pad_token_id=1, type_vocab_size=1)
         blank_filler = AutoModelForMaskedLM.from_config(config)
         encoder = AutoModel.from_config(config, add_pooling_layer=False)
+    elif init in ("roberta-large", "gector-large"):
+        blank_filler = AutoModelForMaskedLM.from_pretrained("roberta-large")
+        encoder = AutoModel.from_pretrained("roberta-large", add_pooling_layer=False)
     else:
         blank_filler = AutoModelForMaskedLM.from_pretrained("roberta-base")
         encoder = AutoModel.from_pretrained("roberta-base", add_pooling_layer=False)
-    encoder.resize_token_embeddings(len(tokenizer))  # the tagger's tokenizer adds the $START word
+    encoder.resize_token_embeddings(len(tokenizer))
     model = Corrector(encoder, label_count, blank_filler.lm_head)
-    if init == "gector":
+    if init in ("gector", "gector-large"):
         from safetensors.torch import load_file
-        weights = load_file(hf_hub_download(TAGGER, "model.safetensors"))
+        repo = TAGGER_LARGE if init == "gector-large" else TAGGER
+        weights = load_file(hf_hub_download(repo, "model.safetensors"))
         rows = weights.pop("label_proj_layer.weight"), weights.pop("label_proj_layer.bias")
-        weights.pop("bert.embeddings.position_ids")  # a counter, not a learned weight
+        weights.pop("bert.embeddings.position_ids", None)
         missing, unexpected = model.load_state_dict(weights, strict=False)
         assert not unexpected and all(name.startswith(("word_", "label_proj_layer")) for name in missing), (missing, unexpected)
-        with torch.no_grad():  # the tagger has no $SPELL row; that one starts random
+        with torch.no_grad():
             model.label_proj_layer.weight[:rows[0].shape[0]] = rows[0]
             model.label_proj_layer.bias[:rows[1].shape[0]] = rows[1]
     return model
 
 
+class IndexedLines:
+    """Memory-efficient random access to a large JSONL file via byte offsets."""
+
+    def __init__(self, path):
+        self.path = path
+        self.file = None
+        if not path.exists():
+            self.offsets = numpy.empty(0, dtype=numpy.int64)
+            return
+        offsets, position = [], 0
+        with open(path, "rb") as handle:
+            for line in handle:
+                offsets.append(position)
+                position += len(line)
+        self.offsets = numpy.array(offsets, dtype=numpy.int64)
+
+    def __len__(self):
+        return len(self.offsets)
+
+    def read(self, index):
+        if self.file is None:
+            self.file = open(self.path, "rb")
+        self.file.seek(int(self.offsets[index]))
+        return json.loads(self.file.readline())
+
+
 class Pairs(torch.utils.data.Dataset):
-    def __init__(self, work, tokenizer, labels, verb_forms):
+    def __init__(self, work, tokenizer, labels, verb_forms, shares):
         self.path = work / "pairs.jsonl"
         offsets, grammar, position = [], [], 0
         with open(self.path, "rb") as file:
@@ -269,12 +288,13 @@ class Pairs(torch.utils.data.Dataset):
                 position += len(line)
         self.offsets = numpy.array(offsets, dtype=numpy.int64)
         self.grammar_kind = numpy.array(grammar, dtype=numpy.int64)
-        rows, learners = work / "grammar-rows.jsonl", work / "grammar-pairs.jsonl"
-        self.grammar_rows = rows.read_text().splitlines() if rows.exists() else []
-        self.learner_pairs = learners.read_text().splitlines() if learners.exists() else []
-        self.c4_pairs = (work / "c4-pairs.jsonl").read_text().splitlines() if (work / "c4-pairs.jsonl").exists() else []
-        self.informal_pairs = (work / "informal-pairs.jsonl").read_text().splitlines() if (work / "informal-pairs.jsonl").exists() else []
+        self.grammar_rows = IndexedLines(work / "grammar-rows.jsonl")
+        self.learner_pairs = IndexedLines(work / "grammar-pairs.jsonl")
+        self.c4_pairs = IndexedLines(work / "c4-pairs.jsonl")
+        self.realword_pairs = IndexedLines(work / "realword-pairs.jsonl")
+        self.informal_pairs = IndexedLines(work / "informal-pairs.jsonl")
         self.tokenizer, self.labels, self.verb_forms = tokenizer, labels, verb_forms
+        self.shares = shares
         self.file = None
 
     def __len__(self):
@@ -290,25 +310,31 @@ class Pairs(torch.utils.data.Dataset):
         rng = random.Random(index)
         clean = None
         roll = rng.random()
-        rows_share = GRAMMAR_ROW_SHARE if self.grammar_rows else 0
-        learners = LEARNER_SHARE if self.learner_pairs else 0
-        web = C4_SHARE if self.c4_pairs else 0
-        informal = INFORMAL_SHARE if self.informal_pairs else 0
-        if rows_share and roll < rows_share:
-            row = json.loads(rng.choice(self.grammar_rows))
+        rows_share = self.shares["grammar_rows"] if len(self.grammar_rows) else 0
+        learners = self.shares["learner"] if len(self.learner_pairs) else 0
+        web = self.shares["c4"] if len(self.c4_pairs) else 0
+        realword = self.shares["realword"] if len(self.realword_pairs) else 0
+        informal = self.shares["informal"] if len(self.informal_pairs) else 0
+        grammar_kind = self.shares["grammar_kind"] if (len(self.learner_pairs) and len(self.grammar_kind)) else 0
+
+        cursor = rows_share
+        if rows_share and roll < cursor:
+            row = self.grammar_rows.read(rng.randrange(len(self.grammar_rows)))
             typed, tags, words = row["tokens"], row["tags"], [None] * len(row["tokens"])
         else:
-            if roll < rows_share + learners:
-                pair = json.loads(rng.choice(self.learner_pairs))
-            elif roll < rows_share + learners + web:
-                pair = json.loads(rng.choice(self.c4_pairs))
-            elif roll < rows_share + learners + web + informal:
-                pair = json.loads(rng.choice(self.informal_pairs))
-            elif learners and len(self.grammar_kind) and roll < rows_share + learners + web + informal + GRAMMAR_KIND_SHARE:
+            if roll < (cursor := cursor + learners):
+                pair = self.learner_pairs.read(rng.randrange(len(self.learner_pairs)))
+            elif roll < (cursor := cursor + web):
+                pair = self.c4_pairs.read(rng.randrange(len(self.c4_pairs)))
+            elif roll < (cursor := cursor + realword):
+                pair = self.realword_pairs.read(rng.randrange(len(self.realword_pairs)))
+            elif roll < (cursor := cursor + informal):
+                pair = self.informal_pairs.read(rng.randrange(len(self.informal_pairs)))
+            elif grammar_kind and roll < (cursor := cursor + grammar_kind):
                 pair = self.pair(int(rng.choice(self.grammar_kind)))
             else:
                 pair = self.pair(index)
-            while "missing space" in pair.get("edits", []):  # no single tag splits a word in two
+            while "missing space" in pair.get("edits", []):
                 index = (index + 1) % len(self)
                 pair = self.pair(index)
             clean = pair["clean"]
@@ -334,7 +360,7 @@ def collate(batch, tokenizer):
     result = {"pieces": pieces, "mask": (pieces != tokenizer.pad_token_id).long(),
               "tags": padded("tags", -100), "words": padded("words", -100)}
     clean = [row["clean"] for row in batch if row["clean"]][:int(len(batch) * BLANK_TEXTS)]
-    if clean:  # clean text with some words blanked out, to be filled in
+    if clean:
         encoded = tokenizer(clean, truncation=True, max_length=MAXIMUM_PIECES, padding=True, return_tensors="pt")
         blanked, mask = encoded["input_ids"].clone(), encoded["attention_mask"]
         chosen = (torch.rand(blanked.shape) < BLANK_SHARE) & (blanked > 3) & (blanked < 50264) & (mask == 1)
@@ -367,7 +393,7 @@ class Batches(torch.utils.data.Sampler):
 
 
 @torch.no_grad()
-def correct(model, tokenizer, labels, apply_tags, texts, device, passes=3, batch=64):
+def correct(model, tokenizer, labels, apply_tags, texts, device, passes=3, batch=64, amp_dtype=torch.float16):
     """Corrects each text with the model alone: no spell checker and no rules."""
     names = {index: name for name, index in labels.items()}
     current = [["$START"] + split_words(text) for text in texts]
@@ -378,8 +404,9 @@ def correct(model, tokenizer, labels, apply_tags, texts, device, passes=3, batch
             group = active[start:start + batch]
             encoded = tokenizer([current[at] for at in group], is_split_into_words=True, truncation=True,
                                 max_length=MAXIMUM_PIECES, padding=True, return_tensors="pt").to(device)
-            hidden = model.encode(encoded["input_ids"], encoded["attention_mask"])
-            tag_scores = model.label_proj_layer(hidden).argmax(-1).cpu()
+            with torch.autocast(device_type=device, dtype=amp_dtype, enabled=device == "cuda"):
+                hidden = model.encode(encoded["input_ids"], encoded["attention_mask"])
+                tag_scores = model.label_proj_layer(hidden).argmax(-1).cpu()
             for row, at in enumerate(group):
                 tags, previous = [], None
                 for position, word in enumerate(encoded.word_ids(row)):
@@ -389,8 +416,9 @@ def correct(model, tokenizer, labels, apply_tags, texts, device, passes=3, batch
                     tag = names[int(tag_scores[row, position])]
                     if tag == SPELL:
                         typed, tag = current[at][word], "$KEEP"
-                        best = model.words(hidden[row, position]).topk(20).indices.tolist()
-                        for piece in best:  # the likeliest word that could be what was typed
+                        with torch.autocast(device_type=device, dtype=amp_dtype, enabled=device == "cuda"):
+                            best = model.words(hidden[row, position]).topk(20).indices.tolist()
+                        for piece in best:
                             candidate = tokenizer.decode([piece])
                             if candidate.startswith(" ") and candidate.strip().isalpha() and close(typed, candidate.strip()):
                                 tag = f"$REPLACE_{candidate.strip()}" if candidate.strip() != typed else "$KEEP"
@@ -407,9 +435,7 @@ def correct(model, tokenizer, labels, apply_tags, texts, device, passes=3, batch
     return [join_words(words[1:]) for words in current]
 
 
-def test(model, tokenizer, labels, apply_tags, device, limit, work, store, step):
-    # Progress is watched on the tuning sets. The frozen sets are scored once, afterwards.
-    # The grammar set can't be passed on, so it is only there when launch.sh was given it.
+def test(model, tokenizer, labels, apply_tags, device, limit, work, store, step, amp_dtype=torch.float16):
     for name in ("tuning", "grammar-tuning", "informal-tuning"):
         filename = "spelling-tuning.json" if name == "tuning" else f"{name}.json"
         named = FROZEN / filename
@@ -417,9 +443,11 @@ def test(model, tokenizer, labels, apply_tags, device, limit, work, store, step)
             continue
         cases = json.loads(named.read_text())
         model.eval()
-        outputs = correct(model, tokenizer, labels, apply_tags, [case["input"] for case in (cases[:limit] if limit else cases)], device)
+        outputs = correct(model, tokenizer, labels, apply_tags,
+                          [case["input"] for case in (cases[:limit] if limit else cases)],
+                          device, amp_dtype=amp_dtype)
         model.train()
-        outputs += [case["input"] for case in cases[len(outputs):]]  # with a limit, the rest count as untouched
+        outputs += [case["input"] for case in cases[len(outputs):]]
         path = work / f"{name}-step-{step}.json"
         path.write_text(json.dumps(outputs))
         score = subprocess.run([sys.executable, str(FROZEN / "score.py"), str(path), "--cases", str(named)],
@@ -443,7 +471,7 @@ def watch_for_reclaim(stop):
             metadata("meta-data/spot/instance-action", {"X-aws-ec2-metadata-token": token})
             log("AWS is reclaiming this machine")
             stop.set()
-        except OSError:  # no notice yet, or not on AWS
+        except OSError:
             time.sleep(5)
 
 
@@ -451,15 +479,20 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--work", type=pathlib.Path, required=True)
     parser.add_argument("--store", required=True)
-    parser.add_argument("--init", choices=["roberta-base", "gector", "tiny"], default="roberta-base")
+    parser.add_argument("--init", choices=["roberta-base", "gector", "roberta-large", "gector-large", "tiny"], default="roberta-base")
     parser.add_argument("--steps", type=int, default=60000)
     parser.add_argument("--batch", type=int, default=64)
+    parser.add_argument("--grad-accum", type=int, default=1)
     parser.add_argument("--rate", type=float, default=4e-5)
     parser.add_argument("--test-every", type=int, default=5000)
     parser.add_argument("--test-limit", type=int, default=0)
     parser.add_argument("--save-minutes", type=float, default=10)
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--blank-weight", type=float, default=BLANK_LOSS_WEIGHT)
+    parser.add_argument("--c4-share", type=float, default=C4_SHARE)
+    parser.add_argument("--realword-share", type=float, default=REALWORD_SHARE)
+    parser.add_argument("--learner-share", type=float, default=LEARNER_SHARE)
+    parser.add_argument("--informal-share", type=float, default=INFORMAL_SHARE)
     parser.add_argument("--start-from", help="weights.pt of an earlier run, an s3:// address or a path, to carry on training from")
     arguments = parser.parse_args()
     work, store = arguments.work, Store(arguments.store)
@@ -474,6 +507,8 @@ def main():
         return edit_src_by_tags(words, tags, verb_forms, verb_decode)
 
     device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    use_bf16 = device == "cuda" and torch.cuda.is_bf16_supported()
+    amp_dtype = torch.bfloat16 if use_bf16 else torch.float16
     tokenizer = AutoTokenizer.from_pretrained(TAGGER, add_prefix_space=True)
     labels = dict(AutoConfig.from_pretrained(TAGGER).label2id)
     labels[SPELL] = len(labels)
@@ -482,11 +517,12 @@ def main():
     warmup = min(2000, arguments.steps // 10)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: (step + 1) / warmup if step < warmup else
                                                   0.5 * (1 + math.cos(math.pi * (step - warmup) / max(1, arguments.steps - warmup))))
-    scaler = torch.amp.GradScaler(enabled=device == "cuda")
+    scaler = torch.amp.GradScaler(enabled=(device == "cuda" and not use_bf16))
+    run_signature = [arguments.init, arguments.steps, arguments.batch, arguments.grad_accum, arguments.rate]
     step = 0
     if store.get("checkpoint/latest.pt", work / "latest.pt"):
         saved = torch.load(work / "latest.pt", map_location=device)
-        assert saved["arguments"] == [arguments.init, arguments.steps, arguments.batch, arguments.rate], "a different run is saved here"
+        assert saved["arguments"] == run_signature, f"a different run is saved here: {saved['arguments']} vs {run_signature}"
         model.load_state_dict(saved["model"])
         optimizer.load_state_dict(saved["optimizer"])
         scheduler.load_state_dict(saved["scheduler"])
@@ -500,29 +536,53 @@ def main():
                                          map_location=device))
         log(f"starting from {arguments.start_from}")
 
-    def save():
+    def save(milestone=False):
         torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
-                    "scaler": scaler.state_dict(), "step": step,
-                    "arguments": [arguments.init, arguments.steps, arguments.batch, arguments.rate]}, work / "latest.pt")
+                    "scaler": scaler.state_dict(), "step": step, "arguments": run_signature}, work / "latest.pt")
         store.put(work / "latest.pt", "checkpoint/latest.pt")
-        log(f"saved at step {step}")
+        if milestone:
+            snap = work / f"weights-step-{step}.pt"
+            torch.save(model.state_dict(), snap)
+            store.put(snap, f"checkpoints/step-{step}.pt")
+            snap.unlink(missing_ok=True)
+        log(f"saved at step {step}" + (" (milestone weights uploaded)" if milestone else ""))
 
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     if store.remote:
         threading.Thread(target=watch_for_reclaim, args=(stop,), daemon=True).start()
-    pairs = Pairs(work, tokenizer, labels, verb_forms)
-    log(f"{len(pairs):,} pairs ({len(pairs.grammar_kind):,} with a grammar mistake), {len(pairs.grammar_rows):,} grammar rows, "
-        f"{len(pairs.learner_pairs):,} learners' sentences, {len(pairs.c4_pairs):,} web corrections, {len(pairs.informal_pairs):,} informal sentences, {sum(p.numel() for p in model.parameters()):,} numbers, on {device}")
-    if step == 0:  # where the model starts, to compare with
-        test(model, tokenizer, labels, apply_tags, device, arguments.test_limit, work, store, step)
-    loader = torch.utils.data.DataLoader(pairs, batch_sampler=Batches(len(pairs), arguments.batch, step, arguments.steps),
-                                         num_workers=arguments.workers, collate_fn=functools.partial(collate, tokenizer=tokenizer))
+    shares = {
+        "grammar_rows": GRAMMAR_ROW_SHARE,
+        "learner": arguments.learner_share,
+        "c4": arguments.c4_share,
+        "realword": arguments.realword_share,
+        "informal": arguments.informal_share,
+        "grammar_kind": GRAMMAR_KIND_SHARE,
+    }
+    pairs = Pairs(work, tokenizer, labels, verb_forms, shares)
+    log(f"{len(pairs):,} pairs ({len(pairs.grammar_kind):,} grammar), {len(pairs.grammar_rows):,} grammar rows, "
+        f"{len(pairs.learner_pairs):,} learners, {len(pairs.c4_pairs):,} C4, {len(pairs.realword_pairs):,} realword, "
+        f"{len(pairs.informal_pairs):,} informal | {sum(p.numel() for p in model.parameters()):,} params | "
+        f"device={device} dtype={amp_dtype} batch={arguments.batch}x{arguments.grad_accum}")
+    if step == 0:
+        test(model, tokenizer, labels, apply_tags, device, arguments.test_limit, work, store, step, amp_dtype=amp_dtype)
+
+    micro_step_start = step * arguments.grad_accum
+    total_micro_steps = arguments.steps * arguments.grad_accum
+    loader = torch.utils.data.DataLoader(
+        pairs,
+        batch_sampler=Batches(len(pairs), arguments.batch, micro_step_start, total_micro_steps),
+        num_workers=arguments.workers,
+        collate_fn=functools.partial(collate, tokenizer=tokenizer),
+    )
     model.train()
+    optimizer.zero_grad(set_to_none=True)
     last_save, started, losses = time.time(), time.time(), []
+    micro = 0
+    accum_losses = [0.0, 0.0, 0.0, 0.0]
     for batch in loader:
         batch = {key: value.to(device) for key, value in batch.items()}
-        with torch.autocast(device_type=device, dtype=torch.float16, enabled=device == "cuda"):
+        with torch.autocast(device_type=device, dtype=amp_dtype, enabled=device == "cuda"):
             hidden = model.encode(batch["pieces"], batch["mask"])
             tag_scores = model.label_proj_layer(functional.dropout(hidden, 0.1))
             tag_loss = functional.cross_entropy(tag_scores.flatten(0, 1), batch["tags"].flatten(), ignore_index=-100, label_smoothing=0.05)
@@ -534,29 +594,38 @@ def main():
             if "blanked" in batch and batch["blank_at"].any():
                 filled = model.words(model.encode(batch["blanked"], batch["blank_mask"])[batch["blank_at"]])
                 blank_loss = functional.cross_entropy(filled, batch["blank_targets"])
-            loss = tag_loss + flag_loss + word_loss + arguments.blank_weight * blank_loss
-        optimizer.zero_grad(set_to_none=True)
+            loss = (tag_loss + flag_loss + word_loss + arguments.blank_weight * blank_loss) / arguments.grad_accum
         scaler.scale(loss).backward()
+        accum_losses[0] += tag_loss.item() / arguments.grad_accum
+        accum_losses[1] += flag_loss.item() / arguments.grad_accum
+        accum_losses[2] += word_loss.item() / arguments.grad_accum
+        accum_losses[3] += blank_loss.item() / arguments.grad_accum
+        micro += 1
+        if micro < arguments.grad_accum:
+            continue
         scaler.unscale_(optimizer)
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         scaler.step(optimizer)
         scaler.update()
+        optimizer.zero_grad(set_to_none=True)
         scheduler.step()
         step += 1
-        losses.append([tag_loss.item(), flag_loss.item(), word_loss.item(), blank_loss.item()])
+        losses.append(accum_losses)
+        accum_losses = [0.0, 0.0, 0.0, 0.0]
+        micro = 0
         if step % 100 == 0 or step == arguments.steps:
             tag, flag, word, blank = numpy.mean(losses, axis=0)
             log(f"step {step}/{arguments.steps} tag {tag:.3f} flag {flag:.3f} word {word:.3f} blank {blank:.3f} "
-                f"{len(losses) / (time.time() - started):.1f} steps a second")
+                f"{len(losses) / max(0.01, time.time() - started):.2f} steps/s")
             losses, started = [], time.time()
         if stop.is_set():
             save()
             log("stopped before the end; start again to carry on")
             sys.exit(75)
         if step % arguments.test_every == 0 or step == arguments.steps:
-            save()
+            save(milestone=True)
             last_save = time.time()
-            test(model, tokenizer, labels, apply_tags, device, arguments.test_limit, work, store, step)
+            test(model, tokenizer, labels, apply_tags, device, arguments.test_limit, work, store, step, amp_dtype=amp_dtype)
             started = time.time()
         elif time.time() - last_save > arguments.save_minutes * 60:
             save()

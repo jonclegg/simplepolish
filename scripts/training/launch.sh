@@ -8,19 +8,13 @@
 # uploaded, to train on the same pairs without having them on this computer.
 # With GRAMMAR_DATA set to the folder scripts/frozen/build_grammar.py wrote
 # into, its learners' sentences are trained on and its grammar tuning set is
-# scored during the run; so are c4-pairs.jsonl (from c4_pairs.py) and
-# informal-pairs.jsonl (from scripts/frozen/build_informal.py), if present
-# there. With TYPES set ("g4dn.xlarge"), only those machine types are used.
-#
-# Needs AWS_PROFILE set, GPU spot capacity allowed in REGION, and the
-# instance profile "allow-s3-access". Everything the run produces goes to
-# s3://simplepolish-training-REGION-ACCOUNT/runs/RUN_NAME/. Nothing is kept
-# only on the machine: train.py saves its state every ten minutes and when
-# AWS gives notice, and the fleet starts a replacement that carries on.
-#
-# The fleet takes whichever of six GPU types is cheapest with capacity.
-# It ends itself and its machine after HOURS. To end it sooner:
-#   aws ec2 delete-fleets --region REGION --fleet-ids FLEET --terminate-instances
+# scored during the run; so are c4-pairs.jsonl (from c4_pairs.py),
+# realword-pairs.jsonl (from realword_pairs.py), and informal-pairs.jsonl
+# (from scripts/frozen/build_informal.py), if present there.
+# With HC3_DATA_PREFIX set (e.g. s3://bucket/data/hc3-v1), box.sh caches and
+# reuses 30M-line filtered C4_200M grammar pairs + 1.2M real-word typo pairs
+# directly on S3 so spot restarts never rebuild them.
+# With TYPES set ("g6.2xlarge g5.2xlarge"), only those machine types are used.
 set -euo pipefail
 region=$1 run=$2 hours=$3 pairs=$4 verb_forms=$5 grammar_rows=$6
 shift 6
@@ -42,16 +36,27 @@ if ! aws s3 ls "$data/pairs.jsonl.gz" >/dev/null; then
   aws s3 cp "$grammar_rows" "$data/grammar-rows.jsonl" --only-show-errors
 fi
 aws s3 cp "$here/train.py" "$store/code/scripts/training/train.py" --only-show-errors
-aws s3 sync "$here/../frozen" "$store/code/scripts/frozen" --exclude "*" --include score.py --include spelling-tuning.json --include informal-tuning.json --only-show-errors
+aws s3 cp "$here/c4_pairs.py" "$store/code/scripts/training/c4_pairs.py" --only-show-errors
+aws s3 cp "$here/realword_pairs.py" "$store/code/scripts/training/realword_pairs.py" --only-show-errors
+aws s3 sync "$here/../frozen" "$store/code/scripts/frozen" --exclude "*" --include score.py \
+  --include spelling-tuning.json --include informal-tuning.json \
+  --include "*-words.txt" --include "*-sentences.txt" \
+  --include spelling-fitting.json --include spelling-frozen.json \
+  --include informal-fitting.json --include informal-frozen.json --only-show-errors
+if [[ -n ${LEXICON:-} && -f ${LEXICON:-} ]]; then
+  aws s3 cp "$LEXICON" "$store/code/lexicon.tsv" --only-show-errors
+fi
 if [[ -n ${GRAMMAR_DATA:-} ]]; then
   aws s3 cp "$GRAMMAR_DATA/grammar-pairs.jsonl" "$store/code/grammar-pairs.jsonl" --only-show-errors
   aws s3 cp "$GRAMMAR_DATA/grammar-tuning.json" "$store/code/scripts/frozen/grammar-tuning.json" --only-show-errors
   if [[ -f $GRAMMAR_DATA/c4-pairs.jsonl ]]; then aws s3 cp "$GRAMMAR_DATA/c4-pairs.jsonl" "$store/code/c4-pairs.jsonl" --only-show-errors; fi
+  if [[ -f $GRAMMAR_DATA/realword-pairs.jsonl ]]; then aws s3 cp "$GRAMMAR_DATA/realword-pairs.jsonl" "$store/code/realword-pairs.jsonl" --only-show-errors; fi
   if [[ -f $GRAMMAR_DATA/informal-pairs.jsonl ]]; then aws s3 cp "$GRAMMAR_DATA/informal-pairs.jsonl" "$store/code/informal-pairs.jsonl" --only-show-errors; fi
 fi
 
+hc3_prefix="${HC3_DATA_PREFIX:-}"
 user_data=$(sed -e "s|__STORE__|$store|" -e "s|__DATA__|$data|" -e "s|__DEADLINE__|$deadline|" \
-  -e "s|__TRAIN_ARGUMENTS__|$*|" "$here/box.sh" | base64 | tr -d '\n')
+  -e "s|__HC3_DATA_PREFIX__|$hc3_prefix|" -e "s|__TRAIN_ARGUMENTS__|$*|" "$here/box.sh" | base64 | tr -d '\n')
 image=$(aws ssm get-parameter --region "$region" --query Parameter.Value --output text \
   --name /aws/service/deeplearning/ami/x86_64/oss-nvidia-driver-gpu-pytorch-2.7-ubuntu-22.04/latest/ami-id)
 template=$(aws ec2 create-launch-template --region "$region" --launch-template-name "simplepolish-$run-$deadline" \
@@ -71,7 +76,7 @@ done
 fleet=$(aws ec2 create-fleet --region "$region" --type maintain --query FleetId --output text \
   --valid-until "$(date -u -r "$deadline" +%Y-%m-%dT%H:%M:%SZ)" --terminate-instances-with-expiration \
   --target-capacity-specification TotalTargetCapacity=1,DefaultTargetCapacityType=spot \
-  --spot-options AllocationStrategy=price-capacity-optimized,InstanceInterruptionBehavior=terminate \
+  --spot-options AllocationStrategy=${SPOT_STRATEGY:-capacity-optimized},InstanceInterruptionBehavior=terminate \
   --launch-template-configs "[{\"LaunchTemplateSpecification\": {\"LaunchTemplateId\": \"$template\", \"Version\": \"\$Latest\"}, \"Overrides\": [${overrides%,}]}]")
 echo "$fleet" | aws s3 cp - "$store/fleet.txt"
 echo "fleet $fleet in $region, results in $store, ends $(date -r "$deadline")"

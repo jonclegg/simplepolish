@@ -39,11 +39,23 @@ struct SpellingDecision {
 
         /// The best candidate replaces the typed word when it scores above this.
         let bar: Double
+        /// Stage-1 pre-ranker networks that score candidates before in-place verification.
+        let preNetworks: [Network]
         let networks: [Network]
 
         enum CodingKeys: String, CodingKey {
             case bar
+            case preNetworks = "pre_nets"
             case networks = "nets"
+        }
+
+        private static func areWellFormed(_ networks: [Network]) -> Bool {
+            !networks.isEmpty && networks.allSatisfy { network in
+                !network.firstWeights.isEmpty && network.firstWeights.allSatisfy { $0.count == SpellingDecision.numberCount }
+                    && network.firstBiases.count == network.firstWeights.count
+                    && network.secondWeights.count == 1 && network.secondWeights[0].count == network.firstWeights.count
+                    && network.secondBiases.count == 1
+            }
         }
 
         /// Reads `spelling_ranker.json`, refusing a file whose networks are missing or
@@ -51,18 +63,22 @@ struct SpellingDecision {
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             bar = try container.decode(Double.self, forKey: .bar)
+            preNetworks = try container.decode([Network].self, forKey: .preNetworks)
             networks = try container.decode([Network].self, forKey: .networks)
-            let wellFormed = !networks.isEmpty && networks.allSatisfy { network in
-                !network.firstWeights.isEmpty && network.firstWeights.allSatisfy { $0.count == SpellingDecision.numberCount }
-                    && network.firstBiases.count == network.firstWeights.count
-                    && network.secondWeights.count == 1 && network.secondWeights[0].count == network.firstWeights.count
-                    && network.secondBiases.count == 1
+            guard Self.areWellFormed(preNetworks) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .preNetworks, in: container,
+                    debugDescription: "Expected at least one pre-ranker network scoring \(SpellingDecision.numberCount) numbers")
             }
-            guard wellFormed else {
+            guard Self.areWellFormed(networks) else {
                 throw DecodingError.dataCorruptedError(
                     forKey: .networks, in: container,
                     debugDescription: "Expected at least one network scoring \(SpellingDecision.numberCount) numbers")
             }
+        }
+
+        func preScore(_ numbers: [Double]) -> Double {
+            preNetworks.reduce(0) { $0 + $1.score(numbers) } / Double(preNetworks.count)
         }
 
         func score(_ numbers: [Double]) -> Double {
@@ -158,38 +174,24 @@ struct SpellingDecision {
         change(&candidates[index])
     }
 
-    /// The candidates worth a model pass each with the candidate put into the
-    /// sentence: Apple's top guesses, the best blank-fillers (including multi-piece
-    /// words), the closest words on a QWERTY keyboard, then the model's likeliest
-    /// and nearby words up to `most`.
-    func candidatesToTryInPlace(modelWords: Int, nearbyWords: Int, most: Int) -> [Int] {
+    /// Uses the Stage-1 pre-ranker to pick the `most` strongest candidates worth a
+    /// Core ML forward pass with the candidate substituted into the sentence.
+    func candidatesToTryInPlace(using ranker: Ranker, most: Int) -> [Int] {
         guard most > 0 else { return [] }
         let lowerTyped = typed.lowercased()
-        let eligible = candidates.indices.filter { candidates[$0].word != typed }
-        let keyboardDistances = candidates.map {
-            SpellingEngine.qwertyDamerauDistance(lowerTyped, $0.word.lowercased(), maxCost: 6.0)
+        var scored: [(index: Int, score: Double)] = []
+        scored.reserveCapacity(candidates.count)
+        var rank = 0
+        for (index, candidate) in candidates.enumerated() {
+            if candidate.word.lowercased() == lowerTyped { continue }
+            scored.append((index, ranker.preScore(numbers(for: candidate, rank: rank))))
+            rank += 1
         }
-        let apple = eligible.filter { candidates[$0].appleRank != nil }
-            .sorted { (candidates[$0].appleRank!, $0) < (candidates[$1].appleRank!, $1) }
-        let byBlank = eligible.filter { candidates[$0].blank != nil }
-            .sorted { (candidates[$0].blank!.score, $1) > (candidates[$1].blank!.score, $0) }
-        let byKeyboard = eligible.sorted { left, right in
-            if keyboardDistances[left] != keyboardDistances[right] {
-                return keyboardDistances[left] < keyboardDistances[right]
-            }
-            return left < right
+        scored.sort { left, right in
+            if left.score != right.score { return left.score > right.score }
+            return left.index < right.index
         }
-        let byScore = eligible.sorted { (candidates[$0].modelScore ?? -99, $1) > (candidates[$1].modelScore ?? -99, $0) }
-        let nearby = eligible.filter { candidates[$0].isNearbyWord }
-            .sorted { (candidates[$0].likeness, $1) > (candidates[$1].likeness, $0) }
-        var tried: [Int] = []
-        let order = Array(apple.prefix(3)) + Array(byBlank.prefix(3)) + Array(byKeyboard.prefix(2))
-            + Array(apple.dropFirst(3)) + Array(byScore.prefix(modelWords)) + Array(nearby.prefix(nearbyWords))
-        for index in order where !tried.contains(index) {
-            tried.append(index)
-            if tried.count == most { break }
-        }
-        return tried
+        return scored.prefix(most).map(\.index)
     }
 
     /// How many numbers `numbers(for:rank:)` gives the network.

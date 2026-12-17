@@ -76,8 +76,26 @@ final class SpellingEngine: @unchecked Sendable {
     }
 
     /// How common the list says a word is, or nil when it isn't listed.
+    /// Contractions, possessives, and hyphenated compounds inherit frequency
+    /// from their known parts so valid words aren't treated as out-of-vocabulary.
     func listedFrequency(_ lower: String) -> Double? {
-        frequencies[lower].map(Double.init)
+        if let frequency = frequencies[lower] { return Double(frequency) }
+        if Self.commonContractionSet.contains(lower) { return 5.5 }
+        if lower.hasSuffix("'s"), lower.count >= 3,
+           let stemFrequency = frequencies[String(lower.dropLast(2))] {
+            return max(2.0, Double(stemFrequency) - 0.5)
+        }
+        if lower.contains("-") {
+            let parts = lower.split(separator: "-", omittingEmptySubsequences: false)
+            guard parts.count >= 2, parts.allSatisfy({ !$0.isEmpty }) else { return nil }
+            var lowest = Double.greatestFiniteMagnitude
+            for part in parts {
+                guard let partFrequency = frequencies[String(part)] else { return nil }
+                lowest = min(lowest, Double(partFrequency))
+            }
+            return lowest
+        }
+        return nil
     }
 
     /// Listed words a letter or two from `lower`: taking out up to two
@@ -179,6 +197,45 @@ final class SpellingEngine: @unchecked Sendable {
         "they're", "they've", "they'll", "they'd", "he's", "she's", "it's",
         "that's", "there's", "what's", "who's", "let's", "I'm", "I've", "I'll", "I'd",
     ]
+    private static let commonContractionSet: Set<String> = Set(commonContractions.map { $0.lowercased() })
+
+    /// Nearby words for a single-digit phone slip inside a word ("Dayn3" -> "Dayne", "Portl5" -> "Portland").
+    func digitSlipCandidates(for lower: String) -> [String] {
+        guard (4...16).contains(lower.count) else { return [] }
+        let scalars = Array(lower.unicodeScalars)
+        let digitPositions = scalars.indices.filter { CharacterSet.decimalDigits.contains(scalars[$0]) }
+        guard digitPositions.count == 1 else { return [] }
+        let digitIndex = digitPositions[0]
+        guard scalars.indices.allSatisfy({ $0 == digitIndex || (97...122).contains(scalars[$0].value) }) else { return [] }
+        let digit = scalars[digitIndex].value
+        let replacements: [String] = switch digit {
+        case 49: ["q", ""]        // 1
+        case 50: ["q", "w", ""]   // 2
+        case 51: ["w", "e", ""]   // 3
+        case 52: ["e", "r", ""]   // 4
+        case 53: ["r", "t", ""]   // 5
+        case 54: ["t", "y", ""]   // 6
+        case 55: ["y", "u", ""]   // 7
+        case 56: ["u", "i", ""]   // 8
+        case 57: ["i", "o", ""]   // 9
+        case 48: ["o", "p", ""]   // 0
+        default: [""]
+        }
+        let prefix = String(String.UnicodeScalarView(scalars[..<digitIndex]))
+        let suffix = String(String.UnicodeScalarView(scalars[(digitIndex + 1)...]))
+        var found: [String] = []
+        var seen = Set<String>()
+        for letter in replacements {
+            let probe = prefix + letter + suffix
+            if frequencies[probe] != nil, seen.insert(probe).inserted {
+                found.append(probe)
+            }
+            for word in keyboardAndPhoneticCandidates(for: probe) where seen.insert(word).inserted {
+                found.append(word)
+            }
+        }
+        return Array(found.prefix(12))
+    }
 
     /// Common contractions close on a QWERTY keyboard to a badly mistyped word ("dont't", "hantent").
     func nearbyContractions(for lower: String) -> [String] {
@@ -397,6 +454,8 @@ final class SpellingEngine: @unchecked Sendable {
         "he", "she", "them", "her", "his", "can", "will", "not", "this", "that", "be",
     ]
 
+    private static let unsplitTitleAbbreviations: Set<String> = ["mr", "ms", "dr", "st"]
+
     private func missingSpace(in word: String, suggestions: [String]?) -> String? {
         guard (4...22).contains(word.count) else { return nil }
         let parts = suggestions?.compactMap { guess -> String? in
@@ -411,6 +470,7 @@ final class SpellingEngine: @unchecked Sendable {
             let split = first + " " + second
             if parts.contains(split), suggestions?.first == split,
                min(zipfFrequency(first), zipfFrequency(second)) >= 3.5 { return split }
+            if Self.unsplitTitleAbbreviations.contains(second) { continue }
             if hasStrongSpellingSuggestion(for: word, suggestions: suggestions),
                !(Self.boundaryWords.contains(first) && Self.boundaryWords.contains(second)) { continue }
             if first == "out", zipfFrequency(second) >= 5.0 { return split }

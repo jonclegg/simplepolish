@@ -46,21 +46,23 @@ final class PolishFidelityTests: XCTestCase {
         // One network of one unit that looks only at likeness (the third number).
         let weights = (0..<SpellingDecision.numberCount).map { $0 == 2 ? "1" : "0" }.joined(separator: ",")
         func ranker(bar: Double) throws -> SpellingDecision.Ranker {
-            try JSONDecoder().decode(SpellingDecision.Ranker.self, from: Data("""
-                {"bar": \(bar), "nets": [{"a_weight": [[\(weights)]], "a_bias": [0], "b_weight": [[2]], "b_bias": [0.5]}]}
+            let net = #"{"a_weight": [[\#(weights)]], "a_bias": [0], "b_weight": [[2]], "b_bias": [0.5]}"#
+            return try JSONDecoder().decode(SpellingDecision.Ranker.self, from: Data("""
+                {"bar": \(bar), "pre_nets": [\(net)], "nets": [\(net)]}
                 """.utf8))
         }
         var decision = SpellingDecision(typed: "Teh", taggedByModel: true, flaggedByApple: false, spellTag: 0, errorFlag: 0,
                                         keepTag: 0, noErrorElsewhere: 0, typedWordScore: nil, common: nil)
         for word in ["Teh", "teh", "ten", "the"] { decision.addModelWord(word, score: -1) }
         for index in 0..<4 { decision.update(index) { $0.likeness = SpellingDecision.likeness("Teh", $0.word) } }
-        let scores = try decision.scores(ranker: ranker(bar: 0))
+        let r0 = try ranker(bar: 0)
+        let scores = decision.scores(ranker: r0)
         XCTAssertEqual(scores.map(\.candidate.word), ["ten", "the"])
         XCTAssertEqual(scores[0].score, 0.5 + 2 * tanh(2.0 / 3), accuracy: 1e-12)
         // Equal scores: the first found wins. It is capitalized like the typed word.
-        XCTAssertEqual(try decision.replacement(ranker: ranker(bar: 0)), "Ten")
+        XCTAssertEqual(decision.replacement(ranker: r0), "Ten")
         XCTAssertNil(try decision.replacement(ranker: ranker(bar: 0.5 + 2 * tanh(2.0 / 3))))
-        XCTAssertEqual(decision.candidatesToTryInPlace(modelWords: 8, nearbyWords: 6, most: 1).map { decision.candidates[$0].word }, ["teh"])
+        XCTAssertEqual(decision.candidatesToTryInPlace(using: r0, most: 1).map { decision.candidates[$0].word }, ["ten"])
 
         // The model finds "Sunday" likelier than "Saturday": the word is spelled right, and capitals are decided later.
         var weekday = SpellingDecision(typed: "sunday", taggedByModel: true, flaggedByApple: true, spellTag: 0, errorFlag: 0,
@@ -100,7 +102,13 @@ final class PolishFidelityTests: XCTestCase {
         XCTAssertTrue(engine.nearbyContractions(for: "dont't").contains("didn't"))
     }
 
-    func testCandidatesToTryInPlaceRespectsAppleRankTypedAndZeroLimit() {
+    func testCandidatesToTryInPlaceRespectsPreRankerTypedAndZeroLimit() throws {
+        // Pre-ranker that scores purely by Apple rank-0 flag (column 3: flag(appleRank == 0)).
+        let weights = (0..<SpellingDecision.numberCount).map { $0 == 3 ? "1" : "0" }.joined(separator: ",")
+        let net = #"{"a_weight": [[\#(weights)]], "a_bias": [0], "b_weight": [[2]], "b_bias": [0]}"#
+        let ranker = try JSONDecoder().decode(SpellingDecision.Ranker.self, from: Data("""
+            {"bar": 0, "pre_nets": [\(net)], "nets": [\(net)]}
+            """.utf8))
         var decision = SpellingDecision(typed: "procomg", taggedByModel: true, flaggedByApple: true, spellTag: 0, errorFlag: 0,
                                         keepTag: 0, noErrorElsewhere: 0, typedWordScore: nil, common: nil)
         // Insert typed word and lower-ranked Apple guesses before Apple's rank-0 guess.
@@ -113,8 +121,8 @@ final class PolishFidelityTests: XCTestCase {
         decision.addAppleGuess("pruning", rank: 1, score: -4)
         decision.addAppleGuess("pricing", rank: 0, score: nil)
 
-        XCTAssertEqual(decision.candidatesToTryInPlace(modelWords: 8, nearbyWords: 6, most: 0), [])
-        let picked = decision.candidatesToTryInPlace(modelWords: 8, nearbyWords: 6, most: 3).map { decision.candidates[$0].word }
+        XCTAssertEqual(decision.candidatesToTryInPlace(using: ranker, most: 0), [])
+        let picked = decision.candidatesToTryInPlace(using: ranker, most: 3).map { decision.candidates[$0].word }
         XCTAssertEqual(picked.first, "pricing")
         XCTAssertFalse(picked.contains("procomg"))
     }
