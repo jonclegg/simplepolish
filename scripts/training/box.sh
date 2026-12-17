@@ -40,6 +40,7 @@ if [ -f code/grammar-pairs.jsonl ]; then cp code/grammar-pairs.jsonl .; fi
 if [ -f code/c4-pairs.jsonl ]; then cp code/c4-pairs.jsonl .; fi
 if [ -f code/realword-pairs.jsonl ]; then cp code/realword-pairs.jsonl .; fi
 if [ -f code/informal-pairs.jsonl ]; then cp code/informal-pairs.jsonl .; fi
+if [ -f code/lexicon.tsv ]; then cp code/lexicon.tsv .; fi
 
 # Build and cache Hill Climb 3 upgraded data (30M-line filtered C4_200M + 1.2M real-word typos) on S3 once.
 if [ -n \"$HC3_DATA_PREFIX\" ]; then

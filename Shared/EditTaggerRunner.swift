@@ -148,12 +148,21 @@ final class EditTaggerRunner: @unchecked Sendable {
 
         let joined = try joinBrokenWords(in: restoreWrittenNames(in: trimmed))
         var working = try restoreBoundaries(in: joined, appleGuesses: appleGuesses)
-        working = try applySpelling(working, appleGuesses: appleGuesses)
+        let spellingOutcome = try applySpellingWithSummary(working, appleGuesses: appleGuesses)
+        working = spellingOutcome.text
         working = inferNameCasing(in: working)
         working = repairModalVerbs(in: working)
         working = try capitalizePlaceNames(in: working)
-        working = try applyConfusableResolution(working)
-        working = try applyGECToREdits(working, iterations: 4, minErrorProbability: 0.30, keepBias: 0, endsText: endsText)
+        working = try applyConfusableResolution(working, wordErrorProbabilities: spellingOutcome.wordErrorProbabilities)
+        let reusedInitialTags = (working == spellingOutcome.originalText) ? spellingOutcome.initialEditTags : nil
+        working = try applyGECToREdits(
+            working,
+            iterations: 4,
+            minErrorProbability: Self.stage3MinimumErrorProbability,
+            keepBias: 0,
+            endsText: endsText,
+            initialTags: reusedInitialTags
+        )
         working = SpellingEngine.postPolish(working)
         return working.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -470,38 +479,113 @@ final class EditTaggerRunner: @unchecked Sendable {
         return scores.map { $0 - total }
     }
 
+    private struct DecodedEdit {
+        let tag: String
+        let probability: Float
+    }
+
+    private struct SpellingStageOutcome {
+        let originalText: String
+        let text: String
+        let wordErrorProbabilities: [String: Double]
+        let initialEditTags: [DecodedEdit]?
+    }
+
     /// Decides every word the model tags `$SPELL` or gives some chance of
     /// being misspelled, or Apple flags, as `features` in
     /// `scripts/training/combine.py` and `scripts/training/ranker_experiment.py`
     /// do. `appleGuesses` maps each word Apple flags to its guesses, best first.
     func applySpelling(_ text: String, appleGuesses: [String: [String]]) throws -> String {
+        try applySpellingWithSummary(text, appleGuesses: appleGuesses, computeInitialTags: false).text
+    }
+
+    private func applySpellingWithSummary(
+        _ text: String,
+        appleGuesses: [String: [String]],
+        computeInitialTags: Bool = true
+    ) throws -> SpellingStageOutcome {
         var words = ["$START"] + RoBERTaTokenizer.tokenizeGECToRLine(text)
+        let summary = try spellingDecisionsWithSummary(
+            for: words,
+            appleGuesses: appleGuesses,
+            pruneInPlace: true,
+            computeInitialTags: computeInitialTags
+        )
         var changed = false
-        for (index, decision) in try spellingDecisions(for: words, appleGuesses: appleGuesses) {
+        var wordErrorProbabilities = summary.wordErrorProbabilities
+        for (index, decision) in summary.decisions {
+            if let replacement = decision.replacement(ranker: spellingRanker) {
+                words[index] = replacement
+                changed = true
+                // Ensure Stage 2 checks any spelling-edited word and its immediate neighbors.
+                wordErrorProbabilities[replacement.lowercased()] = 1.0
+                if index > 1 { wordErrorProbabilities[words[index - 1].lowercased()] = 1.0 }
+                if index + 1 < words.count { wordErrorProbabilities[words[index + 1].lowercased()] = 1.0 }
+            }
+        }
+        let resultText = changed ? RoBERTaTokenizer.detokenizeGECToRLine(Array(words.dropFirst())) : text
+        return SpellingStageOutcome(
+            originalText: text,
+            text: resultText,
+            wordErrorProbabilities: wordErrorProbabilities,
+            initialEditTags: changed ? nil : summary.initialEditTags
+        )
+    }
+
+    /// Runs the spelling stage once and returns both the cleaned line and each
+    /// looked-at word's candidates, numbers, and scores (unpruned top-8 in-place).
+    func applySpellingWithReport(
+        _ text: String,
+        appleGuesses: [String: [String]]
+    ) throws -> (text: String, report: [[String: Any]]) {
+        var words = ["$START"] + RoBERTaTokenizer.tokenizeGECToRLine(text)
+        let decisions = try spellingDecisionsWithSummary(
+            for: words,
+            appleGuesses: appleGuesses,
+            pruneInPlace: false,
+            computeInitialTags: false
+        ).decisions
+        var changed = false
+        var report: [[String: Any]] = []
+        report.reserveCapacity(decisions.count)
+        for (index, decision) in decisions {
             if let replacement = decision.replacement(ranker: spellingRanker) {
                 words[index] = replacement
                 changed = true
             }
+            let candidates = decision.scores(ranker: spellingRanker).enumerated().map { rank, scored in
+                ["word": scored.candidate.word, "numbers": decision.numbers(for: scored.candidate, rank: rank),
+                 "score": scored.score] as [String: Any]
+            }
+            report.append(["word": index, "typed": decision.typed, "candidates": candidates])
         }
-        return changed ? RoBERTaTokenizer.detokenizeGECToRLine(Array(words.dropFirst())) : text
+        let cleaned = changed ? RoBERTaTokenizer.detokenizeGECToRLine(Array(words.dropFirst())) : text
+        return (cleaned, report)
     }
 
     /// Each looked-at word's candidates with the numbers the network scores and its score,
     /// in the form `ranker_experiment.py score` writes, to compare the two.
     func spellingCandidateReport(_ text: String, appleGuesses: [String: [String]]) throws -> [[String: Any]] {
-        let words = ["$START"] + RoBERTaTokenizer.tokenizeGECToRLine(text)
-        return try spellingDecisions(for: words, appleGuesses: appleGuesses).map { index, decision in
-            let candidates = decision.scores(ranker: spellingRanker).enumerated().map { rank, scored in
-                ["word": scored.candidate.word, "numbers": decision.numbers(for: scored.candidate, rank: rank),
-                 "score": scored.score] as [String: Any]
-            }
-            return ["word": index, "typed": decision.typed, "candidates": candidates]
-        }
+        try applySpellingWithReport(text, appleGuesses: appleGuesses).report
     }
 
     /// Every looked-at word of `words` (which start with `$START`), with its
     /// candidates and what the model says of each.
     func spellingDecisions(for words: [String], appleGuesses flagged: [String: [String]]) throws -> [(index: Int, decision: SpellingDecision)] {
+        try spellingDecisionsWithSummary(
+            for: words,
+            appleGuesses: flagged,
+            pruneInPlace: true,
+            computeInitialTags: false
+        ).decisions
+    }
+
+    private func spellingDecisionsWithSummary(
+        for words: [String],
+        appleGuesses flagged: [String: [String]],
+        pruneInPlace: Bool,
+        computeInitialTags: Bool
+    ) throws -> (decisions: [(index: Int, decision: SpellingDecision)], wordErrorProbabilities: [String: Double], initialEditTags: [DecodedEdit]?) {
         // Apple may flag one part of a hyphenated word; the model sees the whole of it.
         var appleGuesses = flagged
         for whole in words where whole.contains("-") {
@@ -517,16 +601,39 @@ final class EditTaggerRunner: @unchecked Sendable {
         // Apple's guesses for a word as they stood when the word was reached.
         var guessesAt: [Int: [String]] = [:]
         var readings = WordReadings()
+        var wordErrorProbabilities: [String: Double] = [:]
+        var initialEditTags: [DecodedEdit]?
         try autoreleasepool {
             let output = try runForwardPass(tokenIds: encoded.tokenIds)
             readings = try self.readings(of: output, at: starts)
+            if computeInitialTags && starts.count == words.count {
+                initialEditTags = try decodeEditTags(
+                    output: output,
+                    words: words,
+                    wordStartIndices: starts,
+                    minErrorProbability: Self.stage3MinimumErrorProbability,
+                    keepBias: 0
+                )
+            }
+            for index in starts.indices.dropFirst() {
+                let errorProbability = exp(readings.error[index])
+                let lowerWord = words[index].lowercased()
+                wordErrorProbabilities[lowerWord] = max(wordErrorProbabilities[lowerWord] ?? 0, errorProbability)
+                if index + 1 < starts.count, Self.contractionPieces.contains(words[index + 1].lowercased()) {
+                    let combined = lowerWord + words[index + 1].lowercased()
+                    let combinedError = max(errorProbability, exp(readings.error[index + 1]))
+                    wordErrorProbabilities[combined] = max(wordErrorProbabilities[combined] ?? 0, combinedError)
+                }
+            }
             for index in starts.indices.dropFirst() {
                 let typed = words[index]
                 // A capitalized word inside a sentence is probably a name, which no dictionary
-                // lists: Apple's flag alone is no reason to look at it, unless Apple reads
-                // it as a weekday or a month.
+                // lists: Apple's flag alone is no reason to look at it unless the model also
+                // gives it at least a small chance of being misspelled, or Apple reads it as a
+                // weekday or a month.
                 let startsSentence = index <= 1 || ".?!\"“:-".contains(words[index - 1].last ?? " ")
                 if let guesses = appleGuesses[typed], typed.first?.isUppercase == true, !startsSentence,
+                   readings.spellTag[index] < log(0.01),
                    !guesses.contains(where: { Self.calendarWords.contains($0.lowercased()) }) {
                     appleGuesses[typed] = nil
                 }
@@ -562,7 +669,7 @@ final class EditTaggerRunner: @unchecked Sendable {
             }
             wordVectors = try looked.map { try Self.row(of: output.wordVectors, at: starts[$0]) }
         }
-        guard !looked.isEmpty else { return [] }
+        guard !looked.isEmpty else { return ([], wordErrorProbabilities, initialEditTags) }
         let noErrorEverywhere = readings.noError.reduce(0, +)
         var scoreRows = wordLogProbabilities(wordVectors)
 
@@ -682,12 +789,13 @@ final class EditTaggerRunner: @unchecked Sendable {
 
             // Put the likeliest candidates (chosen by the Stage-1 pre-ranker) into the
             // sentence and ask the model whether the word, and the sentence around it,
-            // now look right.
-            for candidateIndex in decision.candidatesToTryInPlace(using: spellingRanker, most: Self.triedInPlace) {
+            // now look right. If a single Stage-1 clear winner fails confirmation, fall
+            // back to the remaining top candidates so real fixes aren't lost.
+            func evaluateInPlace(_ candidateIndex: Int) throws {
                 var swapped = words
                 swapped[index] = SpellingDecision.capitalized(decision.candidates[candidateIndex].word, like: typed)
                 let again = tokenizer.encodeGECToRWords(swapped, maxLength: Self.maxSequenceLength)
-                guard again.wordStartIndices.count > index else { continue }
+                guard again.wordStartIndices.count > index else { return }
                 try autoreleasepool {
                     let swappedReadings = try self.readings(of: runForwardPass(tokenIds: again.tokenIds),
                                                             at: again.wordStartIndices, tagsAt: [index])
@@ -699,9 +807,18 @@ final class EditTaggerRunner: @unchecked Sendable {
                     }
                 }
             }
+            let primaryCandidates = decision.candidatesToTryInPlace(using: spellingRanker, most: Self.triedInPlace, prune: pruneInPlace)
+            for candidateIndex in primaryCandidates {
+                try evaluateInPlace(candidateIndex)
+            }
+            if pruneInPlace, primaryCandidates.count == 1, decision.replacement(ranker: spellingRanker) == nil {
+                for candidateIndex in decision.fallbackCandidatesToTryInPlace(using: spellingRanker, most: Self.triedInPlace) {
+                    try evaluateInPlace(candidateIndex)
+                }
+            }
             decisions.append((index, decision))
         }
-        return decisions
+        return (decisions, wordErrorProbabilities, initialEditTags)
     }
 
     /// The positions of the `count` largest values, largest first.
@@ -760,9 +877,17 @@ final class EditTaggerRunner: @unchecked Sendable {
         }
     }
 
+    /// Ultra-frequent function words whose Stage-2 confusable re-masking is gated by Stage 1's error probability.
+    private static let gatedFunctionWords: Set<String> = [
+        "of", "or", "for", "an", "and", "in", "on", "it", "is", "if",
+        "the", "they", "them", "that", "to", "was", "what", "when", "with", "be", "by", "at", "as",
+    ]
+    /// Minimum Stage-1 error probability required before Stage 2 re-masks ultra-frequent function words or broad QWERTY `extraChecks`.
+    private static let stage2ErrorGate = 0.008
+
     private static let englishWord = try! NSRegularExpression(pattern: #"\b[A-Za-z]+(?:'[A-Za-z]+)?\b"#)
 
-    private func applyConfusableResolution(_ text: String) throws -> String {
+    private func applyConfusableResolution(_ text: String, wordErrorProbabilities: [String: Double] = [:]) throws -> String {
         let current = NSMutableString(string: text)
         let matches = Self.englishWord.matches(in: text, range: NSRange(location: 0, length: current.length))
         var lengthChange = 0
@@ -774,8 +899,14 @@ final class EditTaggerRunner: @unchecked Sendable {
             if SpellingEngine.isEmbeddedIdentifier(range: range, in: current) { continue }
             let word = current.substring(with: range)
             if word.dropFirst().contains(where: \.isUppercase) { continue }
-            guard let replacement = try contextualReplacement(for: word, prefix: current.substring(to: range.location),
-                suffix: current.substring(from: NSMaxRange(range)), extraChecks: &extraChecks) else { continue }
+            let wordErrorProbability = wordErrorProbabilities[word.lowercased()] ?? 1.0
+            guard let replacement = try contextualReplacement(
+                for: word,
+                prefix: current.substring(to: range.location),
+                suffix: current.substring(from: NSMaxRange(range)),
+                wordErrorProbability: wordErrorProbability,
+                extraChecks: &extraChecks
+            ) else { continue }
             current.replaceCharacters(in: range, with: replacement)
             lengthChange += replacement.utf16.count - range.length
             replacements += 1
@@ -784,8 +915,13 @@ final class EditTaggerRunner: @unchecked Sendable {
         return current as String
     }
 
-    private func contextualReplacement(for word: String, prefix: String, suffix: String,
-                                       extraChecks: inout Int) throws -> String? {
+    private func contextualReplacement(
+        for word: String,
+        prefix: String,
+        suffix: String,
+        wordErrorProbability: Double,
+        extraChecks: inout Int
+    ) throws -> String? {
         let lower = word.lowercased()
         let title = word.first?.isUppercase == true
         if lower == "it's", suffix.hasPrefix(" been ") { return nil }
@@ -801,7 +937,8 @@ final class EditTaggerRunner: @unchecked Sendable {
             if let prior = prefix.split(whereSeparator: \.isWhitespace).last,
                Self.fixedMeaning.contains(prior.lowercased()) || prior.last?.isNumber == true { return nil }
         }
-        let group = contextualGroup(lower, prefix: prefix, suffix: suffix)
+        let skipGatedFunctionGroup = Self.gatedFunctionWords.contains(lower) && wordErrorProbability < Self.stage2ErrorGate
+        let group = contextualGroup(lower, prefix: prefix, suffix: suffix, includeConfusableMap: !skipGatedFunctionGroup)
         var choices = group.filter { Self.allowsConfusion(from: lower, to: $0) }
         if let exception = Self.exceptionalConfusion(word, prefix: prefix, suffix: suffix) {
             choices.append(exception)
@@ -811,7 +948,15 @@ final class EditTaggerRunner: @unchecked Sendable {
             choices.append(plural)
         }
         if extraChecks > 0, word == lower, !Self.fixedMeaning.contains(lower), !lower.contains("'") {
-            let similar = spellingEngine.contextualAlternatives(for: lower).filter {
+            let rawCandidates: [String]
+            if wordErrorProbability >= Self.stage2ErrorGate {
+                rawCandidates = spellingEngine.contextualAlternatives(for: lower)
+            } else if !Self.gatedFunctionWords.contains(lower), spellingEngine.zipfFrequency(lower) < 5.6 {
+                rawCandidates = SpellingEngine.soundAlikesFor(lower)
+            } else {
+                rawCandidates = []
+            }
+            let similar = rawCandidates.filter {
                 !group.contains($0) && Self.allowsConfusion(from: lower, to: $0)
                     && (SpellingEngine.soundPair(lower, $0) || tokenizer.encodeCandidate($0).count == 1)
             }
@@ -826,8 +971,8 @@ final class EditTaggerRunner: @unchecked Sendable {
                                possessive: possessive, prefix: prefix, suffix: suffix)
     }
 
-    private func contextualGroup(_ lower: String, prefix: String, suffix: String) -> [String] {
-        var group = SpellingEngine.confusableMap[lower] ?? []
+    private func contextualGroup(_ lower: String, prefix: String, suffix: String, includeConfusableMap: Bool = true) -> [String] {
+        var group = includeConfusableMap ? (SpellingEngine.confusableMap[lower] ?? []) : []
         if lower == "ill", suffix.first == " ", SpellingEngine.isSentenceStart(prefix),
            let verb = suffix.split(whereSeparator: { !$0.isLetter }).first,
            !Self.fixedMeaning.contains(String(verb)), verb == "be" || verbForms["\(verb)_VB_VBZ"] != nil {
@@ -892,8 +1037,7 @@ final class EditTaggerRunner: @unchecked Sendable {
             guard let score = scores[candidate] else { continue }
             // Split words pay several log probabilities against one for their rival.
             let extraPieces = tokenizer.encodeCandidate(word).count - tokenizer.encodeCandidate(candidate).count
-            let contraction = lower.replacingOccurrences(of: "'", with: "") == candidate.lowercased()
-            let advantage = score - original - (contraction ? 0 : 2 * Double(max(0, extraPieces)))
+            let advantage = score - original - 2 * Double(max(0, extraPieces))
             guard advantage > margin, !Self.echoesContrast(candidate, in: prefix) else { continue }
             if Self.fixedMeaning.contains(lower), advantage < 12 { continue }
             if candidate != possessive, !group.contains(candidate), !group.contains(candidate.lowercased()) {
@@ -933,27 +1077,33 @@ final class EditTaggerRunner: @unchecked Sendable {
         iterations: Int,
         minErrorProbability: Float,
         keepBias: Float,
-        endsText: Bool
+        endsText: Bool,
+        initialTags: [DecodedEdit]? = nil
     ) throws -> String {
         var words = RoBERTaTokenizer.tokenizeGECToRLine(text)
         guard !words.isEmpty else { return text }
 
         var didEdit = false
-        for _ in 0..<iterations {
+        for iteration in 0..<iterations {
             try Task.checkCancellation()
             let inputWords = ["$START"] + words
-            let encoded = tokenizer.encodeGECToRWords(inputWords, maxLength: Self.maxSequenceLength)
-            guard encoded.wordStartIndices.count == inputWords.count else { break }
+            let selectedTags: [DecodedEdit]
+            if iteration == 0, let initialTags, initialTags.count == inputWords.count {
+                selectedTags = initialTags
+            } else {
+                let encoded = tokenizer.encodeGECToRWords(inputWords, maxLength: Self.maxSequenceLength)
+                guard encoded.wordStartIndices.count == inputWords.count else { break }
 
-            let selectedTags = try autoreleasepool {
-                let output = try runForwardPass(tokenIds: encoded.tokenIds)
-                return try decodeEditTags(
-                    output: output,
-                    words: inputWords,
-                    wordStartIndices: encoded.wordStartIndices,
-                    minErrorProbability: minErrorProbability,
-                    keepBias: keepBias
-                )
+                selectedTags = try autoreleasepool {
+                    let output = try runForwardPass(tokenIds: encoded.tokenIds)
+                    return try decodeEditTags(
+                        output: output,
+                        words: inputWords,
+                        wordStartIndices: encoded.wordStartIndices,
+                        minErrorProbability: minErrorProbability,
+                        keepBias: keepBias
+                    )
+                }
             }
             let nextWords = applyTags(selectedTags, to: inputWords, endsText: endsText)
             if nextWords == words { break }
@@ -971,9 +1121,9 @@ final class EditTaggerRunner: @unchecked Sendable {
         wordStartIndices: [Int],
         minErrorProbability: Float,
         keepBias: Float
-    ) throws -> [String] {
+    ) throws -> [DecodedEdit] {
         let labelCount = output.labelLogits.shape[2].intValue
-        var chosenTags: [String] = []
+        var chosenTags: [DecodedEdit] = []
         chosenTags.reserveCapacity(wordStartIndices.count)
 
         let detectStrides = output.detectLogits.strides.map(\.intValue)
@@ -1011,7 +1161,7 @@ final class EditTaggerRunner: @unchecked Sendable {
                     let pIncorrect = exp(d1 - maxD) / (exp(d0 - maxD) + exp(d1 - maxD))
                     // A clear typo elsewhere in the line doesn't make this word wrong.
                     guard pIncorrect >= minErrorProbability else {
-                        chosenTags.append("$KEEP")
+                        chosenTags.append(DecodedEdit(tag: "$KEEP", probability: 1.0))
                         continue
                     }
 
@@ -1045,7 +1195,8 @@ final class EditTaggerRunner: @unchecked Sendable {
                     }
 
                     let tag = bestIdx < editTags.count ? editTags[bestIdx] : "$KEEP"
-                    chosenTags.append(pBest < 0.5 && Self.needsStrongEvidence(tag, for: word) ? "$KEEP" : tag)
+                    let finalTag = (pBest < Self.strongEvidenceThreshold && Self.needsStrongEvidence(tag, for: word)) ? "$KEEP" : tag
+                    chosenTags.append(DecodedEdit(tag: finalTag, probability: finalTag == "$KEEP" ? pKeep : pBest))
                 }
             }
         }
@@ -1057,13 +1208,43 @@ final class EditTaggerRunner: @unchecked Sendable {
         guard tagIndex < editTags.count else { return false }
         let tag = editTags[tagIndex]
         guard tag.hasPrefix("$TRANSFORM_VERB_") else { return true }
-        return verbForms["\(word.lowercased())_\(tag.dropFirst("$TRANSFORM_VERB_".count))"] != nil
+        return inflectedVerb(word.lowercased(), code: String(tag.dropFirst("$TRANSFORM_VERB_".count))) != nil
+    }
+
+    private func inflectedVerb(_ lower: String, code: String) -> String? {
+        if let listed = verbForms["\(lower)_\(code)"] { return listed }
+        guard lower.count >= 3, lower.isAllLetters else { return nil }
+        let derived: String
+        switch code {
+        case "VB_VBG":
+            if lower.hasSuffix("ie") {
+                derived = String(lower.dropLast(2)) + "ying"
+            } else if lower.hasSuffix("e") && !lower.hasSuffix("ee") && !lower.hasSuffix("ye") && !lower.hasSuffix("oe") {
+                derived = String(lower.dropLast()) + "ing"
+            } else {
+                derived = lower + "ing"
+            }
+        case "VB_VBD":
+            if lower.hasSuffix("e") {
+                derived = lower + "d"
+            } else if lower.hasSuffix("y"), let beforeY = lower.dropLast().last, !"aeiou".contains(beforeY) {
+                derived = String(lower.dropLast()) + "ied"
+            } else {
+                derived = lower + "ed"
+            }
+        default:
+            return nil
+        }
+        return spellingEngine.isCommonWord(derived) ? derived : nil
     }
 
     // Don't rewrite tense or add a word just because part of a sentence
     // looks wrong. Keep ordinary punctuation and agreement fixes available.
     private static func needsStrongEvidence(_ tag: String, for word: String) -> Bool {
-        if tag == "$DELETE" { return word == "," || articles.contains(word.lowercased()) || ["of", "for", "by", "that"].contains(word.lowercased()) }
+        if tag == "$DELETE" {
+            return word == "," || articles.contains(word.lowercased())
+                || ["of", "for", "by", "that", "with", "at"].contains(word.lowercased())
+        }
         if tag.hasPrefix("$APPEND_") {
             // A possessive's apostrophe adds no word. The model writes "my sisters passport"
             // as "sister" and then "'s"; stopping the second step leaves "my sister passport".
@@ -1096,6 +1277,15 @@ final class EditTaggerRunner: @unchecked Sendable {
     private static let articles: Set<String> = ["a", "an", "the"]
     private static let present: Set<String> = ["am", "is", "are", "'m", "'s", "'re", "have", "has", "'ve", "do", "does"]
     private static let past: Set<String> = ["was", "were", "had", "did"]
+    private static let auxiliaryTensePairs: Set<Set<String>> = [
+        ["am", "was"], ["is", "was"], ["are", "were"], ["have", "had"], ["has", "had"], ["do", "did"], ["does", "did"],
+    ]
+    private static let modalTensePairs: Set<Set<String>> = [
+        ["can", "could"], ["will", "would"], ["ca", "could"], ["wo", "would"],
+    ]
+    private static let stage3MinimumErrorProbability: Float = 0.30
+    private static let strongEvidenceThreshold: Float = 0.50
+    private static let tenseEditConfidenceThreshold: Float = 0.55
     private static let people: Set<String> = ["i", "you", "he", "she", "we", "they", "me", "him", "her", "us", "them"]
     private static let samePersonCasePairs: Set<Set<String>> = [
         ["i", "me"], ["he", "him"], ["she", "her"], ["we", "us"], ["they", "them"],
@@ -1108,11 +1298,44 @@ final class EditTaggerRunner: @unchecked Sendable {
 
     private static let modalVerbs: Set<String> = ["can", "could", "may", "might", "must", "shall", "should", "will", "would"]
 
-    private static func allowsReplacement(of word: String, with replacement: String) -> Bool {
+    private static let morphologicalEndings: Set<String> = [
+        "", "s", "es", "ies", "ves", "fe", "f", "e", "ed", "d", "ing", "er", "est",
+        "ly", "y", "al", "ic", "ive", "tion", "sion", "ation", "ment", "ness", "ity",
+        "ful", "able", "ible", "n", "an", "ian", "ce", "cy", "t", "te", "ted",
+        "ting", "ative", "ational", "or", "ler", "id", "ied",
+    ]
+
+    private static let shortStemEndings: Set<String> = [
+        "", "s", "es", "e", "ed", "d", "ing", "y", "ied", "id",
+    ]
+
+    static func isMorphologicalPair(_ word: String, _ replacement: String) -> Bool {
+        guard word.isAllLetters, replacement.isAllLetters,
+              min(word.count, replacement.count) >= 3,
+              !fixedMeaning.contains(word), !fixedMeaning.contains(replacement),
+              !people.contains(word), !people.contains(replacement),
+              !grammarWords.contains(word), !grammarWords.contains(replacement) else {
+            return false
+        }
+        let shared = zip(word, replacement).prefix(while: { $0 == $1 }).count
+        let wordTail = String(word.dropFirst(shared))
+        let replacementTail = String(replacement.dropFirst(shared))
+        let shorter = min(word.count, replacement.count)
+        if shorter == 3 && shared == 2 {
+            return shortStemEndings.contains(wordTail) && shortStemEndings.contains(replacementTail)
+        }
+        let minimumPrefix = shorter <= 5 ? 3 : 4
+        guard shared >= minimumPrefix else { return false }
+        return morphologicalEndings.contains(wordTail) && morphologicalEndings.contains(replacementTail)
+    }
+
+    private static func allowsReplacement(of word: String, with replacement: String, probability: Float) -> Bool {
         if word == replacement { return true }
         if irregularPlurals[word] == replacement { return true }
+        if pluralForm(of: word) == replacement || singularForm(of: word) == replacement { return true }
         if word == "much" && replacement == "many" || word == "many" && replacement == "much" { return true }
         if (word == "it" && replacement == "them") || (word == "them" && replacement == "it") { return true }
+        if modalTensePairs.contains([word, replacement]) { return probability >= tenseEditConfidenceThreshold }
         if fixedMeaning.contains(replacement) || replacement.contains(where: \.isNumber) { return false }
         if people.contains(word) && people.contains(replacement) {
             return samePersonCasePairs.contains([word, replacement])
@@ -1120,6 +1343,7 @@ final class EditTaggerRunner: @unchecked Sendable {
         if word == "by" && ["in", "at"].contains(replacement) { return false }
         if word == "in" && replacement == "as" { return false }
         if word == "of" && replacement == "on" { return false }
+        if auxiliaryTensePairs.contains([word, replacement]) { return probability >= tenseEditConfidenceThreshold }
         if present.contains(word) { return present.contains(replacement) }
         if past.contains(word) { return past.contains(replacement) }
         if SpellingEngine.confusableMap[word]?.contains(replacement) == true {
@@ -1127,6 +1351,7 @@ final class EditTaggerRunner: @unchecked Sendable {
         }
         if grammarWords.contains(word) && grammarWords.contains(replacement) { return true }
         if word == "they" && replacement == "that" { return true }
+        if probability >= tenseEditConfidenceThreshold, isMorphologicalPair(word, replacement) { return true }
         return SpellingEngine.qwertyDamerauDistance(word, replacement) <= 1
     }
 
@@ -1135,9 +1360,21 @@ final class EditTaggerRunner: @unchecked Sendable {
         "tooths": "teeth", "mouses": "mice", "gooses": "geese", "sheeps": "sheep",
     ]
 
+    private static let irregularSingularToPlural: [String: String] = [
+        "life": "lives", "wife": "wives", "knife": "knives", "leaf": "leaves",
+        "shelf": "shelves", "wolf": "wolves", "half": "halves", "self": "selves",
+        "calf": "calves", "loaf": "loaves", "thief": "thieves",
+        "child": "children", "man": "men", "woman": "women", "person": "people",
+        "foot": "feet", "tooth": "teeth", "mouse": "mice", "goose": "geese", "ox": "oxen",
+    ]
+    private static let irregularPluralToSingular: [String: String] = Dictionary(
+        uniqueKeysWithValues: irregularSingularToPlural.map { ($0.value, $0.key) }
+    )
+
     /// Recheck each pass, including both sides of a merge. Punctuation can
     /// follow a protected word without giving the tagger permission to edit it.
-    private func safeTag(_ tag: String, at index: Int, in words: [String], endsText: Bool) -> String {
+    private func safeTag(_ edit: DecodedEdit, at index: Int, in words: [String], endsText: Bool) -> String {
+        let tag = edit.tag
         if tag == "$KEEP" { return tag }
         let token = words[index]
         let lower = token.lowercased()
@@ -1170,13 +1407,24 @@ final class EditTaggerRunner: @unchecked Sendable {
             if Self.articles.contains(previous.lowercased()), spellingEngine.zipfFrequency(lower) == 0 { return "$KEEP" }
             return tag
         }
+        // Allow high-confidence modal tense corrections (`can <-> could`, `will <-> would`,
+        // and contracted `can't <-> couldn't`, `won't <-> wouldn't`) before `fixedMeaning` blocks all modal edits.
+        if tag.hasPrefix("$REPLACE_") {
+            let replacement = String(tag.dropFirst("$REPLACE_".count)).lowercased()
+            if Self.modalTensePairs.contains([lower, replacement]) {
+                if ["ca", "wo"].contains(lower) {
+                    guard index + 1 < words.count, words[index + 1].lowercased() == "n't" else { return "$KEEP" }
+                }
+                return edit.probability >= Self.tenseEditConfidenceThreshold ? tag : "$KEEP"
+            }
+        }
         if isProtected(token, after: previous) { return "$KEEP" }
         if tag == "$DELETE" {
             if token == previous || !token.contains(where: \.isLetter) { return tag }
             if lower == "in", index + 1 < words.count, ["here", "there"].contains(words[index + 1]) { return "$KEEP" }
             if Self.articles.contains(lower), index + 1 < words.count,
                words[index + 1].first?.isNumber == true { return "$KEEP" }
-            let removable = ["a", "an", "the", "be", "to", "of", "in", "on", "er", "for", "by", "that"]
+            let removable = ["a", "an", "the", "be", "to", "of", "in", "on", "er", "for", "by", "that", "with", "at"]
             // Two competing participles after an auxiliary can be a spoken restart.
             if index + 1 < words.count, Self.past.contains(previous.lowercased()),
                verbForms["\(lower)_VBN_VB"] != nil, verbForms["\(words[index + 1])_VBN_VB"] != nil { return tag }
@@ -1187,19 +1435,28 @@ final class EditTaggerRunner: @unchecked Sendable {
             let replacement = String(tag.dropFirst("$REPLACE_".count)).lowercased()
             if ["from", "to"].contains(lower), index + 1 < words.count,
                words[index + 1].first?.isUppercase == true { return "$KEEP" }
-            return Self.allowsReplacement(of: lower, with: replacement) ? tag : "$KEEP"
+            if lower == "had", ["has", "have"].contains(replacement),
+               index + 1 < words.count, words[index + 1].lowercased() == "been" {
+                return "$KEEP"
+            }
+            return Self.allowsReplacement(of: lower, with: replacement, probability: edit.probability) ? tag : "$KEEP"
         }
         if tag.hasPrefix("$TRANSFORM_VERB_VB_"), Self.modalVerbs.contains(previous.lowercased()) {
             return "$KEEP"
         }
         if tag == "$TRANSFORM_VERB_VB_VBN" || tag == "$TRANSFORM_VERB_VB_VBD" {
             let subject = words[..<index].last { !["just", "usually", "always", "often"].contains($0.lowercased()) }
-            if let subject, ["i", "you", "we", "they"].contains(subject.lowercased()) { return "$KEEP" }
+            if let subject, ["i", "you", "we", "they"].contains(subject.lowercased()) {
+                if tag == "$TRANSFORM_VERB_VB_VBD", edit.probability >= Self.tenseEditConfidenceThreshold {
+                    return tag
+                }
+                return "$KEEP"
+            }
         }
         return tag
     }
 
-    private func applyTags(_ tags: [String], to inputWords: [String], endsText: Bool) -> [String] {
+    private func applyTags(_ edits: [DecodedEdit], to inputWords: [String], endsText: Bool) -> [String] {
         var result: [String] = []
         result.reserveCapacity(inputWords.count + 4)
 
@@ -1209,10 +1466,10 @@ final class EditTaggerRunner: @unchecked Sendable {
         var previousChanged = false
         while index < inputWords.count {
             let token = inputWords[index]
-            var tag = safeTag(tags[index], at: index, in: inputWords, endsText: endsText)
+            var tag = safeTag(edits[index], at: index, in: inputWords, endsText: endsText)
             // The model writes "it's" as "its" in two edits: one on "it" and a deletion of "'s".
             // The deletion is applied with the edit to the word it attaches to, or not at all.
-            if tags[index] == "$DELETE", Self.contractionPieces.contains(token.lowercased()) {
+            if edits[index].tag == "$DELETE", Self.contractionPieces.contains(token.lowercased()) {
                 tag = previousChanged ? "$DELETE" : "$KEEP"
             }
             previousChanged = tag == "$DELETE" || tag.hasPrefix("$REPLACE_")
@@ -1297,8 +1554,7 @@ final class EditTaggerRunner: @unchecked Sendable {
         default:
             if tag.hasPrefix("$TRANSFORM_VERB_") {
                 let verbCode = String(tag.dropFirst("$TRANSFORM_VERB_".count))
-                let key = "\(token.lowercased())_\(verbCode)"
-                if let inflected = verbForms[key] {
+                if let inflected = inflectedVerb(token.lowercased(), code: verbCode) {
                     if token.first?.isUppercase == true {
                         return [inflected.prefix(1).uppercased() + inflected.dropFirst()]
                     }
@@ -1309,8 +1565,11 @@ final class EditTaggerRunner: @unchecked Sendable {
         }
     }
 
-    private func inflectPlural(_ token: String) -> String {
+    static func pluralForm(of token: String) -> String {
         let lower = token.lowercased()
+        if let irregular = irregularSingularToPlural[lower] {
+            return token.first?.isUppercase == true ? irregular.prefix(1).uppercased() + irregular.dropFirst() : irregular
+        }
         if lower.hasSuffix("y") && lower.count > 2,
            let beforeY = lower.dropLast().last, !"aeiou".contains(beforeY) {
             return String(token.dropLast()) + "ies"
@@ -1322,8 +1581,11 @@ final class EditTaggerRunner: @unchecked Sendable {
         return token + "s"
     }
 
-    private func inflectSingular(_ token: String) -> String {
+    static func singularForm(of token: String) -> String {
         let lower = token.lowercased()
+        if let irregular = irregularPluralToSingular[lower] {
+            return token.first?.isUppercase == true ? irregular.prefix(1).uppercased() + irregular.dropFirst() : irregular
+        }
         if lower.hasSuffix("ies") && lower.count > 4 {
             return String(token.dropLast(3)) + "y"
         }
@@ -1335,6 +1597,9 @@ final class EditTaggerRunner: @unchecked Sendable {
         }
         return token
     }
+
+    private func inflectPlural(_ token: String) -> String { Self.pluralForm(of: token) }
+    private func inflectSingular(_ token: String) -> String { Self.singularForm(of: token) }
 
     // MARK: - CoreML Forward Pass & Exact Mmap'd MLM Log-Probability Math
 

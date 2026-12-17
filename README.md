@@ -41,9 +41,9 @@ paragraph breaks.
 | Lives in         | Any app's keyboard switcher                        | The menu bar                                                  |
 | Needs            | iOS 17+                                            | Apple Silicon, macOS 14+                                      |
 
-Both apps run **SimplePolish v9** (358 MB download) with the same spelling,
+Both apps run **SimplePolish v10** (358 MB download) with the same spelling,
 grammar, punctuation and paragraph rules. An install with an older cleanup
-model downloads v9 once; the old model is removed once v9 is installed (on Mac, download it in
+model downloads v10 once; the old model is removed once v10 is installed (on Mac, download it in
 Settings > Cleanup).
 
 ## Private by design
@@ -63,31 +63,37 @@ Measured on frozen test sets built from published collections of real mistakes
 (phone typing from the ITE study, Wikipedia's common misspellings,
 TOEFL-Spell, learner grammar corpora, and GoEmotions Reddit sentences). No
 rule or model was tuned against them; see
-[scripts/frozen](scripts/frozen/README.md). The v9 and v8 columns are the
+[scripts/frozen](scripts/frozen/README.md). The v10, v9, and v8 columns are the
 app's own pipeline run on a Mac.
 
-| | SimplePolish v9 (358 MB) | SimplePolish v8 (147 MB) | SimplePolish 4B (2.49 GB, earlier Mac model) |
-| --- | --- | --- | --- |
-| Phone typing mistakes fixed | 75.7% | 73.9% | 69.9% |
-| Badly wrong words fixed | 153 of 362 (42.3%) | 142 of 362 (39.2%) | 81 of 362 (22.4%) |
-| Wikipedia misspellings fixed | 92.6% | 93.8% | 97.4% |
-| Learners' misspellings fixed | 94.1% | 93.7% | 94.1% |
-| Correct text left unchanged | 98.2% | 97.4% | 97.4% |
-| Informal Reddit sentences left unchanged | 94.7% (284 of 300) | 95.0% (285 of 300) | — |
+| | SimplePolish v10 (358 MB) | SimplePolish v9 (358 MB) | SimplePolish v8 (147 MB) | SimplePolish 4B (2.49 GB, earlier Mac model) |
+| --- | --- | --- | --- | --- |
+| Phone typing mistakes fixed | 75.1% | 75.7% | 73.9% | 69.9% |
+| Badly wrong words fixed | 145 of 362 (40.1%) | 153 of 362 (42.3%) | 142 of 362 (39.2%) | 81 of 362 (22.4%) |
+| Wikipedia misspellings fixed | 94.0% | 92.6% | 93.8% | 97.4% |
+| Learners' misspellings fixed | 95.4% | 94.1% | 93.7% | 94.1% |
+| Correct text left unchanged | 98.4% | 98.2% | 97.4% | 97.4% |
+| Clean phone text left unchanged | 95.9% | 94.9% | 94.5% | — |
+| Informal Reddit sentences left unchanged | 94.3% (283 of 300) | 94.7% (284 of 300) | 95.0% (285 of 300) | — |
 
-On the held-out learner grammar frozen set, v9 beats v8 in all 7 error
-categories: 70.7% agreement (v8: 68.7%), 61.7% verb form (v8: 60.5%), 64.5%
-noun number (v8: 54.8%), 55.0% articles (v8: 51.8%), 44.8% word form (v8:
-36.3%), 38.2% prepositions (v8: 33.5%), and 26.8% verb tense (v8: 15.9%),
-while leaving 91.7% of clean learner sentences unchanged (v8: 93.5%).
+On the held-out learner grammar frozen set, v10 improves over v9 on 5 of 7
+error categories and clean-text preservation while cutting model forward passes
+roughly in half (8.1 passes/sentence): 71.7% agreement (v9: 70.7%), 62.9% verb
+form (v9: 61.7%), 60.0% articles (v9: 55.0%), 40.0% prepositions (v9: 38.2%),
+29.3% verb tense (v9: 26.8%), 60.6% noun number (v9: 64.5%), and 41.8% word
+form (v9: 44.8%), while leaving 93.3% of clean learner sentences unchanged
+(v9: 91.7%).
 
-v9 is a RoBERTa-large (355M, INT8 Core ML) edit tagger trained on real typing
-mistakes, real-word autocorrect slips, learner grammar pairs, web corrections,
-and clean informal text. It works with the system spell checker: for each
-doubtful word it weighs the checker's guesses, keyboard/phonetic matches, and
-its own predictions against the sentence. How it was trained is in
+v10 is a RoBERTa-large (355M, INT8 Core ML) edit tagger trained for 35,000
+steps on real typing mistakes, real-word autocorrect slips, learner grammar
+pairs, web corrections, and clean informal text, paired with a 49-feature
+two-stage spelling ranker, US/UK dialect preservation, and dynamic in-place
+pruning. It works with the system spell checker: for each doubtful word it
+weighs the checker's guesses, keyboard/phonetic matches, and its own
+predictions against the sentence. How it was trained is in
 [scripts/training](scripts/training/README.md). Speed and memory have been
-measured on a Mac (about 199 ms a sentence, 65 MiB), not yet on an iPhone.
+measured on a Mac (about 92–103 ms a sentence on idle hardware across 8.1–8.4
+passes, 64.0 MiB peak), not yet on an iPhone.
 
 The model starts from
 [gotutiyan/gector-roberta-large-5k](https://huggingface.co/gotutiyan/gector-roberta-large-5k),

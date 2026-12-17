@@ -43,12 +43,15 @@ struct RunEnglish {
             if spellingOnly {
                 let text = SpellingEngine.restoreMissingApostrophes(in: input)
                 let guesses = await MainActor.run { SpellingEngine.appleSpellGuesses(for: text) }
-                outputs.append(try runner.applySpelling(text, appleGuesses: guesses))
                 if candidatesPath != nil, everyCase || number < 300 {
-                    for var word in try runner.spellingCandidateReport(text, appleGuesses: guesses) {
+                    let (cleaned, report) = try runner.applySpellingWithReport(text, appleGuesses: guesses)
+                    outputs.append(cleaned)
+                    for var word in report {
                         word["case"] = number
                         candidates.append(word)
                     }
+                } else {
+                    outputs.append(try runner.applySpelling(text, appleGuesses: guesses))
                 }
             } else {
                 outputs.append(try await CleanupModel.cleanCore(input, layout: .keepTheWriters, runner: runner))

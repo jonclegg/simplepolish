@@ -99,7 +99,7 @@ for suite in scripts/{spelling-development,english-development,sentence-endings,
 done
 ```
 
-Set `COMPILED_MODEL_DIRECTORY` to the `simplepolish-edittagger-v9-compiled`
+Set `COMPILED_MODEL_DIRECTORY` to the `simplepolish-edittagger-v10-compiled`
 folder `export_coreml.py` writes. The evaluator reports exact matches
 separately for corrections and unchanged text, and prints each mismatch.
 These are development examples written while v6's rules were tuned, so v9

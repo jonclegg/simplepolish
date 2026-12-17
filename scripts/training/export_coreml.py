@@ -6,11 +6,11 @@ Usage: python3 scripts/training/export_coreml.py WEIGHTS OUTPUT_DIRECTORY --asse
 WEIGHTS is the state dict train.py saves (final/weights.pt). Supports both
 RoBERTa-base (12 layers, hidden 768) and RoBERTa-large (24 layers, hidden
 1024), auto-detected from the weights. Written into OUTPUT_DIRECTORY (with
-default --name simplepolish-edittagger-v9):
-  simplepolish-edittagger-v9/           the bundle with the uncompiled model
-  simplepolish-edittagger-v9-compiled/  the same with the model compiled, which
-                                        EditTaggerRunner and run-english load
-  simplepolish-edittagger-v9.aar        the archive the app downloads
+default --name simplepolish-edittagger-v10):
+  simplepolish-edittagger-v10/           the bundle with the uncompiled model
+  simplepolish-edittagger-v10-compiled/  the same with the model compiled, which
+                                         EditTaggerRunner and run-english load
+  simplepolish-edittagger-v10.aar        the archive the app downloads
 
 The Core ML model holds the encoder layers, the tag and flag outputs and the
 word output's dense layer, quantized via --quant (int8, int6, or float16), at
@@ -36,12 +36,12 @@ from transformers import AutoConfig, AutoModel, AutoModelForMaskedLM, AutoTokeni
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import train
 
-NAME = "simplepolish-edittagger-v9"
+NAME = "simplepolish-edittagger-v10"
 SEQUENCE_LENGTH = 128
 WORD_COUNT = 50265  # vocabulary entries the word output can name; the table has one more row, $START
 HERE = pathlib.Path(__file__).parent
 COPIED = ["vocab.json", "merges.txt", "lexicon.tsv", "verb_forms.tsv"]
-RANKER_NUMBERS = 43  # what SpellingDecision.swift computes for a candidate
+RANKER_NUMBERS = 49  # what SpellingDecision.swift computes for a candidate
 MODEL_CANDIDATES = 100  # as combine.py: how many of the word output's likeliest words are candidates
 
 
@@ -171,7 +171,7 @@ def verify(model, package, bundle, count):
     cases = json.loads((HERE.parent / "frozen" / "spelling-tuning.json").read_text())
     cases = cases[::max(1, len(cases) // count)][:count]
     tokenizer = AutoTokenizer.from_pretrained(train.TAGGER, add_prefix_space=True)
-    labels = dict(AutoConfig.from_pretrained(train.TAGGER).label2id)
+    labels = dict(RobertaConfig.from_pretrained(train.TAGGER).label2id)
     labels[train.SPELL] = len(labels)
     tags = json.loads((bundle / "edit_tags.json").read_text())
     assert labels == {tag: index for index, tag in enumerate(tags)}, "edit_tags.json is not the tag list the model was trained with"

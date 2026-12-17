@@ -1,5 +1,57 @@
 # Release log
 
+## 2026-12-17 — SimplePolish v10: faster cleanup pipeline, 49-feature Ranker v2, dialect preservation, and 35k-step RoBERTa-large (`gector-large-2`)
+
+- **For users:** upgrades the on-device cleanup model and Swift pipeline to
+  **SimplePolish v10** (`gector-large-2`, RoBERTa-large 355M, INT8 per-channel
+  Core ML, 358 MB archive), cutting Core ML forward passes roughly in half
+  (~45–55% faster on idle Mac hardware: 91.5–102.7 ms/sentence vs 198.6–203.6 ms
+  on v9) while improving clean-text preservation, spelling on Wikipedia and
+  TOEFL-Spell, and 5 of 7 grammar categories. Adds dynamic Stage-1→Stage-2
+  in-place pruning with clear-winner rejection fallback, Stage-1→Stage-3 tag
+  reuse, Stage-2 error-probability gating on ultra-frequent function words, a
+  49-feature neural spelling ranker (`HIDDEN=24`), US/UK dialect preservation,
+  549 lexicon additions, and safer modal/auxiliary tense, irregular plural, and
+  morphological guards. Existing iPhone installs download v10 automatically on
+  next launch and remove v9 after verification; Mac users click Download once
+  in Settings > Cleanup.
+  - **Spelling frozen set (3,085 sentences, 8.2 passes/sentence):** fixes
+    **391 of 410 (95.4%)** TOEFL-Spell (v9: 94.1%, +1.3 pts), **331 of 352
+    (94.0%)** Wikipedia misspellings (v9: 92.6%, +1.4 pts), **877 of 1,168
+    (75.1%)** phone typing (v9: 75.7%), **145 of 362 (40.1%)** severe phone
+    misspellings (v9: 42.3%), and leaves **492 of 500 (98.4%)** clean text
+    (v9: 98.2%, +0.2 pts) and **281 of 293 (95.9%)** clean phone text
+    (v9: 94.9%, +1.0 pt) unchanged.
+  - **Grammar frozen set (2,268 sentences, 8.1 passes/sentence):** improves 5
+    of 7 error categories and clean-text preservation — **60.0%** articles
+    (v9: 55.0%, +5.0 pts), **29.3%** verb tense (v9: 26.8%, +2.5 pts),
+    **40.0%** prepositions (v9: 38.2%, +1.8 pts), **62.9%** verb form
+    (v9: 61.7%, +1.2 pts), **71.7%** agreement (v9: 70.7%, +1.0 pt), **60.6%**
+    noun number (v9: 64.5%), and **41.8%** word form (v9: 44.8%) — while
+    leaving **93.3%** of clean learner sentences unchanged (v9: 91.7%, +1.6 pts).
+  - **Informal frozen set (300 Reddit sentences from GoEmotions, 4.3 passes/sentence,
+    76.5 ms/sentence):** leaves **283 of 300 (94.3%)** unchanged (v9: 284, 94.7%).
+  - **Hand-written sets (exact matches):** 277/300 on `english-300` (v9: 273, +4),
+    241/250 on `english-250` (v9: 240, +1), 155/160 on `english-160` (v9: 155),
+    103/112 on `spelling-development` (v9: 106), 68/72 on `english-development`
+    (v9: 69), 60/62 on `sentence-endings` (v9: 60), and 194/204 on
+    `context-spelling` (v9: 195). Peak Mac footprint: **64.0 MiB** (+61.5 MiB).
+- **Operator:** run `xcodegen generate` in the repo root and in `Mac/`.
+  Once approved, upload `simplepolish-edittagger-v10.aar` (`375,320,519` bytes,
+  SHA-256 `091f638cf2e0198ff0c5e05d3ed9fb91c5224708091e57b851d348b783d3dcdd`) to
+  `https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v10.aar`.
+  `simplepolish-edittagger-v9.aar` remains untouched on CloudFront so existing
+  v9 installs keep working until updated; v10 installs remove v9 automatically
+  once verified.
+- **Cost and licences:** 35,000-step training (`gector-large-2` on `g6.xlarge`
+  spot in `us-east-1`, ~7.0 hours at ~$0.80/hr) cost about **$5.60** of AWS
+  spot GPU time; the spot fleet, instance, and launch template were deleted
+  immediately after completion and verified terminated. Non-commercial /
+  research-only sources used: `gector-roberta-large-5k` starting weights, plus
+  FCE and W&I+LOCNESS learner corpora (never committed to git). Additional
+  public datasets used: C4_200M (CC BY 4.0), GoEmotions (Apache 2.0), and
+  Universal Dependencies EWT/GUM.
+
 ## 2026-12-17 — SimplePolish v9: RoBERTa-large (355M) cleanup model with expanded grammar and real-word typo data ([#29](https://github.com/jonclegg/simplepolish/pull/29))
 
 - **For users:** upgrades the on-device cleanup model from RoBERTa-base (125M)

@@ -51,12 +51,30 @@ final class CleanupModelTests: XCTestCase {
         XCTAssertThrowsError(try ranker(#"{"bar": 0.5, "pre_nets": [\#(oneNet)], "nets": [{"a_weight": [[\#(weights)]], "a_bias": [0], "b_weight": [[]], "b_bias": [1]}]}"#))
     }
 
+    func testDialectAndMorphologicalGuards() {
+        XCTAssertTrue(SpellingDecision.isDialectVariant("favours", "favors"))
+        XCTAssertTrue(SpellingDecision.isDialectVariant("computerised", "computerized"))
+        XCTAssertFalse(SpellingDecision.isDialectVariant("surprise", "surprize"))
+
+        XCTAssertEqual(EditTaggerRunner.pluralForm(of: "life"), "lives")
+        XCTAssertEqual(EditTaggerRunner.pluralForm(of: "city"), "cities")
+        XCTAssertEqual(EditTaggerRunner.pluralForm(of: "illness"), "illnesses")
+        XCTAssertEqual(EditTaggerRunner.singularForm(of: "lives"), "life")
+        XCTAssertTrue(EditTaggerRunner.isMorphologicalPair("use", "using"))
+        XCTAssertTrue(EditTaggerRunner.isMorphologicalPair("need", "needed"))
+        XCTAssertTrue(EditTaggerRunner.isMorphologicalPair("tired", "tiring"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("elevenish", "eleven"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("homeless", "home"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("smh", "shut"))
+    }
+
     func testSharedModelMetadata() {
-        XCTAssertEqual(CleanupModel.displayName, "SimplePolish v9")
-        XCTAssertEqual(CleanupModel.fileName, "simplepolish-edittagger-v9.aar")
-        XCTAssertEqual(CleanupModel.byteCount, 375_246_978)
+        XCTAssertEqual(CleanupModel.displayName, "SimplePolish v10")
+        XCTAssertEqual(CleanupModel.fileName, "simplepolish-edittagger-v10.aar")
+        XCTAssertEqual(CleanupModel.byteCount, 375_320_519)
         XCTAssertEqual(CleanupModel.sizeLabel, "358 MB")
         XCTAssertEqual(CleanupModel.remoteURL.lastPathComponent, CleanupModel.fileName)
+        XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-edittagger-v9.aar"))
         XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-edittagger-v8.aar"))
         XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-edittagger-v7.aar"))
         XCTAssertTrue(CleanupPrompt.supersededFileNames.contains("simplepolish-gemma3-4b-v4-Q4_K_M.gguf"))

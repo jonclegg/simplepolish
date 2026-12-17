@@ -272,7 +272,7 @@ Two commands: export, then evaluate. Both run on a Mac.
 
 ```sh
 python3 scripts/training/export_coreml.py WEIGHTS.pt OUTPUT_DIRECTORY --assets v8-bundle --ranker RANKER.json
-scripts/evaluate-bundle.sh OUTPUT_DIRECTORY/simplepolish-edittagger-v9-compiled
+scripts/evaluate-bundle.sh OUTPUT_DIRECTORY/simplepolish-edittagger-v10-compiled
 ```
 
 `export_coreml.py` turns the weights `train.py` saves, and the scoring
@@ -283,9 +283,9 @@ unpacked earlier bundle for the tokenizer, word list and verb table (any
 earlier archive, for example
 `https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v8.aar`,
 unpacked with `aa extract -i ARCHIVE -d v8-bundle`). It
-writes `simplepolish-edittagger-v9-compiled/` (what the evaluation and the
-simulator load), `simplepolish-edittagger-v9/` and
-`simplepolish-edittagger-v9.aar` (what the app downloads; override with
+writes `simplepolish-edittagger-v10-compiled/` (what the evaluation and the
+simulator load), `simplepolish-edittagger-v10/` and
+`simplepolish-edittagger-v10.aar` (what the app downloads; override with
 `--name`), and prints the archive's byte count and SHA-256 for
 `Shared/CleanupPrompt.swift`. The weights are stored in 8 bits by default
 (`--quant int8`; `--quant float16` keeps 16 bits and `--quant int6` uses 6).
@@ -318,14 +318,14 @@ under "Words the spelling stage leaves alone" in `docs/spelling.md` that
 Python does not have yet.
 
 To use the bundle in the iOS Simulator, build and install the app, then copy
-the compiled folder into the app group as `simplepolish-edittagger-v9`:
+the compiled folder into the app group as `simplepolish-edittagger-v10`:
 
 ```sh
 GROUP=$(xcrun simctl get_app_container DEVICE com.jonclegg.SimplePolish groups | cut -f2)
 mkdir -p "$GROUP/cleanup-model"
-rm -rf "$GROUP/cleanup-model/simplepolish-edittagger-v9"
-cp -R OUTPUT_DIRECTORY/simplepolish-edittagger-v9-compiled "$GROUP/cleanup-model/simplepolish-edittagger-v9"
+rm -rf "$GROUP/cleanup-model/simplepolish-edittagger-v10"
+cp -R OUTPUT_DIRECTORY/simplepolish-edittagger-v10-compiled "$GROUP/cleanup-model/simplepolish-edittagger-v10"
 ```
 
 On a Mac the app reads
-`~/Library/Application Support/SimplePolish/Models/cleanup/simplepolish-edittagger-v9`.
+`~/Library/Application Support/SimplePolish/Models/cleanup/simplepolish-edittagger-v10`.

@@ -11,7 +11,7 @@ import Foundation
 /// ships in the model bundle as `spelling_ranker.json`. A new signal is a new
 /// property here, a new entry in `numbers(for:rank:)` and a refitted network.
 struct SpellingDecision {
-    /// The average of several small networks, each 43 numbers -> tanh layer -> one score.
+    /// The average of several small networks, each 49 numbers -> tanh layer -> one score.
     struct Ranker: Decodable {
         struct Network: Decodable {
             let firstWeights: [[Double]]
@@ -174,9 +174,18 @@ struct SpellingDecision {
         change(&candidates[index])
     }
 
-    /// Uses the Stage-1 pre-ranker to pick the `most` strongest candidates worth a
+    /// Minimum Stage-1 pre-ranker score for any candidate to merit an in-place forward pass.
+    private static let minimumPreScoreForInPlace = -4.0
+    /// Margin above the runner-up where only the top Stage-1 candidate needs in-place confirmation.
+    private static let singleCandidatePreMargin = 3.0
+    /// Maximum in-place passes for ambiguous words when dynamic pruning is enabled.
+    private static let prunedInPlaceLimit = 4
+
+    /// Uses the Stage-1 pre-ranker to pick the strongest candidates worth a
     /// Core ML forward pass with the candidate substituted into the sentence.
-    func candidatesToTryInPlace(using ranker: Ranker, most: Int) -> [Int] {
+    /// When `prune` is true (live inference), skips clearly hopeless words, confirms
+    /// clear winners in 1 pass, and caps ambiguous words at 4 passes.
+    func candidatesToTryInPlace(using ranker: Ranker, most: Int, prune: Bool = true) -> [Int] {
         guard most > 0 else { return [] }
         let lowerTyped = typed.lowercased()
         var scored: [(index: Int, score: Double)] = []
@@ -187,18 +196,51 @@ struct SpellingDecision {
             scored.append((index, ranker.preScore(numbers(for: candidate, rank: rank))))
             rank += 1
         }
+        guard !scored.isEmpty else { return [] }
         scored.sort { left, right in
             if left.score != right.score { return left.score > right.score }
             return left.index < right.index
         }
-        return scored.prefix(most).map(\.index)
+        guard prune else {
+            return scored.prefix(most).map(\.index)
+        }
+        let top = scored[0]
+        if top.score < Self.minimumPreScoreForInPlace { return [] }
+        if scored.count == 1 || (top.score - scored[1].score) >= Self.singleCandidatePreMargin {
+            return [top.index]
+        }
+        return scored.prefix(min(most, Self.prunedInPlaceLimit)).map(\.index)
+    }
+
+    /// Secondary candidates to evaluate in place when a single Stage-1 clear winner
+    /// fails Stage-2 in-place confirmation.
+    func fallbackCandidatesToTryInPlace(using ranker: Ranker, most: Int) -> [Int] {
+        let limit = min(most, Self.prunedInPlaceLimit)
+        guard limit > 1 else { return [] }
+        let lowerTyped = typed.lowercased()
+        var scored: [(index: Int, score: Double)] = []
+        scored.reserveCapacity(candidates.count)
+        var rank = 0
+        for (index, candidate) in candidates.enumerated() {
+            if candidate.word.lowercased() == lowerTyped { continue }
+            scored.append((index, ranker.preScore(numbers(for: candidate, rank: rank))))
+            rank += 1
+        }
+        guard scored.count > 1 else { return [] }
+        scored.sort { left, right in
+            if left.score != right.score { return left.score > right.score }
+            return left.index < right.index
+        }
+        return scored.dropFirst().prefix(limit - 1).map(\.index)
     }
 
     /// How many numbers `numbers(for:rank:)` gives the network.
-    static let numberCount = 43
+    static let numberCount = 49
 
     /// What the network scores for one candidate. The first 40 match `vector` in
-    /// ranker_experiment.py; the last 3 add QWERTY keyboard distance and consonant sound.
+    /// ranker_experiment.py; 40..42 add QWERTY keyboard distance and consonant sound;
+    /// 43..48 add inflection suffix match, hyphenation, lexicon-without-Apple real-word
+    /// status, US/UK dialect variant cues, and capitalized proper-noun swap cues.
     func numbers(for candidate: Candidate, rank: Int) -> [Double] {
         let lowerTyped = typed.lowercased()
         let lowerCandidate = candidate.word.lowercased()
@@ -240,7 +282,83 @@ struct SpellingDecision {
         let typedPhonetic = SpellingEngine.phoneticKey(lowerTyped)
         let samePhonetic = !typedPhonetic.isEmpty && typedPhonetic == SpellingEngine.phoneticKey(lowerCandidate)
         numbers += [min(keyboardDistance, 6.0) / 6.0, min(normalizedKeyboardDistance, 1.0), flag(samePhonetic)]
+        let sameInflection = Self.inflectionSuffixClass(lowerTyped) == Self.inflectionSuffixClass(lowerCandidate)
+        let isValidHyphenated = lowerTyped.contains("-") && !flaggedByApple
+        let realWordWithoutApple = common != nil && !flaggedByApple
+        let americanizedTyped = Self.americanizedForm(lowerTyped)
+        let americanizedCandidate = Self.americanizedForm(lowerCandidate)
+        let isDialectVariant = lowerTyped != lowerCandidate && americanizedTyped == americanizedCandidate
+        let isBritishCandidate = americanizedCandidate != lowerCandidate && americanizedTyped == lowerTyped
+        let isCapitalizedProperNounSwap = typed.first?.isUppercase == true && candidate.word.first?.isUppercase == true && common == nil
+        numbers += [
+            flag(sameInflection),
+            flag(isValidHyphenated),
+            flag(realWordWithoutApple),
+            flag(isDialectVariant),
+            flag(isBritishCandidate),
+            flag(isCapitalizedProperNounSwap),
+        ]
         return numbers
+    }
+
+    private static func inflectionSuffixClass(_ lower: String) -> Int {
+        if lower.count >= 5, lower.hasSuffix("ing") { return 1 }
+        if lower.count >= 4, lower.hasSuffix("ed") { return 2 }
+        if lower.count >= 4, lower.hasSuffix("es") { return 3 }
+        if lower.count >= 4, lower.hasSuffix("s"),
+           !lower.hasSuffix("ss"), !lower.hasSuffix("us"), !lower.hasSuffix("is") { return 3 }
+        if lower.count >= 5, lower.hasSuffix("ly") { return 4 }
+        return 0
+    }
+
+    private static let britishToAmericanExact: [String: String] = [
+        "defence": "defense", "offence": "offense", "licence": "license", "licences": "licenses",
+        "programme": "program", "programmes": "programs", "catalogue": "catalog", "catalogues": "catalogs",
+        "dialogue": "dialog", "dialogues": "dialogs", "analogue": "analog", "analogues": "analogs",
+        "grey": "gray", "cheque": "check", "cheques": "checks", "tyre": "tire", "tyres": "tires",
+        "jewellery": "jewelry", "centre": "center", "centres": "centers", "metre": "meter", "metres": "meters",
+        "theatre": "theater", "theatres": "theaters", "litre": "liter", "litres": "liters",
+        "fibre": "fiber", "fibres": "fibers", "calibre": "caliber", "sombre": "somber", "spectre": "specter",
+        "travelling": "traveling", "travelled": "traveled", "traveller": "traveler", "travellers": "travelers",
+        "cancelled": "canceled", "cancelling": "canceling", "modelling": "modeling", "modelled": "modeled",
+        "labelled": "labeled", "labelling": "labeling", "counselled": "counseled", "counselling": "counseling",
+        "marvellous": "marvelous", "skilful": "skillful", "fulfil": "fulfill", "enrolment": "enrollment",
+        "aeroplane": "airplane", "aeroplanes": "airplanes", "aluminium": "aluminum", "paediatric": "pediatric",
+    ]
+
+    private static let britishOurRoots: [String] = [
+        "favour", "behavour", "behaviour", "colour", "honour", "humour", "labour",
+        "neighbour", "flavour", "rumour", "harbour", "endeavour", "odour", "armour",
+        "vigour", "valour", "parlour", "savour", "clamour", "vapour", "splendour", "fervour", "candour",
+    ]
+
+    private static let nonBritishIseEndings: [String] = [
+        "compromise", "compromised", "enterprise", "advertise", "advertised", "supervise", "supervised",
+        "exercise", "exercised", "surprise", "surprised", "disguise", "disguised", "franchise", "merchandise",
+        "otherwise", "likewise", "clockwise", "televise", "televised", "improvise", "improvised", "revise",
+        "revised", "devise", "devised", "advise", "advised", "promise", "promised", "premise", "sunrise",
+        "uprise", "comprise", "comprised", "chastise", "expertise", "treatise",
+    ]
+
+    private static let britishIseSuffixes: [(String, String)] = [
+        ("ised", "ized"), ("ising", "izing"), ("ises", "izes"), ("ise", "ize"), ("isation", "ization"),
+    ]
+
+    static func americanizedForm(_ lower: String) -> String {
+        if let mapped = britishToAmericanExact[lower] { return mapped }
+        for root in britishOurRoots where lower.hasPrefix(root) {
+            return root.replacingOccurrences(of: "our", with: "or") + lower.dropFirst(root.count)
+        }
+        if lower.count >= 7, !nonBritishIseEndings.contains(where: { lower.hasSuffix($0) }) {
+            for (british, american) in britishIseSuffixes where lower.hasSuffix(british) {
+                return String(lower.dropLast(british.count)) + american
+            }
+        }
+        return lower
+    }
+
+    static func isDialectVariant(_ firstLower: String, _ secondLower: String) -> Bool {
+        firstLower != secondLower && americanizedForm(firstLower) == americanizedForm(secondLower)
     }
 
     /// How many letters two words share at the start, up to four.
@@ -263,6 +381,11 @@ struct SpellingDecision {
             best = (candidate, score)
         }
         guard let best, best.score > ranker.bar else { return nil }
+        // Preserve valid British/American dialect spellings (e.g., "favours", "colour", "metres").
+        if common != nil && !flaggedByApple
+            && Self.isDialectVariant(typed.lowercased(), best.candidate.word.lowercased()) {
+            return nil
+        }
         // When the model finds the typed word itself likelier with other capitals
         // ("sunday", "Sunday"), the word is spelled right; capitals are decided later.
         let sameLetters = candidates.filter { $0.word != typed && $0.word.lowercased() == typed.lowercased() }.compactMap(\.modelScore)

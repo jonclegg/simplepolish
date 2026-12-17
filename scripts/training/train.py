@@ -124,8 +124,9 @@ def join_words(words):
 
 
 GRAMMAR_WORDS = set("""a an the this that these those am is are was were be been being have has had do does did
-    i me my he him his she her it we us our they them much many who whom which
-    in on at to for of with by from about into""".split())
+    can could will would should may might must shall
+    i me my he him his she her it its we us our they them their much many who whom which
+    in on at to for of with by from about into than then as and or but if so not n't 's 've 're 'm 'll 'd""".split())
 SOUND_ALIKE = [{"to", "too", "two"}, {"their", "there"}, {"then", "than"}, {"of", "off"}, {"were", "where"},
                {"your", "you"}, {"its", "it"}, {"whose", "who"}, {"by", "buy", "bye"}, {"for", "four"}, {"our", "are", "hour"}]
 
@@ -134,22 +135,44 @@ def close(typed, meant):
     return difflib.SequenceMatcher(None, typed.lower(), meant.lower(), autojunk=False).ratio() >= CLOSE_SPELLING
 
 
-def tag_for(typed, meant, labels, verb_forms):
+def inflect_plural(token):
+    lower = token.lower()
+    if lower.endswith("y") and len(lower) > 2 and lower[-2] not in "aeiou":
+        return token[:-1] + "ies"
+    if lower.endswith(("s", "x", "z", "ch", "sh")):
+        return token + "es"
+    return token + "s"
+
+
+def inflect_singular(token):
+    lower = token.lower()
+    if lower.endswith("ies") and len(lower) > 4:
+        return token[:-3] + "y"
+    if lower.endswith(("sses", "xes", "ches", "shes")):
+        return token[:-2]
+    if lower.endswith("s") and not lower.endswith("ss") and len(lower) > 2:
+        return token[:-1]
+    return token
+
+
+def tag_for(typed, meant, labels, verb_forms, lexicon=None, prefer_replace=False):
     """The tag that turns one word into another, and the word for a $SPELL tag."""
     if typed.lower() == meant.lower():
         for tag, changed in (("$TRANSFORM_CASE_LOWER", typed.lower()), ("$TRANSFORM_CASE_UPPER", typed.upper()),
                              ("$TRANSFORM_CASE_CAPITAL", typed.capitalize())):
             if meant == changed:
                 return tag, None
-    verb = verb_forms.get(f"{typed}_{meant}")
+    verb = verb_forms.get(f"{typed}_{meant}") or verb_forms.get(f"{typed.lower()}_{meant.lower()}")
     if verb and f"$TRANSFORM_VERB_{verb.strip()}" in labels:
         return f"$TRANSFORM_VERB_{verb.strip()}", None
-    if meant == typed + "s":
+    if meant == inflect_plural(typed) and "$TRANSFORM_AGREEMENT_PLURAL" in labels:
         return "$TRANSFORM_AGREEMENT_PLURAL", None
-    if typed == meant + "s":
+    if meant == inflect_singular(typed) and "$TRANSFORM_AGREEMENT_SINGULAR" in labels:
         return "$TRANSFORM_AGREEMENT_SINGULAR", None
     pair = {typed.lower(), meant.lower()}
     if pair <= GRAMMAR_WORDS and f"$REPLACE_{meant}" in labels and not any(pair <= group for group in SOUND_ALIKE):
+        return f"$REPLACE_{meant}", None
+    if prefer_replace and (lexicon is None or typed.lower() in lexicon) and f"$REPLACE_{meant}" in labels:
         return f"$REPLACE_{meant}", None
     if close(typed, meant):
         return SPELL, meant
@@ -158,7 +181,7 @@ def tag_for(typed, meant, labels, verb_forms):
     return None, None
 
 
-def align(typed, meant, labels, verb_forms):
+def align(typed, meant, labels, verb_forms, lexicon=None, prefer_replace=False):
     """One tag for each typed word, after a $START word, that turns the typed words into the meant ones."""
     tags, words = ["$KEEP"] * (len(typed) + 1), [None] * (len(typed) + 1)
     matcher = difflib.SequenceMatcher(None, typed, meant, autojunk=False)
@@ -178,23 +201,47 @@ def align(typed, meant, labels, verb_forms):
                 continue
             if len(before) == len(after):
                 for offset in range(len(before)):
-                    tag, word = tag_for(before[offset], after[offset], labels, verb_forms)
+                    tag, word = tag_for(before[offset], after[offset], labels, verb_forms, lexicon, prefer_replace)
                     if tag:
                         tags[i1 + 1 + offset], words[i1 + 1 + offset] = tag, word
             elif len(before) > len(after):
-                found = [tag_for(typed_word, meant_word, labels, verb_forms) for typed_word, meant_word in zip(before, after)]
-                if all(tag for tag, _ in found):
-                    for offset, (tag, word) in enumerate(found):
+                suffix_start = len(before) - len(after)
+                found_prefix = [tag_for(typed_word, meant_word, labels, verb_forms, lexicon, prefer_replace)
+                                for typed_word, meant_word in zip(before, after)]
+                found_suffix = [tag_for(typed_word, meant_word, labels, verb_forms, lexicon, prefer_replace)
+                                for typed_word, meant_word in zip(before[suffix_start:], after)]
+                prefix_ok = all(tag for tag, _ in found_prefix)
+                suffix_ok = all(tag for tag, _ in found_suffix)
+                prefix_non_spell = prefix_ok and not any(tag == SPELL for tag, _ in found_prefix)
+                suffix_non_spell = suffix_ok and not any(tag == SPELL for tag, _ in found_suffix)
+                if suffix_non_spell and not prefix_non_spell:
+                    tags[i1 + 1:i1 + 1 + suffix_start] = ["$DELETE"] * suffix_start
+                    for offset, (tag, word) in enumerate(found_suffix):
+                        tags[i1 + 1 + suffix_start + offset], words[i1 + 1 + suffix_start + offset] = tag, word
+                elif prefix_ok:
+                    for offset, (tag, word) in enumerate(found_prefix):
                         tags[i1 + 1 + offset], words[i1 + 1 + offset] = tag, word
                     tags[i1 + 1 + len(after):i2 + 1] = ["$DELETE"] * (len(before) - len(after))
+                elif suffix_ok:
+                    tags[i1 + 1:i1 + 1 + suffix_start] = ["$DELETE"] * suffix_start
+                    for offset, (tag, word) in enumerate(found_suffix):
+                        tags[i1 + 1 + suffix_start + offset], words[i1 + 1 + suffix_start + offset] = tag, word
             elif len(before) == 1 and "".join(after).replace("'", "").lower() != before[0].lower():
-                alike = max(range(len(after)), key=lambda at: (after[at].lower() == before[0].lower(),
-                                                               difflib.SequenceMatcher(None, before[0].lower(), after[at].lower()).ratio()))
-                tag, word = ("$KEEP", None) if before[0] == after[alike] else tag_for(before[0], after[alike], labels, verb_forms)
-                ahead, behind = after[:alike], after[alike + 1:]
-                fits = tag and len(ahead) <= 1 and len(behind) <= (1 if tag == "$KEEP" else 0) \
-                    and all(f"$APPEND_{added}" in labels for added in ahead + behind) and (not ahead or tags[i1] == "$KEEP")
-                if fits:
+                best = None
+                for alike in range(len(after)):
+                    tag, word = ("$KEEP", None) if before[0] == after[alike] else tag_for(
+                        before[0], after[alike], labels, verb_forms, lexicon, prefer_replace
+                    )
+                    ahead, behind = after[:alike], after[alike + 1:]
+                    fits = tag and len(ahead) <= 1 and len(behind) <= (1 if tag == "$KEEP" else 0) \
+                        and all(f"$APPEND_{added}" in labels for added in ahead + behind) and (not ahead or tags[i1] == "$KEEP")
+                    if fits:
+                        rank = (tag != SPELL, after[alike].lower() == before[0].lower(),
+                                difflib.SequenceMatcher(None, before[0].lower(), after[alike].lower()).ratio())
+                        if best is None or rank > best[0]:
+                            best = (rank, tag, word, ahead, behind)
+                if best is not None:
+                    _, tag, word, ahead, behind = best
                     tags[i1 + 1], words[i1 + 1] = (f"$APPEND_{behind[0]}", None) if behind else (tag, word)
                     if ahead:
                         tags[i1] = f"$APPEND_{ahead[0]}"
@@ -295,6 +342,11 @@ class Pairs(torch.utils.data.Dataset):
         self.informal_pairs = IndexedLines(work / "informal-pairs.jsonl")
         self.tokenizer, self.labels, self.verb_forms = tokenizer, labels, verb_forms
         self.shares = shares
+        lexicon_path = work / "lexicon.tsv"
+        if lexicon_path.exists():
+            self.lexicon = {line.split("\t", 1)[0].strip().lower() for line in lexicon_path.read_text().splitlines() if line.strip()}
+        else:
+            self.lexicon = None
         self.file = None
 
     def __len__(self):
@@ -322,24 +374,29 @@ class Pairs(torch.utils.data.Dataset):
             row = self.grammar_rows.read(rng.randrange(len(self.grammar_rows)))
             typed, tags, words = row["tokens"], row["tags"], [None] * len(row["tokens"])
         else:
+            prefer_replace = False
             if roll < (cursor := cursor + learners):
                 pair = self.learner_pairs.read(rng.randrange(len(self.learner_pairs)))
+                prefer_replace = True
             elif roll < (cursor := cursor + web):
                 pair = self.c4_pairs.read(rng.randrange(len(self.c4_pairs)))
+                prefer_replace = True
             elif roll < (cursor := cursor + realword):
                 pair = self.realword_pairs.read(rng.randrange(len(self.realword_pairs)))
             elif roll < (cursor := cursor + informal):
                 pair = self.informal_pairs.read(rng.randrange(len(self.informal_pairs)))
             elif grammar_kind and roll < (cursor := cursor + grammar_kind):
                 pair = self.pair(int(rng.choice(self.grammar_kind)))
+                prefer_replace = True
             else:
                 pair = self.pair(index)
             while "missing space" in pair.get("edits", []):
                 index = (index + 1) % len(self)
                 pair = self.pair(index)
+                prefer_replace = False
             clean = pair["clean"]
             typed = ["$START"] + split_words(pair["noisy"])
-            tags, words = align(typed[1:], split_words(clean), self.labels, self.verb_forms)
+            tags, words = align(typed[1:], split_words(clean), self.labels, self.verb_forms, self.lexicon, prefer_replace)
         encoded = self.tokenizer(typed, is_split_into_words=True, truncation=True, max_length=MAXIMUM_PIECES)
         tag_targets, word_targets, previous = [], [], None
         for word in encoded.word_ids():
