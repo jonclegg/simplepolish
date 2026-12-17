@@ -31,7 +31,7 @@ import coremltools.optimize.coreml as coreml_optimize
 import numpy
 import torch
 import torch.nn.functional as functional
-from transformers import AutoConfig, AutoModel, AutoModelForMaskedLM, AutoTokenizer, RobertaConfig
+from transformers import AutoModel, AutoModelForMaskedLM, AutoTokenizer, RobertaConfig
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import train

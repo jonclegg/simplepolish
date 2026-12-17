@@ -209,24 +209,26 @@ decide each replacement from more evidence:
    dictionary words within two letter changes, QWERTY-nearby words,
    four-letter-prefix matches for longer words, phonetic matches, and
    common contractions close on a QWERTY keyboard.
-3. Each candidate gets 43 numbers: the model's score for it, how alike it
+3. Each candidate gets 49 numbers: the model's score for it, how alike it
    and the typed word are (sequence ratio, shared ends, raw and
    length-normalized QWERTY keyboard distance, matching consonant sound),
    Apple's rank, how common each word is, how well it fits when the typed
-   word is blanked out, and whether the model still sees a mistake when the
-   candidate is put in the sentence (up to 8 candidates budgeted across
-   Apple's top guesses, top blank-fillers, closest QWERTY matches, and then
-   remaining model and nearby words).
-4. A small network (43 numbers to 16 to 1, five copies averaged) scores
+   word is blanked out, whether the model still sees a mistake when the
+   candidate is put in the sentence (up to 8 candidates during candidate
+   dumps; dynamically pruned to 0, 1 with fallback, or up to 4 at runtime),
+   and inflection-suffix, hyphenation, lexicon-without-Apple, US/UK dialect,
+   and proper-noun cues.
+4. A small network (49 numbers to 24 to 1, five copies averaged) scores
    each candidate. The best one replaces the typed word if it beats a bar.
 
 `scripts/training/fit_ranker.py` fits this network directly on the candidate
 vectors dumped by the app's own Swift binary (`run-english --spelling-only
---candidates ... --every-case`) across `spelling-fitting.json` and
-`informal-fitting.json`, and selects the bar on the tuning sets
-(`spelling-tuning.json`, `grammar-tuning.json`, `informal-tuning.json`).
-`ranker_experiment.py` is the earlier Python reference for the first 40
-numbers; the app's `SpellingDecision.swift` computes all 43 numbers.
+--candidates ... --every-case`) across `spelling-fitting.json`,
+`grammar-fitting.json`, and `informal-fitting.json`, and selects the bar on
+the tuning sets (`spelling-tuning.json`, `grammar-tuning.json`,
+`informal-tuning.json`). `ranker_experiment.py` is the earlier Python
+reference for the first 40 numbers; the app's `SpellingDecision.swift`
+computes all 49 numbers.
 
 ```sh
 swiftc -O scripts/training/apple-guesses.swift -o apple-guesses
@@ -289,7 +291,7 @@ simulator load), `simplepolish-edittagger-v10/` and
 `--name`), and prints the archive's byte count and SHA-256 for
 `Shared/CleanupPrompt.swift`. The weights are stored in 8 bits by default
 (`--quant int8`; `--quant float16` keeps 16 bits and `--quant int6` uses 6).
-The network must score the 43 numbers `Shared/SpellingDecision.swift` computes;
+The network must score the 49 numbers `Shared/SpellingDecision.swift` computes;
 the export refuses another width.
 
 `scripts/evaluate-bundle.sh` compiles the app's code and prints, for the

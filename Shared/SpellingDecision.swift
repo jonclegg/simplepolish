@@ -181,12 +181,12 @@ struct SpellingDecision {
     /// Maximum in-place passes for ambiguous words when dynamic pruning is enabled.
     private static let prunedInPlaceLimit = 4
 
-    /// Uses the Stage-1 pre-ranker to pick the strongest candidates worth a
-    /// Core ML forward pass with the candidate substituted into the sentence.
-    /// When `prune` is true (live inference), skips clearly hopeless words, confirms
-    /// clear winners in 1 pass, and caps ambiguous words at 4 passes.
-    func candidatesToTryInPlace(using ranker: Ranker, most: Int, prune: Bool = true) -> [Int] {
-        guard most > 0 else { return [] }
+    /// Computes the Stage-1 pre-ranker plan before any in-place forward pass runs,
+    /// returning the primary candidates to evaluate and (when dynamic pruning selects
+    /// a single clear leader) the secondary runners-up to evaluate only if that leader
+    /// fails Stage-2 confirmation.
+    func inPlaceCandidatePlan(using ranker: Ranker, most: Int, prune: Bool = true) -> (primary: [Int], fallback: [Int]) {
+        guard most > 0 else { return ([], []) }
         let lowerTyped = typed.lowercased()
         var scored: [(index: Int, score: Double)] = []
         scored.reserveCapacity(candidates.count)
@@ -196,42 +196,48 @@ struct SpellingDecision {
             scored.append((index, ranker.preScore(numbers(for: candidate, rank: rank))))
             rank += 1
         }
-        guard !scored.isEmpty else { return [] }
+        guard !scored.isEmpty else { return ([], []) }
         scored.sort { left, right in
             if left.score != right.score { return left.score > right.score }
             return left.index < right.index
         }
         guard prune else {
-            return scored.prefix(most).map(\.index)
+            return (scored.prefix(most).map(\.index), [])
         }
         let top = scored[0]
-        if top.score < Self.minimumPreScoreForInPlace { return [] }
+        if top.score < Self.minimumPreScoreForInPlace { return ([], []) }
+        let limit = min(most, Self.prunedInPlaceLimit)
         if scored.count == 1 || (top.score - scored[1].score) >= Self.singleCandidatePreMargin {
-            return [top.index]
+            let fallback = limit > 1 ? scored.dropFirst().prefix(limit - 1).map(\.index) : []
+            return ([top.index], fallback)
         }
-        return scored.prefix(min(most, Self.prunedInPlaceLimit)).map(\.index)
+        return (scored.prefix(limit).map(\.index), [])
+    }
+
+    /// Uses the Stage-1 pre-ranker to pick the strongest candidates worth a
+    /// Core ML forward pass with the candidate substituted into the sentence.
+    /// When `prune` is true (live inference), skips clearly hopeless words, confirms
+    /// clear winners in 1 pass, and caps ambiguous words at 4 passes.
+    func candidatesToTryInPlace(using ranker: Ranker, most: Int, prune: Bool = true) -> [Int] {
+        inPlaceCandidatePlan(using: ranker, most: most, prune: prune).primary
     }
 
     /// Secondary candidates to evaluate in place when a single Stage-1 clear winner
     /// fails Stage-2 in-place confirmation.
     func fallbackCandidatesToTryInPlace(using ranker: Ranker, most: Int) -> [Int] {
-        let limit = min(most, Self.prunedInPlaceLimit)
-        guard limit > 1 else { return [] }
+        inPlaceCandidatePlan(using: ranker, most: most, prune: true).fallback
+    }
+
+    /// Zero-based rank of the candidate at `candidateIndex` among non-typed candidates.
+    func rankOfCandidate(at candidateIndex: Int) -> Int {
         let lowerTyped = typed.lowercased()
-        var scored: [(index: Int, score: Double)] = []
-        scored.reserveCapacity(candidates.count)
         var rank = 0
-        for (index, candidate) in candidates.enumerated() {
-            if candidate.word.lowercased() == lowerTyped { continue }
-            scored.append((index, ranker.preScore(numbers(for: candidate, rank: rank))))
-            rank += 1
+        for index in 0..<candidateIndex {
+            if candidates[index].word.lowercased() != lowerTyped {
+                rank += 1
+            }
         }
-        guard scored.count > 1 else { return [] }
-        scored.sort { left, right in
-            if left.score != right.score { return left.score > right.score }
-            return left.index < right.index
-        }
-        return scored.dropFirst().prefix(limit - 1).map(\.index)
+        return rank
     }
 
     /// How many numbers `numbers(for:rank:)` gives the network.
@@ -327,17 +333,17 @@ struct SpellingDecision {
     ]
 
     private static let britishOurRoots: [String] = [
-        "favour", "behavour", "behaviour", "colour", "honour", "humour", "labour",
+        "favour", "behaviour", "colour", "honour", "humour", "labour",
         "neighbour", "flavour", "rumour", "harbour", "endeavour", "odour", "armour",
         "vigour", "valour", "parlour", "savour", "clamour", "vapour", "splendour", "fervour", "candour",
     ]
 
-    private static let nonBritishIseEndings: [String] = [
-        "compromise", "compromised", "enterprise", "advertise", "advertised", "supervise", "supervised",
-        "exercise", "exercised", "surprise", "surprised", "disguise", "disguised", "franchise", "merchandise",
-        "otherwise", "likewise", "clockwise", "televise", "televised", "improvise", "improvised", "revise",
-        "revised", "devise", "devised", "advise", "advised", "promise", "promised", "premise", "sunrise",
-        "uprise", "comprise", "comprised", "chastise", "expertise", "treatise",
+    /// Stems ending in `-is` where `-ise`/`-ised`/`-ising`/`-ises` is standard in both US and UK English.
+    private static let nonBritishIseStems: [String] = [
+        "compromis", "enterpris", "advertis", "supervis", "exercis", "surpris",
+        "disguis", "franchis", "merchandis", "otherwis", "likewis", "clockwis",
+        "televis", "improvis", "revis", "devis", "advis", "promis", "premis",
+        "sunris", "upris", "compris", "chastis", "expertis", "treatis", "despis",
     ]
 
     private static let britishIseSuffixes: [(String, String)] = [
@@ -349,8 +355,12 @@ struct SpellingDecision {
         for root in britishOurRoots where lower.hasPrefix(root) {
             return root.replacingOccurrences(of: "our", with: "or") + lower.dropFirst(root.count)
         }
-        if lower.count >= 7, !nonBritishIseEndings.contains(where: { lower.hasSuffix($0) }) {
+        if lower.count >= 7 {
             for (british, american) in britishIseSuffixes where lower.hasSuffix(british) {
+                let stem = String(lower.dropLast(british.count)) + "is"
+                if stem == "aris" || nonBritishIseStems.contains(where: { stem.hasSuffix($0) }) {
+                    return lower
+                }
                 return String(lower.dropLast(british.count)) + american
             }
         }

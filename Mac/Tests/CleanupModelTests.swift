@@ -55,6 +55,9 @@ final class CleanupModelTests: XCTestCase {
         XCTAssertTrue(SpellingDecision.isDialectVariant("favours", "favors"))
         XCTAssertTrue(SpellingDecision.isDialectVariant("computerised", "computerized"))
         XCTAssertFalse(SpellingDecision.isDialectVariant("surprise", "surprize"))
+        XCTAssertEqual(SpellingDecision.americanizedForm("surprising"), "surprising")
+        XCTAssertEqual(SpellingDecision.americanizedForm("advertising"), "advertising")
+        XCTAssertEqual(SpellingDecision.americanizedForm("summarising"), "summarizing")
 
         XCTAssertEqual(EditTaggerRunner.pluralForm(of: "life"), "lives")
         XCTAssertEqual(EditTaggerRunner.pluralForm(of: "city"), "cities")
@@ -65,6 +68,8 @@ final class CleanupModelTests: XCTestCase {
         XCTAssertTrue(EditTaggerRunner.isMorphologicalPair("tired", "tiring"))
         XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("elevenish", "eleven"))
         XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("homeless", "home"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("way", "was"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("die", "did"))
         XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("smh", "shut"))
     }
 

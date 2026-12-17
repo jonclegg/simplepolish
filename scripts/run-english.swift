@@ -51,7 +51,7 @@ struct RunEnglish {
                         candidates.append(word)
                     }
                 } else {
-                    outputs.append(try runner.applySpelling(text, appleGuesses: guesses))
+                    outputs.append(try runner.applySpelling(text, appleGuesses: guesses, pruneInPlace: candidatesPath == nil))
                 }
             } else {
                 outputs.append(try await CleanupModel.cleanCore(input, layout: .keepTheWriters, runner: runner))

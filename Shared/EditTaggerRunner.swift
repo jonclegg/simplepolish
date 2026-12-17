@@ -495,20 +495,21 @@ final class EditTaggerRunner: @unchecked Sendable {
     /// being misspelled, or Apple flags, as `features` in
     /// `scripts/training/combine.py` and `scripts/training/ranker_experiment.py`
     /// do. `appleGuesses` maps each word Apple flags to its guesses, best first.
-    func applySpelling(_ text: String, appleGuesses: [String: [String]]) throws -> String {
-        try applySpellingWithSummary(text, appleGuesses: appleGuesses, computeInitialTags: false).text
+    func applySpelling(_ text: String, appleGuesses: [String: [String]], pruneInPlace: Bool = true) throws -> String {
+        try applySpellingWithSummary(text, appleGuesses: appleGuesses, pruneInPlace: pruneInPlace, computeInitialTags: false).text
     }
 
     private func applySpellingWithSummary(
         _ text: String,
         appleGuesses: [String: [String]],
+        pruneInPlace: Bool = true,
         computeInitialTags: Bool = true
     ) throws -> SpellingStageOutcome {
         var words = ["$START"] + RoBERTaTokenizer.tokenizeGECToRLine(text)
         let summary = try spellingDecisionsWithSummary(
             for: words,
             appleGuesses: appleGuesses,
-            pruneInPlace: true,
+            pruneInPlace: pruneInPlace,
             computeInitialTags: computeInitialTags
         )
         var changed = false
@@ -807,13 +808,17 @@ final class EditTaggerRunner: @unchecked Sendable {
                     }
                 }
             }
-            let primaryCandidates = decision.candidatesToTryInPlace(using: spellingRanker, most: Self.triedInPlace, prune: pruneInPlace)
-            for candidateIndex in primaryCandidates {
+            let plan = decision.inPlaceCandidatePlan(using: spellingRanker, most: Self.triedInPlace, prune: pruneInPlace)
+            for candidateIndex in plan.primary {
                 try evaluateInPlace(candidateIndex)
             }
-            if pruneInPlace, primaryCandidates.count == 1, decision.replacement(ranker: spellingRanker) == nil {
-                for candidateIndex in decision.fallbackCandidatesToTryInPlace(using: spellingRanker, most: Self.triedInPlace) {
-                    try evaluateInPlace(candidateIndex)
+            if pruneInPlace, !plan.fallback.isEmpty, let topIndex = plan.primary.first {
+                let topRank = decision.rankOfCandidate(at: topIndex)
+                let topScore = spellingRanker.score(decision.numbers(for: decision.candidates[topIndex], rank: topRank))
+                if topScore <= spellingRanker.bar {
+                    for candidateIndex in plan.fallback {
+                        try evaluateInPlace(candidateIndex)
+                    }
                 }
             }
             decisions.append((index, decision))
@@ -1322,7 +1327,8 @@ final class EditTaggerRunner: @unchecked Sendable {
         let replacementTail = String(replacement.dropFirst(shared))
         let shorter = min(word.count, replacement.count)
         if shorter == 3 && shared == 2 {
-            return shortStemEndings.contains(wordTail) && shortStemEndings.contains(replacementTail)
+            return max(word.count, replacement.count) >= 4
+                && shortStemEndings.contains(wordTail) && shortStemEndings.contains(replacementTail)
         }
         let minimumPrefix = shorter <= 5 ? 3 : 4
         guard shared >= minimumPrefix else { return false }
@@ -1332,13 +1338,16 @@ final class EditTaggerRunner: @unchecked Sendable {
     private static func allowsReplacement(of word: String, with replacement: String, probability: Float) -> Bool {
         if word == replacement { return true }
         if irregularPlurals[word] == replacement { return true }
-        if pluralForm(of: word) == replacement || singularForm(of: word) == replacement { return true }
         if word == "much" && replacement == "many" || word == "many" && replacement == "much" { return true }
         if (word == "it" && replacement == "them") || (word == "them" && replacement == "it") { return true }
-        if modalTensePairs.contains([word, replacement]) { return probability >= tenseEditConfidenceThreshold }
         if fixedMeaning.contains(replacement) || replacement.contains(where: \.isNumber) { return false }
         if people.contains(word) && people.contains(replacement) {
             return samePersonCasePairs.contains([word, replacement])
+        }
+        if !fixedMeaning.contains(word), !people.contains(word), !people.contains(replacement),
+           !grammarWords.contains(word), !grammarWords.contains(replacement),
+           (pluralForm(of: word) == replacement || singularForm(of: word) == replacement) {
+            return true
         }
         if word == "by" && ["in", "at"].contains(replacement) { return false }
         if word == "in" && replacement == "as" { return false }
@@ -1408,12 +1417,20 @@ final class EditTaggerRunner: @unchecked Sendable {
             return tag
         }
         // Allow high-confidence modal tense corrections (`can <-> could`, `will <-> would`,
-        // and contracted `can't <-> couldn't`, `won't <-> wouldn't`) before `fixedMeaning` blocks all modal edits.
+        // and contracted `can't <-> couldn't`, `won't <-> wouldn't`) while preserving ALL-CAPS
+        // words, mid-sentence proper names ("Will"), and valid contraction stems.
         if tag.hasPrefix("$REPLACE_") {
             let replacement = String(tag.dropFirst("$REPLACE_".count)).lowercased()
             if Self.modalTensePairs.contains([lower, replacement]) {
-                if ["ca", "wo"].contains(lower) {
-                    guard index + 1 < words.count, words[index + 1].lowercased() == "n't" else { return "$KEEP" }
+                let startsSentence = ["$START", ".", "!", "?"].contains(previous)
+                let isProperOrAllCaps = token.dropFirst().contains(where: \.isUppercase)
+                    || (token.first?.isUppercase == true && !startsSentence)
+                guard !isProperOrAllCaps else { return "$KEEP" }
+                let nextIsNegation = index + 1 < words.count && words[index + 1].lowercased() == "n't"
+                if ["ca", "wo"].contains(lower) || ["ca", "wo"].contains(replacement) {
+                    guard nextIsNegation else { return "$KEEP" }
+                } else if nextIsNegation && ["can", "will"].contains(replacement) {
+                    return "$KEEP"
                 }
                 return edit.probability >= Self.tenseEditConfidenceThreshold ? tag : "$KEEP"
             }
@@ -1548,9 +1565,9 @@ final class EditTaggerRunner: @unchecked Sendable {
         case "$TRANSFORM_SPLIT_HYPHEN":
             return token.split(separator: "-", omittingEmptySubsequences: true).map(String.init)
         case "$TRANSFORM_AGREEMENT_PLURAL":
-            return [inflectPlural(token)]
+            return [Self.pluralForm(of: token)]
         case "$TRANSFORM_AGREEMENT_SINGULAR":
-            return [inflectSingular(token)]
+            return [Self.singularForm(of: token)]
         default:
             if tag.hasPrefix("$TRANSFORM_VERB_") {
                 let verbCode = String(tag.dropFirst("$TRANSFORM_VERB_".count))
@@ -1597,9 +1614,6 @@ final class EditTaggerRunner: @unchecked Sendable {
         }
         return token
     }
-
-    private func inflectPlural(_ token: String) -> String { Self.pluralForm(of: token) }
-    private func inflectSingular(_ token: String) -> String { Self.singularForm(of: token) }
 
     // MARK: - CoreML Forward Pass & Exact Mmap'd MLM Log-Probability Math
 

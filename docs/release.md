@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-17 — SimplePolish v10: faster cleanup pipeline, 49-feature Ranker v2, dialect preservation, and 35k-step RoBERTa-large (`gector-large-2`)
+## 2026-12-17 — SimplePolish v10: faster cleanup pipeline, 49-feature Ranker v2, dialect preservation, and 35k-step RoBERTa-large (`gector-large-2`) ([#30](https://github.com/jonclegg/simplepolish/pull/30))
 
 - **For users:** upgrades the on-device cleanup model and Swift pipeline to
   **SimplePolish v10** (`gector-large-2`, RoBERTa-large 355M, INT8 per-channel
@@ -11,7 +11,7 @@
   in-place pruning with clear-winner rejection fallback, Stage-1→Stage-3 tag
   reuse, Stage-2 error-probability gating on ultra-frequent function words, a
   49-feature neural spelling ranker (`HIDDEN=24`), US/UK dialect preservation,
-  549 lexicon additions, and safer modal/auxiliary tense, irregular plural, and
+  55 lexicon additions, and safer modal/auxiliary tense, irregular plural, and
   morphological guards. Existing iPhone installs download v10 automatically on
   next launch and remove v9 after verification; Mac users click Download once
   in Settings > Cleanup.

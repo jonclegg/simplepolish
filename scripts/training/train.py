@@ -172,7 +172,7 @@ def tag_for(typed, meant, labels, verb_forms, lexicon=None, prefer_replace=False
     pair = {typed.lower(), meant.lower()}
     if pair <= GRAMMAR_WORDS and f"$REPLACE_{meant}" in labels and not any(pair <= group for group in SOUND_ALIKE):
         return f"$REPLACE_{meant}", None
-    if prefer_replace and (lexicon is None or typed.lower() in lexicon) and f"$REPLACE_{meant}" in labels:
+    if prefer_replace and lexicon is not None and typed.lower() in lexicon and f"$REPLACE_{meant}" in labels:
         return f"$REPLACE_{meant}", None
     if close(typed, meant):
         return SPELL, meant
@@ -346,6 +346,7 @@ class Pairs(torch.utils.data.Dataset):
         if lexicon_path.exists():
             self.lexicon = {line.split("\t", 1)[0].strip().lower() for line in lexicon_path.read_text().splitlines() if line.strip()}
         else:
+            print(f"warning: {lexicon_path} missing; prefer_replace disabled so non-word typos stay $SPELL", file=sys.stderr, flush=True)
             self.lexicon = None
         self.file = None
 

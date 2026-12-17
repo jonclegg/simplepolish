@@ -185,6 +185,11 @@ final class PolishFidelityTests: XCTestCase {
         XCTAssertTrue(SpellingDecision.isDialectVariant("computerised", "computerized"))
         XCTAssertTrue(SpellingDecision.isDialectVariant("programmes", "programs"))
         XCTAssertFalse(SpellingDecision.isDialectVariant("surprise", "surprize"))
+        XCTAssertEqual(SpellingDecision.americanizedForm("surprising"), "surprising")
+        XCTAssertEqual(SpellingDecision.americanizedForm("surprises"), "surprises")
+        XCTAssertEqual(SpellingDecision.americanizedForm("advertising"), "advertising")
+        XCTAssertEqual(SpellingDecision.americanizedForm("arising"), "arising")
+        XCTAssertEqual(SpellingDecision.americanizedForm("summarising"), "summarizing")
 
         let zeroWeights = (0..<SpellingDecision.numberCount).map { _ in "0" }.joined(separator: ",")
         let hopelessNet = #"{"a_weight": [[\#(zeroWeights)]], "a_bias": [0], "b_weight": [[1]], "b_bias": [-5.0]}"#
@@ -201,10 +206,20 @@ final class PolishFidelityTests: XCTestCase {
         // Valid British spelling in lexicon & unflagged by Apple must not be flipped to American English.
         XCTAssertNil(decision.replacement(ranker: hopelessRanker))
 
-        // Fallback candidates return runners-up in pre-ranker order when a clear leader fails confirmation.
-        decision.addModelWord("flavour", score: -2)
-        decision.addModelWord("fervor", score: -3)
-        XCTAssertEqual(decision.fallbackCandidatesToTryInPlace(using: hopelessRanker, most: 8).count, 2)
+        // Clear-winner plan returns 1 primary candidate + runners-up as fallback, all computed before mutation.
+        let appleRank0Weights = (0..<SpellingDecision.numberCount).map { $0 == 3 ? "1" : "0" }.joined(separator: ",")
+        let clearLeaderPreNet = #"{"a_weight": [[\#(appleRank0Weights)]], "a_bias": [0], "b_weight": [[5]], "b_bias": [0]}"#
+        let clearLeaderRanker = try JSONDecoder().decode(SpellingDecision.Ranker.self, from: Data("""
+            {"bar": 0, "pre_nets": [\(clearLeaderPreNet)], "nets": [\(highNet)]}
+            """.utf8))
+        var clearDecision = SpellingDecision(typed: "lapsus", taggedByModel: true, flaggedByApple: true, spellTag: 0, errorFlag: 0,
+                                             keepTag: 0, noErrorElsewhere: 0, typedWordScore: nil, common: nil)
+        clearDecision.addAppleGuess("lapses", rank: 0, score: -1)
+        clearDecision.addModelWord("lapse", score: -2)
+        clearDecision.addModelWord("laps", score: -3)
+        let plan = clearDecision.inPlaceCandidatePlan(using: clearLeaderRanker, most: 8, prune: true)
+        XCTAssertEqual(plan.primary.map { clearDecision.candidates[$0].word }, ["lapses"])
+        XCTAssertEqual(plan.fallback.map { clearDecision.candidates[$0].word }, ["lapse", "laps"])
     }
 
     func testMorphologicalAndPluralForms() {
@@ -222,6 +237,9 @@ final class PolishFidelityTests: XCTestCase {
         XCTAssertTrue(EditTaggerRunner.isMorphologicalPair("recreation", "recreational"))
         XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("elevenish", "eleven"))
         XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("homeless", "home"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("way", "was"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("die", "did"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("day", "dad"))
         XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("smh", "shut"))
         XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("best", "favourite"))
     }
