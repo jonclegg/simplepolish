@@ -1,6 +1,6 @@
 # How spelling corrections are chosen
 
-SimplePolish uses one downloaded model, v8, for spelling, grammar and word
+SimplePolish uses one downloaded model, v10, for spelling, grammar and word
 choice. No message history is used to train the app.
 
 The model reads the sentence once and gives each word a tag. One tag,
@@ -37,12 +37,13 @@ These, with how alike the candidate and the typed word are (Python's
 `difflib` ratio, how many letters they share at each end, raw and
 length-normalized QWERTY keyboard distance, and whether they share a
 consonant-sound key), how common each is in the word list, and Apple's
-ranking, make 43 numbers. A small network (43 numbers, 16 hidden units, one
-score; the average of several copies) scores every candidate. The best one
-replaces the typed word when its score is above a bar.
+ranking, plus inflection-suffix, hyphenation, lexicon-without-Apple, US/UK
+dialect, and proper-noun cues, make 49 numbers. A small network (49 numbers,
+24 hidden units, one score; the average of several copies) scores every
+candidate. The best one replaces the typed word when its score is above a bar.
 
 The network and the bar are `spelling_ranker.json` in the model bundle.
-`EditTaggerRunner.spellingDecisions` gathers all 43 numbers in the app,
+`EditTaggerRunner.spellingDecisions` gathers all 49 numbers in the app,
 `Shared/SpellingDecision.swift` scores them, and `scripts/training/fit_ranker.py`
 fits the network directly from the app's candidate dumps (`features` in
 `scripts/training/combine.py` and `scripts/training/ranker_experiment.py`
@@ -99,10 +100,10 @@ for suite in scripts/{spelling-development,english-development,sentence-endings,
 done
 ```
 
-Set `COMPILED_MODEL_DIRECTORY` to the `simplepolish-edittagger-v9-compiled`
+Set `COMPILED_MODEL_DIRECTORY` to the `simplepolish-edittagger-v10-compiled`
 folder `export_coreml.py` writes. The evaluator reports exact matches
 separately for corrections and unchanged text, and prints each mismatch.
-These are development examples written while v6's rules were tuned, so v9
+These are development examples written while v6's rules were tuned, so v10
 does not match all of them. `scripts/frozen/README.md` has the test set
 nothing is tuned against, and how to score it.
 

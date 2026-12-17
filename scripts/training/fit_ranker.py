@@ -64,14 +64,21 @@ def fit(words, seed):
     network = Network(words[0][3].shape[1])
     optimizer = torch.optim.Adam(network.parameters(), lr=0.01, weight_decay=1e-4)
     order, rng = list(range(len(words))), random.Random(seed)
+    zero = torch.zeros(1)
     for _ in range(EPOCHS):
         rng.shuffle(order)
         for start in range(0, len(order), 64):
+            batch = order[start:start + 64]
+            combined = torch.cat([words[at][3] for at in batch], dim=0)
+            all_scores = network(combined)
+            offset = 0
             loss = 0
-            for at in order[start:start + 64]:
+            for at in batch:
                 *_, numbers, _, target = words[at]
-                scores = torch.cat([torch.zeros(1), network(numbers)])  # choice 0 is to keep the typed word
+                count = numbers.shape[0]
+                scores = torch.cat([zero, all_scores[offset:offset + count]])  # choice 0 is to keep the typed word
                 loss = loss + torch.nn.functional.cross_entropy(scores[None], torch.tensor([target + 1]))
+                offset += count
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()

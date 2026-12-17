@@ -108,6 +108,10 @@ extension SpellingEngine {
         soundAlikes[first]?.contains(second) == true
     }
 
+    static func soundAlikesFor(_ word: String) -> [String] {
+        soundAlikes[word] ?? []
+    }
+
     private static let adjacentKeys: [Character: [Character]] = {
         let alphabet = Array("abcdefghijklmnopqrstuvwxyz")
         return Dictionary(uniqueKeysWithValues: alphabet.map { letter in

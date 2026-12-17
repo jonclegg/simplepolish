@@ -29,9 +29,11 @@ final class PolishFidelityTests: XCTestCase {
         decision.update(1) { $0.likeness = SpellingDecision.likeness("Recieve", "relieved") }
         let expected: [[Double]] = [
             [-0.2, 0.0, 0.857143, 1.0, 0.0, 0.0, 0.7, 0.0, -0.02, -0.01, 0.0, 1.0, 1.0, 0.392857, 1.0, 1.0, 0.7, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0,
-             1.0, 0.0, 1.0, -0.15, 0.0, 0.2, -0.95, 0.6, 0.8, 1.0, -0.01, -0.004, 0.02, 0.59, -0.6, 0.5, 0.75, 0.075, 0.064286, 1.0],
+             1.0, 0.0, 1.0, -0.15, 0.0, 0.2, -0.95, 0.6, 0.8, 1.0, -0.01, -0.004, 0.02, 0.59, -0.6, 0.5, 0.75, 0.075, 0.064286, 1.0,
+             1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
             [0.0, 1.0, 0.8, 0.0, 0.0, 1.0, 0.0, 1.0, -0.02, -0.01, 0.0, 1.0, 1.0, 0.392857, 1.0, 1.0, 0.7, 0.2, 1.0, 0.0, 0.277259, 0.0, 1.0,
-             0.0, 1.0, 0.0, 0.0, 1.0, 1.4, -0.95, 0.6, -0.25, 0.0, 0.0, 0.0, 0.0, 0.0, -0.6, 0.0, 0.5, 0.316667, 0.2375, 0.0],
+             0.0, 1.0, 0.0, 0.0, 1.0, 1.4, -0.95, 0.6, -0.25, 0.0, 0.0, 0.0, 0.0, 0.0, -0.6, 0.0, 0.5, 0.316667, 0.2375, 0.0,
+             0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         ]
         for (candidate, (rank, numbers)) in zip(decision.candidates, zip([0, 3], expected)) {
             let found = decision.numbers(for: candidate, rank: rank)
@@ -176,6 +178,70 @@ final class PolishFidelityTests: XCTestCase {
     func testSoundPairs() {
         XCTAssertTrue(SpellingEngine.soundPair("flour", "flower"))
         XCTAssertTrue(SpellingEngine.soundPair("flower", "flour"))
+    }
+
+    func testDialectVariantsPreservedAndDynamicPruning() throws {
+        XCTAssertTrue(SpellingDecision.isDialectVariant("favours", "favors"))
+        XCTAssertTrue(SpellingDecision.isDialectVariant("computerised", "computerized"))
+        XCTAssertTrue(SpellingDecision.isDialectVariant("programmes", "programs"))
+        XCTAssertFalse(SpellingDecision.isDialectVariant("surprise", "surprize"))
+        XCTAssertEqual(SpellingDecision.americanizedForm("surprising"), "surprising")
+        XCTAssertEqual(SpellingDecision.americanizedForm("surprises"), "surprises")
+        XCTAssertEqual(SpellingDecision.americanizedForm("advertising"), "advertising")
+        XCTAssertEqual(SpellingDecision.americanizedForm("arising"), "arising")
+        XCTAssertEqual(SpellingDecision.americanizedForm("summarising"), "summarizing")
+
+        let zeroWeights = (0..<SpellingDecision.numberCount).map { _ in "0" }.joined(separator: ",")
+        let hopelessNet = #"{"a_weight": [[\#(zeroWeights)]], "a_bias": [0], "b_weight": [[1]], "b_bias": [-5.0]}"#
+        let highNet = #"{"a_weight": [[\#(zeroWeights)]], "a_bias": [0], "b_weight": [[1]], "b_bias": [4.0]}"#
+        let hopelessRanker = try JSONDecoder().decode(SpellingDecision.Ranker.self, from: Data("""
+            {"bar": 0, "pre_nets": [\(hopelessNet)], "nets": [\(highNet)]}
+            """.utf8))
+        var decision = SpellingDecision(typed: "favours", taggedByModel: true, flaggedByApple: false, spellTag: 0, errorFlag: 0,
+                                        keepTag: 0, noErrorElsewhere: 0, typedWordScore: nil, common: 3.32)
+        decision.addModelWord("favors", score: -1)
+        // Dynamic pruning skips hopeless pre-ranker scores (< -4.0), while unpruned keeps them.
+        XCTAssertEqual(decision.candidatesToTryInPlace(using: hopelessRanker, most: 8, prune: true), [])
+        XCTAssertEqual(decision.candidatesToTryInPlace(using: hopelessRanker, most: 8, prune: false).count, 1)
+        // Valid British spelling in lexicon & unflagged by Apple must not be flipped to American English.
+        XCTAssertNil(decision.replacement(ranker: hopelessRanker))
+
+        // Clear-winner plan returns 1 primary candidate + runners-up as fallback, all computed before mutation.
+        let appleRank0Weights = (0..<SpellingDecision.numberCount).map { $0 == 3 ? "1" : "0" }.joined(separator: ",")
+        let clearLeaderPreNet = #"{"a_weight": [[\#(appleRank0Weights)]], "a_bias": [0], "b_weight": [[5]], "b_bias": [0]}"#
+        let clearLeaderRanker = try JSONDecoder().decode(SpellingDecision.Ranker.self, from: Data("""
+            {"bar": 0, "pre_nets": [\(clearLeaderPreNet)], "nets": [\(highNet)]}
+            """.utf8))
+        var clearDecision = SpellingDecision(typed: "lapsus", taggedByModel: true, flaggedByApple: true, spellTag: 0, errorFlag: 0,
+                                             keepTag: 0, noErrorElsewhere: 0, typedWordScore: nil, common: nil)
+        clearDecision.addAppleGuess("lapses", rank: 0, score: -1)
+        clearDecision.addModelWord("lapse", score: -2)
+        clearDecision.addModelWord("laps", score: -3)
+        let plan = clearDecision.inPlaceCandidatePlan(using: clearLeaderRanker, most: 8, prune: true)
+        XCTAssertEqual(plan.primary.map { clearDecision.candidates[$0].word }, ["lapses"])
+        XCTAssertEqual(plan.fallback.map { clearDecision.candidates[$0].word }, ["lapse", "laps"])
+    }
+
+    func testMorphologicalAndPluralForms() {
+        XCTAssertEqual(EditTaggerRunner.pluralForm(of: "life"), "lives")
+        XCTAssertEqual(EditTaggerRunner.pluralForm(of: "city"), "cities")
+        XCTAssertEqual(EditTaggerRunner.pluralForm(of: "illness"), "illnesses")
+        XCTAssertEqual(EditTaggerRunner.pluralForm(of: "child"), "children")
+        XCTAssertEqual(EditTaggerRunner.singularForm(of: "lives"), "life")
+        XCTAssertEqual(EditTaggerRunner.singularForm(of: "children"), "child")
+
+        XCTAssertTrue(EditTaggerRunner.isMorphologicalPair("use", "using"))
+        XCTAssertTrue(EditTaggerRunner.isMorphologicalPair("need", "needed"))
+        XCTAssertTrue(EditTaggerRunner.isMorphologicalPair("tired", "tiring"))
+        XCTAssertTrue(EditTaggerRunner.isMorphologicalPair("specially", "special"))
+        XCTAssertTrue(EditTaggerRunner.isMorphologicalPair("recreation", "recreational"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("elevenish", "eleven"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("homeless", "home"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("way", "was"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("die", "did"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("day", "dad"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("smh", "shut"))
+        XCTAssertFalse(EditTaggerRunner.isMorphologicalPair("best", "favourite"))
     }
 
     func testApostrophesRespectNamesAndIdentifiers() {
