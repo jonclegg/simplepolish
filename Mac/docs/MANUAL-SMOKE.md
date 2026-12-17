@@ -220,30 +220,30 @@ the same apps.
 - [ ] Focus never moves: the app you were typing in stays active (frontmost,
       cursor blinking) throughout every check above
 
-## 6. Cleanup (SimplePolish v8, on this Mac)
+## 6. Cleanup (SimplePolish v9, on this Mac)
 
 - [ ] Fresh setup (after `defaults delete com.jonclegg.SimplePolishMac` and
       deleting `~/Library/Application Support/SimplePolish/Models/cleanup/`):
       the setup window's "Cleanup (optional)" row offers Download, shows
       progress, then "Installed". "Start dictating" does not wait for it
-- [ ] Before SimplePolish v8 is downloaded, a dictation inserts the raw transcript
+- [ ] Before SimplePolish v9 is downloaded, a dictation inserts the raw transcript
       straight away: no "Polishing" stage, no error in the panel
-- [ ] Settings > Cleanup offers "Download (147 MB)", shows progress, then
+- [ ] Settings > Cleanup offers "Download (358 MB)", shows progress, then
       "Ready". Delete puts it back to "Not downloaded", and the next
       dictation inserts the raw transcript
-- [ ] With SimplePolish v8 downloaded and Wi-Fi off, a dictation with "um" and a
+- [ ] With SimplePolish v9 downloaded and Wi-Fi off, a dictation with "um" and a
       stutter inserts cleaned text, with no tags, quotes, or code fences
       around it
 - [ ] Dictate an instruction ("write a two paragraph reply to Bob saying
       we'll ship Friday"): the words are inserted, cleaned, never a written
       reply
-- [ ] Quit and relaunch with SimplePolish v8 downloaded: the very first dictation is
+- [ ] Quit and relaunch with SimplePolish v9 downloaded: the very first dictation is
       cleaned (the model loads at launch), not pasted raw after a timeout
 - [ ] Cleanup toggled off: raw transcript inserts immediately
-- [ ] Settings > Cleanup > Test is disabled until SimplePolish v8 is downloaded,
+- [ ] Settings > Cleanup > Test is disabled until SimplePolish v9 is downloaded,
       then returns a cleaned sample sentence
 - [ ] `nettop -p "$(pgrep -x 'SimplePolish')"` while dictating with
-      SimplePolish v8 downloaded: no network connection is opened
+      SimplePolish v9 downloaded: no network connection is opened
 
 ### Verbose diagnostics
 
@@ -273,7 +273,7 @@ their caret was.
 - [ ] ⌘⇧1 with nothing selected: it fixes the clipboard, and the button
       reads Copy to Clipboard
 - [ ] ⌘⇧1 in Slack or a browser text field: Replace lands there too
-- [ ] Quit from the menu bar with SimplePolish v8 downloaded: no crash report in
+- [ ] Quit from the menu bar with SimplePolish v9 downloaded: no crash report in
       ~/Library/Logs/DiagnosticReports
 
 ## 7. Models

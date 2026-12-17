@@ -26,7 +26,9 @@ import sys
 
 import torch
 
-HIDDEN, EPOCHS, NETWORKS = 16, 100, 5
+HIDDEN = int(os.environ.get("HIDDEN", "24"))
+EPOCHS, NETWORKS = 100, 5
+IN_PLACE_COLUMNS = slice(32, 37)
 BARS = [number / 10 for number in range(-30, 101)]
 
 
@@ -95,6 +97,21 @@ def results(cases, words, scores_of, bar):
     return {group: right[group] / total[group] for group in total}, {case["group"] for case in cases if not case.get("errors")}
 
 
+def zero_in_place(words):
+    """Copies words with the five in-place verification columns (32..36) zeroed for Stage-1 pre-ranker training."""
+    masked = []
+    for case_number, typed, names, numbers, shipped, target in words:
+        copy = numbers.clone()
+        copy[:, IN_PLACE_COLUMNS] = 0.0
+        masked.append((case_number, typed, names, copy, shipped, target))
+    return masked
+
+
+def serialize(networks):
+    return [{"a_weight": network.a.weight.tolist(), "a_bias": network.a.bias.tolist(),
+             "b_weight": network.b.weight.tolist(), "b_bias": network.b.bias.tolist()} for network in networks]
+
+
 def main():
     arguments = sys.argv[2:]
     sets = {"--fit": [], "--tune": [], "--shipped": []}
@@ -105,7 +122,8 @@ def main():
             current.append(argument)
     fitting = [word for named in sets["--fit"] for word in load(named)[1]]
     tuning = [load(named) for named in sets["--tune"]]
-    print(f"{len(fitting):,} looked-at words to fit on, {sum(word[5] >= 0 for word in fitting):,} with the right word among the candidates")
+    print(f"{len(fitting):,} looked-at words to fit on, {sum(word[5] >= 0 for word in fitting):,} with the right word among the candidates (hidden={HIDDEN})")
+    pre_networks = [fit(zero_in_place(fitting), seed) for seed in range(101, 101 + NETWORKS)]
     networks = [fit(fitting, seed) for seed in range(1, NETWORKS + 1)]
 
     def new_scores(word):
@@ -133,9 +151,8 @@ def main():
         sys.exit("no bar leaves enough clean text alone")
     for shares, _ in measured:
         print(f"new network, bar {bar}:", {group: round(share, 3) for group, share in sorted(shares.items())})
-    json.dump({"bar": bar, "nets": [{"a_weight": network.a.weight.tolist(), "a_bias": network.a.bias.tolist(),
-                                     "b_weight": network.b.weight.tolist(), "b_bias": network.b.bias.tolist()} for network in networks]},
-              open(sys.argv[1], "w"))
+    with open(sys.argv[1], "w") as output_file:
+        json.dump({"bar": bar, "pre_nets": serialize(pre_networks), "nets": serialize(networks)}, output_file)
 
 
 if __name__ == "__main__":

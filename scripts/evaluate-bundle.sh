@@ -3,7 +3,7 @@
 #
 # Usage: scripts/evaluate-bundle.sh BUNDLE [APPLE_TUNING.json [PYTHON_SPELLING_OUTPUTS.json]]
 #
-# BUNDLE is the simplepolish-edittagger-v8-compiled folder export_coreml.py writes.
+# BUNDLE is the simplepolish-edittagger-v9-compiled folder export_coreml.py writes.
 # It prints exact matches on the seven hand-written sets, and the tuning set's
 # groups for the whole pipeline. With APPLE_TUNING.json (the guesses file
 # combine.py read) it also runs the spelling stage alone on those guesses, the

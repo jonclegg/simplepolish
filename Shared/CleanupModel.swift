@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 import NaturalLanguage
 
-/// SimplePolish v8 (single RoBERTa-base CoreML model that tags each word's edit,
+/// SimplePolish v9 (single RoBERTa-large CoreML model that tags each word's edit,
 /// flags misspellings with `$SPELL` and scores replacement words): the on-device
 /// cleanup engine for the Mac app, iPhone app and keyboard.
 ///
@@ -18,7 +18,7 @@ enum CleanupModel {
     static let byteCount = CleanupPrompt.byteCount
     static let sha256 = CleanupPrompt.sha256
     static let remoteURL = CleanupPrompt.remoteURL
-    static let bundleFolderName = "simplepolish-edittagger-v8"
+    static let bundleFolderName = "simplepolish-edittagger-v9"
 
     static var directoryURL: URL {
         #if os(macOS)

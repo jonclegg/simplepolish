@@ -41,9 +41,9 @@ paragraph breaks.
 | Lives in         | Any app's keyboard switcher                        | The menu bar                                                  |
 | Needs            | iOS 17+                                            | Apple Silicon, macOS 14+                                      |
 
-Both apps run **SimplePolish v8** (147 MB download) with the same spelling,
+Both apps run **SimplePolish v9** (358 MB download) with the same spelling,
 grammar, punctuation and paragraph rules. An install with an older cleanup
-model downloads v8 once; the old model is removed once v8 is installed (on Mac, download it in
+model downloads v9 once; the old model is removed once v9 is installed (on Mac, download it in
 Settings > Cleanup).
 
 ## Private by design
@@ -63,33 +63,34 @@ Measured on frozen test sets built from published collections of real mistakes
 (phone typing from the ITE study, Wikipedia's common misspellings,
 TOEFL-Spell, learner grammar corpora, and GoEmotions Reddit sentences). No
 rule or model was tuned against them; see
-[scripts/frozen](scripts/frozen/README.md). The v8 and v7 columns are the
+[scripts/frozen](scripts/frozen/README.md). The v9 and v8 columns are the
 app's own pipeline run on a Mac.
 
-| | SimplePolish v8 (147 MB) | SimplePolish v7 (147 MB) | SimplePolish 4B (2.49 GB, earlier Mac model) |
+| | SimplePolish v9 (358 MB) | SimplePolish v8 (147 MB) | SimplePolish 4B (2.49 GB, earlier Mac model) |
 | --- | --- | --- | --- |
-| Phone typing mistakes fixed | 73.9% | 74.7% | 69.9% |
-| Badly wrong words fixed | 142 of 362 (39.2%) | 128 of 362 (35.4%) | 81 of 362 (22.4%) |
-| Wikipedia misspellings fixed | 93.8% | 94.9% | 97.4% |
-| Learners' misspellings fixed | 93.7% | 92.0% | 94.1% |
-| Correct text left unchanged | 97.4% | 98.6% | 97.4% |
-| Informal Reddit sentences left unchanged | 95.0% (285 of 300) | — | — |
+| Phone typing mistakes fixed | 75.7% | 73.9% | 69.9% |
+| Badly wrong words fixed | 153 of 362 (42.3%) | 142 of 362 (39.2%) | 81 of 362 (22.4%) |
+| Wikipedia misspellings fixed | 92.6% | 93.8% | 97.4% |
+| Learners' misspellings fixed | 94.1% | 93.7% | 94.1% |
+| Correct text left unchanged | 98.2% | 97.4% | 97.4% |
+| Informal Reddit sentences left unchanged | 94.7% (284 of 300) | 95.0% (285 of 300) | — |
 
-On the held-out learner grammar frozen set, v8 fixes 68.7% of agreement
-mistakes, 60.5% of verb-form mistakes, 54.8% of noun-number mistakes, 51.8%
-of article mistakes, 33.5% of preposition mistakes, and leaves 93.5% of
-clean learner sentences unchanged.
+On the held-out learner grammar frozen set, v9 beats v8 in all 7 error
+categories: 70.7% agreement (v8: 68.7%), 61.7% verb form (v8: 60.5%), 64.5%
+noun number (v8: 54.8%), 55.0% articles (v8: 51.8%), 44.8% word form (v8:
+36.3%), 38.2% prepositions (v8: 33.5%), and 26.8% verb tense (v8: 15.9%),
+while leaving 91.7% of clean learner sentences unchanged (v8: 93.5%).
 
-v8 is a RoBERTa-base edit tagger trained on real typing mistakes, learner
-grammar pairs, web corrections, and clean informal text. It works with the
-system spell checker: for each doubtful word it weighs the checker's guesses,
-keyboard/phonetic matches, and its own predictions against the sentence. How
-it was trained is in [scripts/training](scripts/training/README.md). Speed
-and memory have been measured on a Mac (about 77 ms a sentence, 57 MiB), not
-yet on an iPhone.
+v9 is a RoBERTa-large (355M, INT8 Core ML) edit tagger trained on real typing
+mistakes, real-word autocorrect slips, learner grammar pairs, web corrections,
+and clean informal text. It works with the system spell checker: for each
+doubtful word it weighs the checker's guesses, keyboard/phonetic matches, and
+its own predictions against the sentence. How it was trained is in
+[scripts/training](scripts/training/README.md). Speed and memory have been
+measured on a Mac (about 199 ms a sentence, 65 MiB), not yet on an iPhone.
 
 The model starts from
-[gotutiyan/gector-roberta-base-5k](https://huggingface.co/gotutiyan/gector-roberta-base-5k),
+[gotutiyan/gector-roberta-large-5k](https://huggingface.co/gotutiyan/gector-roberta-large-5k),
 which its authors mark for non-commercial use. The code in this repository
 is MIT; that restriction applies to the model file.
 
@@ -119,7 +120,7 @@ xcodegen generate && open SimplePolish.xcodeproj
 Set your team under Signing for the `SimplePolish` and `SimplePolishKeyboard`
 targets, then run it on your phone. Open the app once: it walks you through
 turning on the keyboard (with Allow Full Access, so the keyboard can use the
-models) and downloads about 600 MB of models (Parakeet + 147 MB cleanup model).
+models) and downloads about 810 MB of models (Parakeet + 358 MB cleanup model).
 
 **Both at once**, onto this Mac and a paired iPhone:
 
@@ -142,7 +143,7 @@ Changes are logged in [docs/release.md](docs/release.md).
 
 ## Credits
 
-[GECToR](https://huggingface.co/gotutiyan/gector-roberta-base-5k) ·
+[GECToR](https://huggingface.co/gotutiyan/gector-roberta-large-5k) ·
 [FluidAudio](https://github.com/FluidInference/FluidAudio) (Parakeet) ·
 [WhisperKit](https://github.com/argmaxinc/WhisperKit) ·
 the ⌘⇧1 fix panel follows [Fixit](https://github.com/ivanrvpereira/fixit) (MIT).

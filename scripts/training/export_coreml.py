@@ -3,31 +3,20 @@
 
 Usage: python3 scripts/training/export_coreml.py WEIGHTS OUTPUT_DIRECTORY --assets BUNDLE --ranker RANKER.json [options]
 
-WEIGHTS is the state dict train.py saves (final/weights.pt). Written into
-OUTPUT_DIRECTORY (with default --name simplepolish-edittagger-v8):
-  simplepolish-edittagger-v8/           the bundle with the uncompiled model
-  simplepolish-edittagger-v8-compiled/  the same with the model compiled, which
+WEIGHTS is the state dict train.py saves (final/weights.pt). Supports both
+RoBERTa-base (12 layers, hidden 768) and RoBERTa-large (24 layers, hidden
+1024), auto-detected from the weights. Written into OUTPUT_DIRECTORY (with
+default --name simplepolish-edittagger-v9):
+  simplepolish-edittagger-v9/           the bundle with the uncompiled model
+  simplepolish-edittagger-v9-compiled/  the same with the model compiled, which
                                         EditTaggerRunner and run-english load
-  simplepolish-edittagger-v8.aar        the archive the app downloads
+  simplepolish-edittagger-v9.aar        the archive the app downloads
 
-The Core ML model holds the twelve encoder layers, the tag and flag outputs
-and the word output's dense layer, with 8-bit weights, at a fixed length of
-128 pieces so the Neural Engine compiles one plan. The word table stays
-outside the model as 16-bit floats that the app memory-maps, for looking up
-the input pieces and for scoring candidate words.
-
-The tokenizer, word list and verb table are copied from BUNDLE, an earlier
-bundle such as the unpacked v6 archive: they don't depend on the weights.
-edit_tags.json is that bundle's tag list with $SPELL added at the index the
-model was trained with. spelling_ranker.json is RANKER.json, the scoring
-network fit_ranker.py fitted for these weights.
-
-Unless --verify 0, the exported model is then compared with PyTorch on
-sentences spread evenly through the tuning set: the tag chosen for
-each word, and the word output's scores at the words tagged $SPELL.
-8-bit weights move those scores by about 0.14 on average, which reorders
-close candidates; --float16 keeps 16-bit weights (about twice the model
-size) and moves them by about 0.02.
+The Core ML model holds the encoder layers, the tag and flag outputs and the
+word output's dense layer, quantized via --quant (int8, int6, or float16), at
+a fixed length of 128 pieces so the Neural Engine compiles one plan. The word
+table stays outside the model as 16-bit floats that the app memory-maps, for
+looking up the input pieces and for scoring candidate words.
 """
 import argparse
 import hashlib
@@ -47,7 +36,7 @@ from transformers import AutoConfig, AutoModel, AutoModelForMaskedLM, AutoTokeni
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import train
 
-NAME = "simplepolish-edittagger-v8"
+NAME = "simplepolish-edittagger-v9"
 SEQUENCE_LENGTH = 128
 WORD_COUNT = 50265  # vocabulary entries the word output can name; the table has one more row, $START
 HERE = pathlib.Path(__file__).parent
@@ -61,6 +50,10 @@ class Core(torch.nn.Module):
 
     def __init__(self, model):
         super().__init__()
+        self.hidden_size = model.bert.config.hidden_size
+        self.num_heads = model.bert.config.num_attention_heads
+        self.head_dim = self.hidden_size // self.num_heads
+        self.scale = self.head_dim ** -0.5
         self.embedding_norm = model.bert.embeddings.LayerNorm
         self.layers = model.bert.encoder.layer
         self.flag = model.d_proj_layer
@@ -73,22 +66,28 @@ class Core(torch.nn.Module):
         blocked = (1.0 - attention_mask).unsqueeze(1).unsqueeze(2) * -10000.0
         for layer in self.layers:
             attention = layer.attention.self
-            query = attention.query(hidden).reshape(1, -1, 12, 64).transpose(1, 2)
-            key = attention.key(hidden).reshape(1, -1, 12, 64).transpose(1, 2)
-            value = attention.value(hidden).reshape(1, -1, 12, 64).transpose(1, 2)
-            weights = torch.softmax(torch.matmul(query, key.transpose(-1, -2)) * 0.125 + blocked, dim=-1)
-            mixed = torch.matmul(weights, value).transpose(1, 2).reshape(1, -1, 768)
+            query = attention.query(hidden).reshape(1, -1, self.num_heads, self.head_dim).transpose(1, 2)
+            key = attention.key(hidden).reshape(1, -1, self.num_heads, self.head_dim).transpose(1, 2)
+            value = attention.value(hidden).reshape(1, -1, self.num_heads, self.head_dim).transpose(1, 2)
+            weights = torch.softmax(torch.matmul(query, key.transpose(-1, -2)) * self.scale + blocked, dim=-1)
+            mixed = torch.matmul(weights, value).transpose(1, 2).reshape(1, -1, self.hidden_size)
             attended = layer.attention.output.LayerNorm(layer.attention.output.dense(mixed) + hidden)
             hidden = layer.output.LayerNorm(layer.output.dense(functional.gelu(layer.intermediate.dense(attended))) + attended)
-        # The word vector at every position: multiplied by the word table, it scores each vocabulary entry there.
         return self.tag(hidden), self.flag(hidden), self.word_layer_norm(functional.gelu(self.word_dense(hidden)))
 
 
 def load_model(weights):
     state = torch.load(weights, map_location="cpu")
     label_count = state["label_proj_layer.bias"].shape[0]
-    shape = dict(hidden_size=768, num_hidden_layers=12, num_attention_heads=12, intermediate_size=3072,
-                 max_position_embeddings=514, pad_token_id=1, type_vocab_size=1, layer_norm_eps=1e-5)
+    hidden_size = state["bert.embeddings.word_embeddings.weight"].shape[1]
+    if hidden_size == 1024:
+        shape = dict(hidden_size=1024, num_hidden_layers=24, num_attention_heads=16, intermediate_size=4096,
+                     max_position_embeddings=514, pad_token_id=1, type_vocab_size=1, layer_norm_eps=1e-5)
+    elif hidden_size == 768:
+        shape = dict(hidden_size=768, num_hidden_layers=12, num_attention_heads=12, intermediate_size=3072,
+                     max_position_embeddings=514, pad_token_id=1, type_vocab_size=1, layer_norm_eps=1e-5)
+    else:
+        raise ValueError(f"unsupported hidden_size {hidden_size}")
     encoder = AutoModel.from_config(RobertaConfig(vocab_size=WORD_COUNT + 1, **shape), add_pooling_layer=False)
     word_head = AutoModelForMaskedLM.from_config(RobertaConfig(vocab_size=WORD_COUNT, **shape)).lm_head
     model = train.Corrector(encoder, label_count, word_head)
@@ -100,7 +99,8 @@ def folder_megabytes(folder):
     return sum(file.stat().st_size for file in folder.rglob("*") if file.is_file()) / 2**20
 
 
-def export(model, assets, ranker, output, float16, bundle_name=NAME):
+def export(model, assets, ranker, output, quant="int8", bundle_name=NAME):
+    hidden_size = model.bert.config.hidden_size
     bundle, compiled = output / bundle_name, output / f"{bundle_name}-compiled"
     for folder in (bundle, compiled):
         assert not assets.resolve().is_relative_to(folder.resolve()), f"--assets is inside {folder}, which this export replaces"
@@ -109,7 +109,7 @@ def export(model, assets, ranker, output, float16, bundle_name=NAME):
     bundle.mkdir(parents=True)
 
     embeddings = model.bert.embeddings
-    assert embeddings.word_embeddings.weight.shape == (WORD_COUNT + 1, 768) and model.word_bias.shape == (WORD_COUNT,)
+    assert embeddings.word_embeddings.weight.shape == (WORD_COUNT + 1, hidden_size) and model.word_bias.shape == (WORD_COUNT,)
     (bundle / "word_embeddings.fp16").write_bytes(embeddings.word_embeddings.weight.detach().numpy().astype(numpy.float16).tobytes())
     (bundle / "position_embeddings.fp16").write_bytes(embeddings.position_embeddings.weight.detach().numpy().astype(numpy.float16).tobytes())
     (bundle / "token_type_zero.fp16").write_bytes(embeddings.token_type_embeddings.weight[0].detach().numpy().astype(numpy.float16).tobytes())
@@ -121,16 +121,18 @@ def export(model, assets, ranker, output, float16, bundle_name=NAME):
     assert len(tags) == model.label_proj_layer.out_features, "the weights were trained with a different tag list"
     (bundle / "edit_tags.json").write_text(json.dumps(tags))
     saved = json.loads(ranker.read_text())
-    assert isinstance(saved["bar"], float) and all(len(net["a_weight"][0]) == RANKER_NUMBERS for net in saved["nets"]), \
-        f"{ranker} is not a scoring network over {RANKER_NUMBERS} numbers"
+    assert isinstance(saved["bar"], float) \
+        and saved.get("pre_nets") and all(len(net["a_weight"][0]) == RANKER_NUMBERS for net in saved["pre_nets"]) \
+        and saved.get("nets") and all(len(net["a_weight"][0]) == RANKER_NUMBERS for net in saved["nets"]), \
+        f"{ranker} is not a two-stage scoring network over {RANKER_NUMBERS} numbers"
     shutil.copyfile(ranker, bundle / "spelling_ranker.json")
 
     core = Core(model).eval()
     with torch.no_grad():
-        traced = torch.jit.trace(core, (torch.randn(1, SEQUENCE_LENGTH, 768), torch.ones(1, SEQUENCE_LENGTH)))
+        traced = torch.jit.trace(core, (torch.randn(1, SEQUENCE_LENGTH, hidden_size), torch.ones(1, SEQUENCE_LENGTH)))
     converted = coremltools.convert(
         traced,
-        inputs=[coremltools.TensorType(name="token_embeds", shape=(1, SEQUENCE_LENGTH, 768), dtype=numpy.float16),
+        inputs=[coremltools.TensorType(name="token_embeds", shape=(1, SEQUENCE_LENGTH, hidden_size), dtype=numpy.float16),
                 coremltools.TensorType(name="attention_mask", shape=(1, SEQUENCE_LENGTH), dtype=numpy.float16)],
         outputs=[coremltools.TensorType(name="logits_labels", dtype=numpy.float16),
                  coremltools.TensorType(name="logits_d", dtype=numpy.float16),
@@ -139,9 +141,14 @@ def export(model, assets, ranker, output, float16, bundle_name=NAME):
         compute_precision=coremltools.precision.FLOAT16,
         compute_units=coremltools.ComputeUnit.CPU_AND_NE,
     )
-    if not float16:
+    if quant == "int8":
         eight_bit = coreml_optimize.OpLinearQuantizerConfig(mode="linear_symmetric", dtype="int8", granularity="per_channel")
         converted = coreml_optimize.linear_quantize_weights(converted, coreml_optimize.OptimizationConfig(global_config=eight_bit))
+    elif quant == "int6":
+        six_bit = coreml_optimize.OpPalettizerConfig(mode="kmeans", nbits=6, granularity="per_tensor")
+        converted = coreml_optimize.palettize_weights(converted, coreml_optimize.OptimizationConfig(global_config=six_bit))
+    elif quant != "float16":
+        raise ValueError(f"unsupported quant mode: {quant}")
     package = bundle / "SimplePolishEditTagger.mlpackage"
     converted.save(str(package))
 
@@ -152,7 +159,7 @@ def export(model, assets, ranker, output, float16, bundle_name=NAME):
     shutil.copytree(bundle, compiled, ignore=shutil.ignore_patterns("*.mlpackage"))
     subprocess.run(["xcrun", "coremlcompiler", "compile", str(package), str(compiled)], check=True, stdout=subprocess.DEVNULL)
 
-    print(f"bundle to run        {compiled}  {folder_megabytes(compiled):.1f} MB")
+    print(f"bundle to run        {compiled}  {folder_megabytes(compiled):.1f} MB (hidden={hidden_size}, quant={quant})")
     print(f"archive to download  {archive}  {archive.stat().st_size:,} bytes, "
           f"SHA-256 {hashlib.sha256(archive.read_bytes()).hexdigest()}")
     return package, bundle
@@ -160,6 +167,7 @@ def export(model, assets, ranker, output, float16, bundle_name=NAME):
 
 def verify(model, package, bundle, count):
     """Compares the exported model, run as the app runs it, with PyTorch."""
+    hidden_size = model.bert.config.hidden_size
     cases = json.loads((HERE.parent / "frozen" / "spelling-tuning.json").read_text())
     cases = cases[::max(1, len(cases) // count)][:count]
     tokenizer = AutoTokenizer.from_pretrained(train.TAGGER, add_prefix_space=True)
@@ -168,8 +176,8 @@ def verify(model, package, bundle, count):
     tags = json.loads((bundle / "edit_tags.json").read_text())
     assert labels == {tag: index for index, tag in enumerate(tags)}, "edit_tags.json is not the tag list the model was trained with"
     exported = coremltools.models.MLModel(str(package), compute_units=coremltools.ComputeUnit.CPU_AND_NE)
-    table = numpy.frombuffer((bundle / "word_embeddings.fp16").read_bytes(), dtype=numpy.float16).reshape(-1, 768).astype(numpy.float32)
-    positions = numpy.frombuffer((bundle / "position_embeddings.fp16").read_bytes(), dtype=numpy.float16).reshape(-1, 768).astype(numpy.float32)
+    table = numpy.frombuffer((bundle / "word_embeddings.fp16").read_bytes(), dtype=numpy.float16).reshape(-1, hidden_size).astype(numpy.float32)
+    positions = numpy.frombuffer((bundle / "position_embeddings.fp16").read_bytes(), dtype=numpy.float16).reshape(-1, hidden_size).astype(numpy.float32)
     kind = numpy.frombuffer((bundle / "token_type_zero.fp16").read_bytes(), dtype=numpy.float16).astype(numpy.float32)
     bias = numpy.frombuffer((bundle / "mlm_decoder_bias.fp32").read_bytes(), dtype=numpy.float32)
     spell = model.label_proj_layer.out_features - 1
@@ -184,7 +192,6 @@ def verify(model, package, bundle, count):
             wanted_tags = model.label_proj_layer(hidden).argmax(-1)
             wanted_flags = model.d_proj_layer(hidden).argmax(-1)
             wanted_scores = torch.log_softmax(model.words(hidden), -1).numpy()
-        # The inputs as EditTaggerRunner builds them: padded to the fixed length, the padding at position 1.
         piece_ids = numpy.full(SEQUENCE_LENGTH, tokenizer.pad_token_id)
         piece_ids[:len(pieces)] = pieces.numpy()
         position_ids = numpy.ones(SEQUENCE_LENGTH, dtype=numpy.int64)
@@ -236,13 +243,14 @@ def main():
     parser.add_argument("--ranker", type=pathlib.Path, required=True,
                         help="the scoring network fit_ranker.py fitted for these weights")
     parser.add_argument("--name", default=NAME, help=f"bundle and archive base name (default: {NAME})")
-    parser.add_argument("--float16", action="store_true", help="keep 16-bit weights instead of 8-bit")
+    parser.add_argument("--quant", choices=["int8", "int6", "float16"], default="int8",
+                        help="weight quantization mode (default: int8)")
     parser.add_argument("--verify", type=int, default=200, help="how many tuning-set sentences to compare with PyTorch; 0 for none")
     arguments = parser.parse_args()
     for name in COPIED + ["edit_tags.json"]:
         assert (arguments.assets / name).exists(), f"{arguments.assets} has no {name}"
     model = load_model(arguments.weights)
-    package, bundle = export(model, arguments.assets, arguments.ranker, arguments.output, arguments.float16, arguments.name)
+    package, bundle = export(model, arguments.assets, arguments.ranker, arguments.output, quant=arguments.quant, bundle_name=arguments.name)
     if arguments.verify:
         verify(model, package, bundle, arguments.verify)
 

@@ -271,8 +271,8 @@ v6's training; an empty file trains on the pairs alone.
 Two commands: export, then evaluate. Both run on a Mac.
 
 ```sh
-python3 scripts/training/export_coreml.py WEIGHTS.pt OUTPUT_DIRECTORY --assets v6-bundle --ranker RANKER.json
-scripts/evaluate-bundle.sh OUTPUT_DIRECTORY/simplepolish-edittagger-v8-compiled
+python3 scripts/training/export_coreml.py WEIGHTS.pt OUTPUT_DIRECTORY --assets v8-bundle --ranker RANKER.json
+scripts/evaluate-bundle.sh OUTPUT_DIRECTORY/simplepolish-edittagger-v9-compiled
 ```
 
 `export_coreml.py` turns the weights `train.py` saves, and the scoring
@@ -281,16 +281,16 @@ loads. It then compares the exported model with PyTorch on 200 tuning-set
 sentences. It needs `coremltools` beside the training packages, and an
 unpacked earlier bundle for the tokenizer, word list and verb table (any
 earlier archive, for example
-`https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v7.aar`,
-unpacked with `aa extract -i ARCHIVE -d v6-bundle`). It
-writes `simplepolish-edittagger-v8-compiled/` (what the evaluation and the
-simulator load), `simplepolish-edittagger-v8/` and
-`simplepolish-edittagger-v8.aar` (what the app downloads; override with
+`https://d36t08oi3ecji2.cloudfront.net/polish/simplepolish-edittagger-v8.aar`,
+unpacked with `aa extract -i ARCHIVE -d v8-bundle`). It
+writes `simplepolish-edittagger-v9-compiled/` (what the evaluation and the
+simulator load), `simplepolish-edittagger-v9/` and
+`simplepolish-edittagger-v9.aar` (what the app downloads; override with
 `--name`), and prints the archive's byte count and SHA-256 for
-`Shared/CleanupPrompt.swift`. The weights are stored in 8 bits; `--float16`
-keeps 16 (a bundle of 249 MB in place of 164 MB). The network must score
-the 43 numbers `Shared/SpellingDecision.swift` computes; the export refuses
-another width.
+`Shared/CleanupPrompt.swift`. The weights are stored in 8 bits by default
+(`--quant int8`; `--quant float16` keeps 16 bits and `--quant int6` uses 6).
+The network must score the 43 numbers `Shared/SpellingDecision.swift` computes;
+the export refuses another width.
 
 `scripts/evaluate-bundle.sh` compiles the app's code and prints, for the
 bundle: exact matches on the seven hand-written sets with speed and peak
@@ -318,14 +318,14 @@ under "Words the spelling stage leaves alone" in `docs/spelling.md` that
 Python does not have yet.
 
 To use the bundle in the iOS Simulator, build and install the app, then copy
-the compiled folder into the app group as `simplepolish-edittagger-v8`:
+the compiled folder into the app group as `simplepolish-edittagger-v9`:
 
 ```sh
 GROUP=$(xcrun simctl get_app_container DEVICE com.jonclegg.SimplePolish groups | cut -f2)
 mkdir -p "$GROUP/cleanup-model"
-rm -rf "$GROUP/cleanup-model/simplepolish-edittagger-v8"
-cp -R OUTPUT_DIRECTORY/simplepolish-edittagger-v8-compiled "$GROUP/cleanup-model/simplepolish-edittagger-v8"
+rm -rf "$GROUP/cleanup-model/simplepolish-edittagger-v9"
+cp -R OUTPUT_DIRECTORY/simplepolish-edittagger-v9-compiled "$GROUP/cleanup-model/simplepolish-edittagger-v9"
 ```
 
 On a Mac the app reads
-`~/Library/Application Support/SimplePolish/Models/cleanup/simplepolish-edittagger-v8`.
+`~/Library/Application Support/SimplePolish/Models/cleanup/simplepolish-edittagger-v9`.
