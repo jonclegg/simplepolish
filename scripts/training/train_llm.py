@@ -358,7 +358,6 @@ def evaluate_tuning_sets(
     work_directory,
     store,
     step,
-    limit,
     use_gradient_checkpointing,
 ):
     model.eval()
@@ -371,16 +370,14 @@ def evaluate_tuning_sets(
             if not cases_path.exists():
                 continue
             cases = json.loads(cases_path.read_text())
-            selected = cases[:limit] if limit else cases
             started = time.time()
             predictions = generate_corrections(
                 model,
                 tokenizer,
-                [case["input"] for case in selected],
+                [case["input"] for case in cases],
                 batch_size=eval_batch_size,
                 device=device,
             )
-            predictions += [case["input"] for case in cases[len(predictions) :]]
             output_path = work_directory / f"{name}-step-{step}.json"
             output_path.write_text(json.dumps(predictions))
             score_text = subprocess.run(
@@ -429,9 +426,14 @@ def save_checkpoint(model, optimizer, step, work_directory, store, named_key=Non
     checkpoint_directory.mkdir(parents=True)
     model.save_pretrained(checkpoint_directory / "adapter")
     torch.save(optimizer.state_dict(), checkpoint_directory / "optimizer.pt")
-    (checkpoint_directory / "state.json").write_text(json.dumps({"step": step}))
-    store.put_directory(checkpoint_directory / "adapter", "checkpoint/adapter")
-    store.put_file(checkpoint_directory / "optimizer.pt", "checkpoint/optimizer.pt")
+    # Keep the published checkpoint intact until both new uploads finish.
+    state_file = checkpoint_directory / "state.json"
+    slot = 0
+    if store.get_file("checkpoint/state.json", state_file):
+        slot = 1 - json.loads(state_file.read_text())["slot"]
+    state_file.write_text(json.dumps({"step": step, "slot": slot}))
+    store.put_directory(checkpoint_directory / "adapter", f"checkpoint/{slot}/adapter")
+    store.put_file(checkpoint_directory / "optimizer.pt", f"checkpoint/{slot}/optimizer.pt")
     store.put_file(checkpoint_directory / "state.json", "checkpoint/state.json")
     if named_key is not None:
         store.put_directory(checkpoint_directory / "adapter", f"checkpoints/{named_key}")
@@ -474,9 +476,12 @@ def load_or_initialize_model(arguments, work_directory, store, device, use_gradi
     first_step = 0
     state_file = work_directory / "resume-state.json"
     if store.get_file("checkpoint/state.json", state_file):
-        first_step = int(json.loads(state_file.read_text())["step"])
+        state = json.loads(state_file.read_text())
+        first_step = int(state["step"])
+        slot = state["slot"]
         adapter_resume_dir = work_directory / "resume-adapter"
-        assert store.get_directory("checkpoint/adapter", adapter_resume_dir), "state.json found without adapter"
+        if not store.get_directory(f"checkpoint/{slot}/adapter", adapter_resume_dir):
+            raise RuntimeError("checkpoint is missing its adapter")
         model = PeftModel.from_pretrained(base_model, str(adapter_resume_dir), is_trainable=True)
         log(f"resuming from step {first_step}")
     else:
@@ -502,7 +507,9 @@ def load_or_initialize_model(arguments, work_directory, store, device, use_gradi
         weight_decay=0.01,
         fused=(device == "cuda"),
     )
-    if first_step > 0 and store.get_file("checkpoint/optimizer.pt", work_directory / "resume-optimizer.pt"):
+    if first_step > 0:
+        if not store.get_file(f"checkpoint/{slot}/optimizer.pt", work_directory / "resume-optimizer.pt"):
+            raise RuntimeError("checkpoint is missing optimizer state")
         optimizer.load_state_dict(torch.load(work_directory / "resume-optimizer.pt", map_location=device))
     return model, trainable, optimizer, first_step
 
@@ -593,7 +600,6 @@ def run_training_loop(
                 work_directory,
                 store,
                 step=step,
-                limit=arguments.test_limit,
                 use_gradient_checkpointing=use_gradient_checkpointing,
             )
         elif time.time() - last_save_time >= arguments.save_minutes * 60.0:
@@ -617,7 +623,6 @@ def parse_arguments():
     parser.add_argument("--lora-rank", type=int, default=64)
     parser.add_argument("--lora-alpha", type=int, default=128)
     parser.add_argument("--test-every", type=int, default=2500)
-    parser.add_argument("--test-limit", type=int, default=0)
     parser.add_argument("--skip-step0-eval", action="store_true")
     parser.add_argument("--save-minutes", type=float, default=10.0)
     parser.add_argument("--workers", type=int, default=4)
@@ -706,7 +711,6 @@ def main():
             work_directory,
             store,
             step=0,
-            limit=arguments.test_limit,
             use_gradient_checkpointing=use_gradient_checkpointing,
         )
 

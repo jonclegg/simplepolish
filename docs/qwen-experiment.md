@@ -59,3 +59,5 @@ python3 scripts/evaluate_llm.py simplepolish-qwen3-4b-q4_k_m.gguf --out-dir /tmp
 - Tuned model, SHA-256 `df095d678c92b6ebfb60dbf55cc4f2530f15fac89e40cbb50f0f64f6cca7d3b4`.
 
 Training requires paid GPU capacity, the original S3 datasets and IAM instance profile. The archived launcher uses Spot only. For the experiment schedule pass `--steps 5000 --test-every 1250` after the region, fresh run name and time limit in hours. The script defaults to a longer schedule. The launcher creates a template that the operator should delete after use.
+
+After a Spot interruption, reuse the same launch template with a replacement Spot instance before its original deadline, after confirming the prior instance has stopped. The launcher rejects existing prefixes. New runs alternate between two checkpoint slots and publish the active slot last. The original run predates that format. Use its exported GGUF for evaluation.

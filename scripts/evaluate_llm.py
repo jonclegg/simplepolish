@@ -17,6 +17,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 SYSTEM_PROMPT = (
     "Fix spelling, grammar, and punctuation errors in the user's text. "
@@ -27,9 +28,11 @@ FROZEN_SCORE_SCRIPT = pathlib.Path(__file__).parent / "frozen" / "score.py"
 
 
 def start_llama_server(model_path, port, parallel_slots, use_prompt_lookup, log_path, kv_unified=False):
+    alias = uuid.uuid4().hex
     command = [
         "llama-server",
         "-m", str(model_path),
+        "--alias", alias,
         "--port", str(port),
         "--host", "127.0.0.1",
         "--parallel", str(parallel_slots),
@@ -54,20 +57,22 @@ def start_llama_server(model_path, port, parallel_slots, use_prompt_lookup, log_
         stderr=log_handle,
     )
     deadline = time.time() + 90.0
-    health_url = f"http://127.0.0.1:{port}/health"
+    models_url = f"http://127.0.0.1:{port}/v1/models"
     while time.time() < deadline:
         if process.poll() is not None:
             log_handle.close()
             error_output = pathlib.Path(log_path).read_text(encoding="utf-8", errors="replace")
             raise RuntimeError(f"llama-server exited early ({process.returncode}): {error_output[-1000:]}")
         try:
-            with urllib.request.urlopen(health_url, timeout=2) as response:
-                if response.status == 200:
+            with urllib.request.urlopen(models_url, timeout=2) as response:
+                if any(model["id"] == alias for model in json.load(response)["data"]):
                     return process, log_handle
+                stop_llama_server(process, log_handle)
+                raise RuntimeError(f"Unexpected server on port {port}")
         except (urllib.error.URLError, OSError):
             time.sleep(0.5)
     stop_llama_server(process, log_handle)
-    raise RuntimeError("timed out waiting for llama-server /health")
+    raise RuntimeError("timed out waiting for llama-server /v1/models")
 
 
 def stop_llama_server(process, log_handle):

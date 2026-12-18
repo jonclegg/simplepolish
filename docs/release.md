@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-18 — Qwen cleanup experiments
+## 2026-12-18 — Qwen cleanup experiments ([#31](https://github.com/jonclegg/simplepolish/pull/31))
 
 [Benchmark results](qwen-experiment.md) and research scripts only. Users stay on v10. Operators have no action to take. Original training cost about $11. Local dictation tests incurred no cloud charges.
 
