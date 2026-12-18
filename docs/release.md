@@ -1,5 +1,9 @@
 # Release log
 
+## 2026-12-18 — Qwen cleanup experiments ([#31](https://github.com/jonclegg/simplepolish/pull/31))
+
+[Benchmark results](qwen-experiment.md) and research scripts only. Users stay on v10. Operators have no action to take. Original training cost about $11. Local dictation tests incurred no cloud charges.
+
 ## 2026-12-17 — SimplePolish v10: faster cleanup pipeline, 49-feature Ranker v2, dialect preservation, and 35k-step RoBERTa-large (`gector-large-2`) ([#30](https://github.com/jonclegg/simplepolish/pull/30))
 
 - **For users:** upgrades the on-device cleanup model and Swift pipeline to

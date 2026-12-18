@@ -4,3 +4,5 @@ xcuserdata/
 build/
 DerivedData/
 .claude/worktrees/
+
+__pycache__/
