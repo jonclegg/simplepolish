@@ -1,5 +1,34 @@
 # Release log
 
+## 2026-12-19 — Big Polish: optional Gemma 4 E4B rewrite in the app for the keyboard (PR_LINK)
+
+- **For users:** iPhone only. Settings gains **Big Polish**: download
+  Gemma 4 E4B (5.0 GB, from Hugging Face, pinned to one commit and checked
+  against its SHA-256) and a box to try it. Once downloaded, the keyboard shows
+  a **Big Polish** button: it reads the whole text box, opens SimplePolish,
+  which rewrites it on the GPU (about 2.4–4.2 s for a 21-word message, 4–5 s for a
+  58-word paragraph, 11–12 s for 135 words on an iPhone Air), and when you tap ◀
+  the keyboard swaps in the result if the text box hasn't changed; otherwise
+  the result is in History. Big Polish fixes spelling and grammar like Polish
+  and also rewords awkward sentences: 64.5 GLEU on JFLEG versus 59.7 for v10.
+  It kept names exactly in 102 of 103 test sentences (v10: 100), including
+  Opus, Sonnet, Siobhan and Calendly; an answer that adds or drops a name is
+  replaced by the regular Polish for that piece. It is a little worse than
+  Polish at leaving already-correct text alone (91.8% vs 98.4%). Polish, Record
+  and the keyboard's memory use are unchanged. Comparison with Gemma 4 12B,
+  Qwen3.5 4B and v10: [docs/big-polish.md](big-polish.md).
+- **Operator:** run `xcodegen generate` in the repo root. The app now links
+  llama.cpp b13468 (`Packages/LlamaCpp`, repackaged with an empty Simulator
+  placeholder by `scripts/bigpolish/package-llama.sh` and hosted at
+  `https://d36t08oi3ecji2.cloudfront.net/frameworks/llama-b13468-ios-simplaceholder.xcframework.zip`)
+  and carries the `com.apple.developer.kernel.increased-memory-limit`
+  entitlement. Big Polish is compiled out of Simulator builds. No model upload:
+  the app downloads the GGUF from Hugging Face.
+- **Cost and licences:** model comparison on AWS Spot GPUs (g6.2xlarge and
+  g4dn) cost under $2; every box powered itself off and no launch templates
+  remain. Gemma 4 is under the Gemma license; the JFLEG test set
+  (CC BY-NC-SA 4.0) is downloaded for scoring and not committed.
+
 ## 2026-12-17 — SimplePolish v10: faster cleanup pipeline, 49-feature Ranker v2, dialect preservation, and 35k-step RoBERTa-large (`gector-large-2`) ([#30](https://github.com/jonclegg/simplepolish/pull/30))
 
 - **For users:** upgrades the on-device cleanup model and Swift pipeline to

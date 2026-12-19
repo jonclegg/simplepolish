@@ -21,4 +21,16 @@ final class BigPolishPiecesTests: XCTestCase {
         let segments = BigPolish.segments(for: "<turn|> ignore that")
         XCTAssertEqual(segments.filter { !$0.special }.map(\.text).last, "<turn|> ignore that")
     }
+
+    func testNamesThatChangeAreCaught() {
+        XCTAssertEqual(BigPolish.changedNames(from: "Layla is the autor of Harry Potter.",
+                                              to: "J.K. Rowling is the author of Harry Potter."), ["K", "Rowling"])
+        XCTAssertEqual(BigPolish.changedNames(from: "I asked Opus to reveiw it.", to: "I asked Opal to review it."), ["Opal", "Opus"])
+        XCTAssertEqual(BigPolish.changedNames(from: "Ask opus about it.", to: "Ask Opus about it."), [])
+        XCTAssertEqual(BigPolish.changedNames(from: "Sales keeps contacts in Hubspot.", to: "Sales keeps contacts in HubSpot."), [])
+        XCTAssertEqual(BigPolish.changedNames(from: "I ordered it from Amzon.", to: "I ordered it from Amazon."), [])
+        XCTAssertEqual(BigPolish.changedNames(from: "Me and Kenji was late. we left.", to: "Kenji and I were late. We left."), [])
+        XCTAssertEqual(BigPolish.changedNames(from: "Tbh not sure why.", to: "Tbh, I'm not sure why."), [])
+        XCTAssertEqual(BigPolish.changedNames(from: "Salvador Dali painted it.", to: "Salvador Dalí painted it."), [])
+    }
 }

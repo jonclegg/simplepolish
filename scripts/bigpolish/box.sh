@@ -18,7 +18,16 @@ curl -sL -o llama.tar.gz https://github.com/ggml-org/llama.cpp/releases/download
 curl -sL -o cudart.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/$llama_tag/cudart-llama-$llama_tag-bin-ubuntu-cuda-12.8-x64.tar.gz
 mkdir llama && tar -xzf llama.tar.gz -C llama && tar -xzf cudart.tar.gz -C llama
 server=$(find llama -name llama-server -type f | head -1)
-export LD_LIBRARY_PATH=$(dirname $server):${LD_LIBRARY_PATH:-}
+# The CUDA runtime from the cudart archive sits in its own folder; every folder with libraries goes on the path.
+export LD_LIBRARY_PATH=$(find $work/llama -name "*.so*" -exec dirname {} \; | sort -u | tr '\n' ':')${LD_LIBRARY_PATH:-}
+nvidia-smi > out/nvidia-smi.txt 2>&1
+$server --list-devices > out/devices.txt 2>&1
+if ! grep -q CUDA0 out/devices.txt; then
+  echo "llama.cpp found no CUDA GPU" > out/failed.txt
+  aws s3 sync out $store/out --only-show-errors
+  shutdown -h now
+  exit 1
+fi
 # Progress reaches S3 every two minutes, so a lost or stuck box shows how far it got.
 (while sleep 120; do aws s3 sync out $store/out --only-show-errors --exclude "*.gguf"; done) &
 cases=""

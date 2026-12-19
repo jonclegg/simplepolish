@@ -45,6 +45,8 @@ final class LlamaRunner {
     private static let lookupDraftTokens = 12
 
     private let model: OpaquePointer
+    /// How the last answer's time split between reading the prompt and writing.
+    private(set) var lastTimings = ""
     private let vocab: OpaquePointer
 
     private static let backend: Void = {
@@ -55,6 +57,8 @@ final class LlamaRunner {
     init(modelPath: String) throws {
         _ = Self.backend
         var modelParams = llama_model_default_params()
+        // Copying the weights into the app's own memory measured no faster on
+        // an iPhone Air and costs gigabytes of the app's ~6 GB limit.
         modelParams.load_mode = LLAMA_LOAD_MODE_MMAP
         modelParams.n_gpu_layers = 999
         guard let model = llama_model_load_from_file(modelPath, modelParams) else { throw Failure.load }
@@ -76,9 +80,7 @@ final class LlamaRunner {
     }
 
     /// Continues the prompt until the model ends its answer, which may run to `answerTokens`.
-    /// `lookAhead` turns prompt lookup on; models whose memory can't be rolled
-    /// back (recurrent layers) must leave it off.
-    func complete(_ segments: [Segment], answerTokens: Int, lookAhead: Bool) throws -> String {
+    func complete(_ segments: [Segment], answerTokens: Int) throws -> String {
         var prompt: [llama_token] = []
         for (index, segment) in segments.enumerated() {
             prompt += try tokenize(segment.text, addBOS: index == 0, special: segment.special)
@@ -114,6 +116,7 @@ final class LlamaRunner {
         }
         EventLog.write(String(format: "big polish prefilled %d tokens in %.2fs", prompt.count, Date().timeIntervalSince(started)))
 
+        llama_synchronize(context)
         let decodeStarted = Date()
         var written: [llama_token] = []
         var next = argmax(context, outputIndex: Int32(batch.n_tokens - 1))
@@ -129,7 +132,7 @@ final class LlamaRunner {
                 throw Failure.answerRanOn
             }
             let position = prompt.count + written.count - 1
-            let draft = lookAhead ? lookup(in: prompt, after: written) : []
+            let draft = lookup(in: prompt, after: written)
             fill(&batch, tokens: ([next] + draft)[...], firstPosition: position, scoreLastOnly: false)
             let status = llama_decode(context, batch)
             guard status == 0 else { throw Failure.decode(status) }
@@ -148,8 +151,10 @@ final class LlamaRunner {
             }
             next = predicted
         }
-        EventLog.write(String(format: "big polish wrote %d tokens in %d steps, %.2fs",
-                              written.count, steps, Date().timeIntervalSince(decodeStarted)))
+        lastTimings = String(format: "prefill %d tokens %.2fs, wrote %d tokens in %d steps %.2fs",
+                             prompt.count, decodeStarted.timeIntervalSince(started),
+                             written.count, steps, Date().timeIntervalSince(decodeStarted))
+        EventLog.write("big polish " + lastTimings)
         // Pieces can split a multi-byte character, so decode once at the end.
         return String(decoding: detokenize(written[...]), as: UTF8.self)
     }

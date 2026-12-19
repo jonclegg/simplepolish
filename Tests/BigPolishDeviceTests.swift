@@ -1,10 +1,12 @@
+#if !targetEnvironment(simulator)
 import XCTest
+import os
 @testable import SimplePolish
 
 /// Runs Big Polish on an iPhone: downloads the model if it isn't there yet
-/// (several gigabytes, so allow minutes), then times a short message, a
-/// paragraph and a long note, and checks names come through unchanged.
-/// llama.cpp has no Simulator library, so this runs on a phone only.
+/// (5 GB, so allow minutes), then times a short message, a paragraph and a
+/// long note, and checks names come through unchanged. llama.cpp has no
+/// Simulator library, so this runs on a phone only.
 final class BigPolishDeviceTests: XCTestCase {
     static let samples: [(name: String, text: String, mustKeep: [String])] = [
         ("message", "I asked Opus to reveiw the pull request but it hasnt got back to me yet, can you check with Siobhan?",
@@ -27,25 +29,31 @@ final class BigPolishDeviceTests: XCTestCase {
 
     func testBigPolishOnPhone() async throws {
         try XCTSkipUnless(BigPolish.isAvailable, "Big Polish needs an iPhone")
-        if !BigPolish.isInstalled {
-            let started = Date()
-            try await BigPolish.download { _ in }
-            print("BIGPOLISH download \(String(format: "%.0f", Date().timeIntervalSince(started)))s")
-        }
-        // The first run maps the weights in from storage; time it apart from the rest.
-        let warmStart = Date()
-        _ = try await BigPolishEngine.shared.polish("Thanks, see you tomorow.")
-        print("BIGPOLISH first run (load) \(String(format: "%.2f", Date().timeIntervalSince(warmStart)))s")
-        for sample in Self.samples {
-            let started = Date()
-            let polished = try await BigPolishEngine.shared.polish(sample.text)
-            let seconds = Date().timeIntervalSince(started)
-            print("BIGPOLISH \(sample.name) words=\(sample.text.split(separator: " ").count) \(String(format: "%.2f", seconds))s\nIN: \(sample.text)\nOUT: \(polished)")
-            for name in sample.mustKeep {
-                XCTAssertTrue(polished.contains(name), "\(name) was changed: \(polished)")
+        print("BIGPOLISH memory available to the app before loading: \(os_proc_available_memory() / 1_048_576) MiB")
+        do {
+            if !BigPolish.isInstalled {
+                let started = Date()
+                try await BigPolish.download { _ in }
+                print("BIGPOLISH \(BigPolish.modelName) download \(String(format: "%.0f", Date().timeIntervalSince(started)))s")
             }
+            // The first run maps the weights in from storage; time it apart from the rest.
+            let warmStart = Date()
+            _ = try await BigPolishEngine.shared.polish("Thanks, see you tomorow.")
+            print("BIGPOLISH \(BigPolish.modelName) memory left after loading: \(os_proc_available_memory() / 1_048_576) MiB")
+            print("BIGPOLISH \(BigPolish.modelName) first run (load) \(String(format: "%.2f", Date().timeIntervalSince(warmStart)))s")
+            for sample in Self.samples {
+                let started = Date()
+                let polished = try await BigPolishEngine.shared.polish(sample.text)
+                let seconds = Date().timeIntervalSince(started)
+                let timings = await BigPolishEngine.shared.lastTimings
+                print("BIGPOLISH \(BigPolish.modelName) \(sample.name) words=\(sample.text.split(separator: " ").count) \(String(format: "%.2f", seconds))s (\(timings))\nOUT: \(polished)")
+                for name in sample.mustKeep {
+                    XCTAssertTrue(polished.contains(name), "\(BigPolish.modelName) changed \(name): \(polished)")
+                }
+            }
+            // Leaving the app frees the model; that must not crash.
+            await BigPolishEngine.shared.unload()
         }
-        let log = (try? String(contentsOf: EventLog.url, encoding: .utf8)) ?? ""
-        print("BIGPOLISH log\n" + log.split(separator: "\n").filter { $0.contains("big polish") }.suffix(16).joined(separator: "\n"))
     }
 }
+#endif

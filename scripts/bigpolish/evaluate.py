@@ -30,7 +30,7 @@ def polish(server, text):
         "chat_template_kwargs": {"enable_thinking": False},
     }).encode()
     request = urllib.request.Request(f"{server}/v1/chat/completions", body, {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=300) as response:
+    with urllib.request.urlopen(request, timeout=900) as response:
         answer = json.load(response)
     content = answer["choices"][0]["message"]["content"].strip()
     return content.removeprefix("<text>").removesuffix("</text>").strip()
