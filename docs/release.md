@@ -1,5 +1,41 @@
 # Release log
 
+## 2026-12-19 — Big Polish: optional Gemma 4 E4B rewrite in the app for the keyboard ([#32](https://github.com/jonclegg/simplepolish/pull/32))
+
+- **For users:** iPhone only. Settings gains **Big Polish**: download
+  Gemma 4 E4B (5.0 GB, from Hugging Face, pinned to one commit and checked
+  against its SHA-256), plus a box to try it. The keyboard then shows a **Big
+  Polish** button that rewrites the whole text box, fixing spelling and grammar
+  like Polish and also rewording awkward sentences.
+  - **In place:** after you open SimplePolish it stays running behind other
+    apps for 30 minutes, kept alive by a silent audio session like dictation
+    keyboards. Big Polish then rewrites the text right where you are, with no
+    app switch. Keeping the app running costs some battery.
+  - **When SimplePolish isn't running:** Big Polish opens it, and the keyboard
+    swaps the result in when you tap ◀, if the text box hasn't changed;
+    otherwise the result is in History.
+  - **Speed on an iPhone Air:** about 2.4 s for a 21-word message, 3.7 s for a
+    58-word paragraph and 10.3 s for 135 words, the same in the background.
+  - **Quality:** 64.5 GLEU on JFLEG, the awkward-sentence test, against 59.7 for
+    v10. It kept names exactly in 102 of 103 test sentences (v10: 100), including
+    Opus, Sonnet, Siobhan and Calendly. An answer that adds or drops a name is
+    replaced by the regular Polish for that piece, and the app and keyboard say
+    so. It is a little worse than Polish at leaving already-correct text alone
+    (91.8% against 98.4%).
+  - **Unchanged:** Polish, Record and the keyboard's memory use. Comparison with
+    Gemma 4 12B, Qwen3.5 4B and v10: [docs/big-polish.md](big-polish.md).
+- **Operator:** run `xcodegen generate` in the repo root. The app now links
+  llama.cpp b13468 (`Packages/LlamaCpp`, repackaged with an empty Simulator
+  placeholder by `scripts/bigpolish/package-llama.sh` and hosted at
+  `https://d36t08oi3ecji2.cloudfront.net/frameworks/llama-b13468-ios-simplaceholder.xcframework.zip`)
+  and carries the `com.apple.developer.kernel.increased-memory-limit`
+  entitlement and the `audio` background mode. Big Polish is compiled out of Simulator builds. No model upload:
+  the app downloads the GGUF from Hugging Face.
+- **Cost and licences:** model comparison on AWS Spot GPUs (g6.2xlarge and
+  g4dn) cost under $2; every box powered itself off and no launch templates
+  remain. Gemma 4 is under the Gemma license; the JFLEG test set
+  (CC BY-NC-SA 4.0) is downloaded for scoring and not committed.
+
 ## 2026-12-17 — SimplePolish v10: faster cleanup pipeline, 49-feature Ranker v2, dialect preservation, and 35k-step RoBERTa-large (`gector-large-2`) ([#30](https://github.com/jonclegg/simplepolish/pull/30))
 
 - **For users:** upgrades the on-device cleanup model and Swift pipeline to

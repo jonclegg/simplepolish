@@ -32,6 +32,15 @@ while keeping your words and your voice. It catches the hard ones too:
 It leaves alone what should stay: names, product names, slang, `code`, and your
 paragraph breaks.
 
+**🪄 Big Polish (iPhone, optional).** A much bigger model (Gemma 4 E4B, 5 GB
+download in Settings) that also rewrites awkward sentences while keeping names
+like Opus, Figma or Siobhan exactly as written. It's too big for a keyboard, so
+it runs in the SimplePolish app, which stays running in the background for 30
+minutes after you open it: the keyboard's Big Polish button then rewrites your
+text in place in a few seconds. If the app isn't running, it opens, and the
+keyboard puts the result in when you tap ◀ to go back.
+How it was chosen: [docs/big-polish.md](docs/big-polish.md).
+
 ## Two apps, one brain
 
 |                  | **iPhone**                                         | **Mac**                                                       |
@@ -94,6 +103,10 @@ predictions against the sentence. How it was trained is in
 [scripts/training](scripts/training/README.md). Speed and memory have been
 measured on a Mac (about 92–103 ms a sentence on idle hardware across 8.1–8.4
 passes, 64.0 MiB peak), not yet on an iPhone.
+
+Big Polish uses [Gemma 4 E4B](https://huggingface.co/google/gemma-4-E4B-it)
+(Unsloth's Q4_K_M quantization) under the Gemma license, run with
+[llama.cpp](https://github.com/ggml-org/llama.cpp).
 
 The model starts from
 [gotutiyan/gector-roberta-large-5k](https://huggingface.co/gotutiyan/gector-roberta-large-5k),

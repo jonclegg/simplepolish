@@ -24,6 +24,7 @@ struct SettingsView: View {
             } footer: {
                 Text("Type something messy, switch to SimplePolish with 🌐, and tap Polish.")
             }
+            BigPolishSettings(model: model)
             Section {
                 Button("Clear History", role: .destructive) { confirmingClear = true }
                     .disabled(model.history.isEmpty)
@@ -172,7 +173,7 @@ private struct ModelRow: View {
     }
 }
 
-private struct StatusLine: View {
+struct StatusLine: View {
     let title: String
     let status: String
     let systemImage: String

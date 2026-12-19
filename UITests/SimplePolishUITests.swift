@@ -338,6 +338,100 @@ final class SimplePolishUITests: XCTestCase {
         return field
     }
 
+    // MARK: - 6. Big Polish
+
+    /// With SimplePolish running behind Safari (opened once, Big Polish
+    /// downloaded), the keyboard's Big Polish rewrites the text box in place:
+    /// SimplePolish never comes to the front, and names like Opus stay. Uses a
+    /// page made from a data URL, so nothing is saved anywhere.
+    func test6_BigPolishWorksInPlaceWhileTheAppRunsBehind() throws {
+        try requireBigPolish()
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        let field = openBigPolishPage(in: safari)
+        safari.buttons["keyboardBigPolish"].tap()
+        let deadline = Date().addingTimeInterval(60)
+        var sawApp = false
+        while Date() < deadline, noticeText(in: safari) != "Big Polished" {
+            if app.state == .runningForeground { sawApp = true }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        let polished = field.value as? String ?? ""
+        print("BIG POLISH in place: notice=\(noticeText(in: safari)) sawApp=\(sawApp) text=\(polished.debugDescription)")
+        attach("after big polish")
+        XCTAssertFalse(sawApp, "Big Polish switched to SimplePolish instead of working in place")
+        XCTAssertEqual(noticeText(in: safari), "Big Polished")
+        XCTAssertTrue(polished.contains("Opus") && polished.contains("Siobhan"), polished)
+        XCTAssertTrue(polished.contains("review"), polished)
+    }
+
+    /// Opens a blank text box in Safari, types a messy sentence with names into it, and switches to SimplePolish.
+    private func openBigPolishPage(in safari: XCUIApplication) -> XCUIElement {
+        safari.launch()
+        let page = "data:text/html,<meta name=viewport content='width=device-width'><textarea style='width:90vw;height:40vh;font-size:20px'></textarea>"
+        // iOS won't open a data URL from outside Safari, so it's typed into the address bar.
+        let address = safari.textFields["Address"]
+        if !address.waitForExistence(timeout: 5) {
+            safari.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Address'")).firstMatch.tap()
+        }
+        XCTAssertTrue(address.waitForExistence(timeout: 10), "No Safari address bar")
+        address.tap()
+        address.typeText(page + "\n")
+        let field = safari.webViews.textViews.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "No text box on the data page")
+        field.tap()
+        let messy = "I asked Opus to reveiw the pull request but it hasnt got back to me yet, can you check with Siobhan?"
+        field.typeText(messy)
+        switchToSimplePolish(in: safari)
+        waitUntilIdle(safari)
+        attach("before big polish")
+
+        return field
+    }
+
+    /// Opens SimplePolish and checks Big Polish is downloaded, which starts it running in the background.
+    private func requireBigPolish() throws {
+        app.launch()
+        let settingsButton = app.buttons["Settings"]
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 10))
+        settingsButton.tap()
+        // The Big Polish section is below the fold.
+        for _ in 0..<4 where !app.buttons["bigPolishTryButton"].exists {
+            app.swipeUp()
+        }
+        guard app.buttons["bigPolishTryButton"].waitForExistence(timeout: 5) else {
+            throw XCTSkip("Big Polish isn't downloaded on this phone")
+        }
+    }
+
+    /// With SimplePolish not running, Big Polish opens it, and the keyboard puts the result in on the way back.
+    func test6b_BigPolishOpensTheAppWhenItIsNotRunning() throws {
+        try requireBigPolish()
+        app.terminate()
+        // The app's heartbeat must go stale before the keyboard stops trusting it.
+        Thread.sleep(forTimeInterval: 4)
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        let field = openBigPolishPage(in: safari)
+        safari.buttons["keyboardBigPolish"].tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "Big Polish didn't open SimplePolish")
+        XCTAssertTrue(app.staticTexts["bigPolishDone"].waitForExistence(timeout: 60), "SimplePolish didn't finish")
+        attach("app finished")
+        safari.activate()
+        // Coming back by the test runner, not ◀, can leave the keyboard down.
+        if !safari.buttons["keyboardBigPolish"].waitForExistence(timeout: 3) {
+            field.tap()
+            switchToSimplePolish(in: safari)
+        }
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline, noticeText(in: safari) != "Big Polished" {
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        let polished = field.value as? String ?? ""
+        print("BIG POLISH via app: notice=\(noticeText(in: safari)) text=\(polished.debugDescription)")
+        attach("after big polish via app")
+        XCTAssertEqual(noticeText(in: safari), "Big Polished")
+        XCTAssertTrue(polished.contains("Opus") && polished.contains("review"), polished)
+    }
+
     /// Taps 🌐 until the SimplePolish keyboard shows.
     private func switchToSimplePolish(in host: XCUIApplication) {
         // A keyboard can take several seconds to draw the first time after a boot.

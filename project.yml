@@ -19,6 +19,8 @@ packages:
   FluidAudio:
     url: https://github.com/FluidInference/FluidAudio
     exactVersion: 0.15.5
+  LlamaCpp:
+    path: Packages/LlamaCpp
 targets:
   SimplePolish:
     type: application
@@ -37,6 +39,9 @@ targets:
             CFBundleURLSchemes:
               - simplepolish
         UILaunchScreen: {}
+        # Big Polish: an audio session keeps the app running behind other apps, so the keyboard needn't switch to it.
+        UIBackgroundModes:
+          - audio
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
     sources:
@@ -47,9 +52,14 @@ targets:
       properties:
         com.apple.security.application-groups:
           - "$(APP_GROUP_ID)"
+        # Big Polish maps a multi-gigabyte model; this raises the app's memory limit.
+        com.apple.developer.kernel.increased-memory-limit: true
     dependencies:
       - package: FluidAudio
       - target: SimplePolishKeyboard
+      # Big Polish. The release has no Simulator library, so code using it is behind `#if canImport(llama)`.
+      - package: LlamaCpp
+        product: llama
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)

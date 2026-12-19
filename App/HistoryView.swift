@@ -11,7 +11,7 @@ struct HistoryRow: View {
                 HStack(spacing: 6) {
                     Image(systemName: entry.kind == .record ? "mic.fill" : "wand.and.stars")
                         .foregroundStyle(entry.kind == .record ? .red : .accentColor)
-                    Text(entry.kind == .record ? "Record" : "Polish")
+                    Text(Self.title(entry.kind))
                         .font(.caption.weight(.semibold))
                     Text(entry.date, format: .relative(presentation: .named))
                         .font(.caption)
@@ -50,6 +50,16 @@ struct HistoryRow: View {
             .accessibilityIdentifier("copyEntry")
         }
         .padding(.vertical, 2)
+    }
+}
+
+extension HistoryRow {
+    static func title(_ kind: History.Entry.Kind) -> String {
+        switch kind {
+        case .record: "Record"
+        case .polish: "Polish"
+        case .bigPolish: "Big Polish"
+        }
     }
 }
 

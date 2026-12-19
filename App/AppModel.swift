@@ -32,6 +32,8 @@ final class AppModel {
     private(set) var speech: ModelState = .waiting
     private(set) var cleanup: ModelState = .waiting
     private(set) var phase: Phase = .idle
+    private(set) var bigPolishModel: ModelState = BigPolish.isInstalled ? .ready : .waiting
+    private(set) var bigPolish: BigPolishPhase = .idle
     private(set) var history: [History.Entry] = []
     private(set) var keyboardLastSeen: Date?
     private(set) var microphone = AVAudioApplication.shared.recordPermission
@@ -44,6 +46,35 @@ final class AppModel {
     private var isForKeyboard = false
     private var isStartingRecording = false
     private var cleaningTask: Task<Void, Never>?
+    private var bigPolishTask: Task<Void, Never>?
+    /// Keeps the app running behind other apps once Big Polish is downloaded,
+    /// so the keyboard's Big Polish happens in place. Lives as long as the app.
+    private let keepAlive = BigPolishKeepAlive()
+
+    init() {
+        keepAlive.onRequest = { [weak self] in self?.runWaitingKeyboardJob() }
+        keepAlive.onWarmUp = { Task { await BigPolishEngine.shared.preload() } }
+        keepAlive.onStop = { [weak self] in self?.keepAliveStopped() }
+    }
+
+    /// Where a Big Polish the keyboard asked for is.
+    enum BigPolishPhase: Equatable {
+        case idle
+        case working(before: String)
+        /// The keyboard swaps the text in once the person goes back.
+        case sentToKeyboard(before: String, result: BigPolishEngine.Result)
+        case failed(String)
+    }
+
+    /// The Settings box's Big Polish: running, or its last result and time.
+    enum BigPolishTry: Equatable {
+        case idle
+        case working
+        case done(BigPolishEngine.Result, seconds: Double)
+        case failed(String)
+    }
+
+    private(set) var bigPolishTry: BigPolishTry = .idle
 
     // MARK: - Setup
 
@@ -140,6 +171,8 @@ final class AppModel {
         microphone = AVAudioApplication.shared.recordPermission
         history = History.load()
         keyboardLastSeen = AppGroup.KeyboardCheckIn.lastSeen
+        AppGroup.BigPolishInstalled.value = BigPolish.isInstalled
+        if BigPolish.isInstalled { keepAlive.start() }
     }
 
     // MARK: - Record
@@ -174,17 +207,20 @@ final class AppModel {
             phase = .failed("The speech model is still downloading. Record once setup finishes.")
             return
         }
+        keepAlive.pauseForRecording()
         do {
             try await recorder.start()
             phase = .recording
             EventLog.write("record start forKeyboard=\(isForKeyboard)")
         } catch {
+            keepAlive.resumeAfterRecording()
             phase = .failed(error.localizedDescription)
         }
     }
 
     private func finishRecording() async {
         guard let audio = recorder.stop() else { return }
+        keepAlive.resumeAfterRecording()
         EventLog.write(String(format: "record stop %.1fs", recorder.elapsed))
         phase = .transcribing
         // People leave for the keyboard right after Stop; transcription runs on
@@ -230,10 +266,185 @@ final class AppModel {
         }
     }
 
-    /// iOS refuses GPU work from an app in the background, so in-app cleanup stops when the app leaves the front.
+    /// iOS refuses GPU work from an app in the background, so in-app cleanup
+    /// stops when the app leaves the front. An app kept running by its audio is
+    /// allowed the GPU (`BigPolishKeepAlive`), so Big Polish carries on then;
+    /// otherwise it stops and the big model's memory is handed back.
     func appWillLeaveFront() {
         cleaningTask?.cancel()
         cleaningTask = nil
+        guard !keepAlive.isRunning else { return }
+        if let bigPolishTask {
+            bigPolishTask.cancel()
+            self.bigPolishTask = nil
+            if case .working = bigPolish, var job = AppGroup.BigPolishJob.current(), job.after == nil {
+                job.failure = "Big Polish stopped because you left SimplePolish before it finished. Nothing was changed."
+                AppGroup.BigPolishJob.save(job)
+            }
+            bigPolish = .idle
+            if bigPolishTry == .working { bigPolishTry = .failed("Stopped because you left SimplePolish.") }
+        }
+        Task { await BigPolishEngine.shared.unload() }
+    }
+
+    // MARK: - Big Polish
+
+    /// Downloads the Big Polish model, which is only fetched when asked for.
+    func downloadBigPolish() {
+        guard BigPolish.isAvailable else { return }
+        if case .downloading = bigPolishModel { return }
+        if bigPolishModel == .checking { return }
+        bigPolishModel = .downloading(0)
+        Task {
+            do {
+                EventLog.write("big polish download start")
+                try await BigPolish.download { fraction in
+                    Task { @MainActor in
+                        if case .downloading = self.bigPolishModel {
+                            self.bigPolishModel = fraction >= 1 ? .checking : .downloading(fraction)
+                        }
+                    }
+                }
+                AppGroup.BigPolishInstalled.value = true
+                bigPolishModel = .ready
+                keepAlive.start()
+                EventLog.write("big polish download done")
+            } catch {
+                EventLog.write("big polish download failed \(error.localizedDescription)")
+                bigPolishModel = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    func removeBigPolish() {
+        do {
+            keepAlive.stop()
+            try BigPolish.remove()
+            AppGroup.BigPolishInstalled.value = false
+            bigPolishModel = .waiting
+        } catch {
+            EventLog.write("big polish remove failed \(error.localizedDescription)")
+            bigPolishModel = .failed("Couldn't remove Big Polish: \(error.localizedDescription)")
+        }
+    }
+
+    /// The keyboard's Big Polish button opened the app with the text box's text waiting.
+    func bigPolishForKeyboard() {
+        runWaitingKeyboardJob()
+    }
+
+    /// Runs the job the keyboard left, if one is waiting and nothing else is
+    /// running; otherwise it is picked up when the running one ends. In front,
+    /// progress shows on screen and the keyboard puts the result in when the
+    /// person goes back; behind another app, the keyboard waits in place.
+    private func runWaitingKeyboardJob() {
+        guard bigPolishTask == nil else { return }
+        guard var job = AppGroup.BigPolishJob.current(), job.acceptedAt == nil,
+              job.after == nil, job.failure == nil else { return }
+        // Opened by the keyboard's link, the app is still launching (inactive), not yet active.
+        let showing = UIApplication.shared.applicationState != .background
+        job.acceptedAt = Date()
+        guard BigPolish.isInstalled else {
+            job.failure = BigPolish.Failure.notInstalled.localizedDescription
+            AppGroup.BigPolishJob.save(job)
+            if showing { bigPolish = .failed(BigPolish.Failure.notInstalled.localizedDescription) }
+            return
+        }
+        AppGroup.BigPolishJob.save(job)
+        keepAlive.start()
+        EventLog.write("big polish for keyboard chars=\(job.before.count) inPlace=\(!showing)")
+        if showing { bigPolish = .working(before: job.before) }
+        bigPolishTask = Task {
+            do {
+                let result = try await BigPolishEngine.shared.polish(job.before)
+                try Task.checkCancellation()
+                job.after = result.text
+                job.piecesWithNamesKept = result.piecesWithNamesKept
+                saveIfStillWaiting(job)
+                if showing { bigPolish = .sentToKeyboard(before: job.before, result: result) }
+            } catch {
+                // Leaving the app or the keep-alive stopping cancels the run, and says so.
+                guard !Task.isCancelled else { return }
+                job.failure = error.localizedDescription
+                saveIfStillWaiting(job)
+                if showing { bigPolish = .failed(error.localizedDescription) }
+            }
+            bigPolishTask = nil
+            runWaitingKeyboardJob()
+        }
+        watchForAbandonment(of: job.id)
+    }
+
+    /// A keyboard that gives up takes its job back; the run for it then stops,
+    /// so a retry right after isn't kept waiting behind it.
+    private func watchForAbandonment(of id: UUID) {
+        guard let running = bigPolishTask else { return }
+        Task {
+            while bigPolishTask == running {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard bigPolishTask == running, AppGroup.BigPolishJob.current()?.id != id else { continue }
+                EventLog.write("big polish job abandoned by the keyboard, stopping it")
+                running.cancel()
+                bigPolishTask = nil
+                if case .working = bigPolish { bigPolish = .idle }
+                runWaitingKeyboardJob()
+                return
+            }
+        }
+    }
+
+    /// Saves a finished job only if the keyboard is still waiting for that one:
+    /// it may have given up, or left a newer job, which must not be overwritten.
+    /// A result nobody is waiting for goes to History.
+    private func saveIfStillWaiting(_ job: AppGroup.BigPolishJob.Value) {
+        guard AppGroup.BigPolishJob.current()?.id == job.id else {
+            EventLog.write("big polish result for a job the keyboard no longer waits for")
+            if let after = job.after {
+                History.add(History.Entry(id: UUID(), date: Date(), kind: .bigPolish, before: job.before, after: after))
+                history = History.load()
+            }
+            return
+        }
+        AppGroup.BigPolishJob.save(job)
+    }
+
+    /// Without the keep-alive, iOS may stop the app at any moment, so a run in
+    /// the background ends now and the keyboard is told.
+    private func keepAliveStopped() {
+        guard UIApplication.shared.applicationState != .active, let bigPolishTask else { return }
+        bigPolishTask.cancel()
+        self.bigPolishTask = nil
+        if var job = AppGroup.BigPolishJob.current(), job.acceptedAt != nil, job.after == nil {
+            job.failure = AppGroup.BigPolishService.stoppedMessage
+            AppGroup.BigPolishJob.save(job)
+        }
+        if case .working = bigPolish { bigPolish = .failed(AppGroup.BigPolishService.stoppedMessage) }
+        if bigPolishTry == .working { bigPolishTry = .failed("Stopped because SimplePolish stopped running in the background.") }
+    }
+
+    /// Polishes text typed in Settings' Big Polish box; it isn't sent to the keyboard.
+    func tryBigPolish(_ text: String) {
+        guard bigPolishTask == nil else { return }
+        bigPolishTry = .working
+        let started = Date()
+        bigPolishTask = Task {
+            do {
+                let result = try await BigPolishEngine.shared.polish(text)
+                try Task.checkCancellation()
+                History.add(History.Entry(id: UUID(), date: Date(), kind: .bigPolish, before: text, after: result.text))
+                history = History.load()
+                bigPolishTry = .done(result, seconds: Date().timeIntervalSince(started))
+            } catch {
+                guard !Task.isCancelled else { return }
+                bigPolishTry = .failed(error.localizedDescription)
+            }
+            bigPolishTask = nil
+            runWaitingKeyboardJob()
+        }
+    }
+
+    func dismissBigPolish() {
+        bigPolish = .idle
     }
 
     // MARK: - History

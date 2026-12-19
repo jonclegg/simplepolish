@@ -9,8 +9,11 @@ struct SimplePolishApp: App {
         WindowGroup {
             ContentView(model: model)
                 .onOpenURL { url in
-                    guard url == AppGroup.recordURL else { return }
-                    Task { await model.recordForKeyboard() }
+                    switch url {
+                    case AppGroup.recordURL: Task { await model.recordForKeyboard() }
+                    case AppGroup.bigPolishURL: model.bigPolishForKeyboard()
+                    default: break
+                    }
                 }
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     switch phase {
