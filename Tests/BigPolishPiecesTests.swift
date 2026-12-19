@@ -9,11 +9,13 @@ final class BigPolishPiecesTests: XCTestCase {
             "one line",
             "\n\nstarts with blank lines\nand ends with one\n",
             (1...40).map { "Paragraph \($0) " + String(repeating: "word ", count: 30) }.joined(separator: "\n\n"),
+            // One long line with no breaks is split after sentence ends.
+            (1...60).map { "Sentence number \($0) has a few words in it." }.joined(separator: " "),
         ]
         for text in texts {
             let pieces = BigPolish.pieces(of: text, maximumCharacters: 500)
-            XCTAssertEqual(pieces.joined(separator: "\n"), text)
-            XCTAssertTrue(pieces.allSatisfy { $0.count <= 500 || !$0.contains("\n") }, "\(pieces.map(\.count))")
+            XCTAssertEqual(pieces.map { $0.separatorBefore + $0.text }.joined(), text)
+            XCTAssertTrue(pieces.allSatisfy { $0.text.count <= 500 }, "\(pieces.map(\.text.count))")
         }
     }
 
@@ -32,5 +34,6 @@ final class BigPolishPiecesTests: XCTestCase {
         XCTAssertEqual(BigPolish.changedNames(from: "Me and Kenji was late. we left.", to: "Kenji and I were late. We left."), [])
         XCTAssertEqual(BigPolish.changedNames(from: "Tbh not sure why.", to: "Tbh, I'm not sure why."), [])
         XCTAssertEqual(BigPolish.changedNames(from: "Salvador Dali painted it.", to: "Salvador Dalí painted it."), [])
+        XCTAssertEqual(BigPolish.changedNames(from: "I got an A. then I left.", to: "I got an A. Then I left."), [])
     }
 }

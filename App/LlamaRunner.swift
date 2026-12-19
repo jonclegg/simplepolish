@@ -37,7 +37,9 @@ final class LlamaRunner {
         let special: Bool
     }
 
-    static let maximumContextTokens = 4096
+    /// Room for a 1,200-character piece (`BigPolish.pieces`) of dense text, its
+    /// answer at twice its length, and the ~300-token prompt.
+    static let maximumContextTokens = 8192
     private static let batchTokens = 512
     /// How many tokens of the answer must match the prompt before copying ahead from it.
     private static let lookupMatchTokens = 3
@@ -94,6 +96,9 @@ final class LlamaRunner {
         params.n_ubatch = UInt32(Self.batchTokens)
         params.n_seq_max = 1
         params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED
+        // Gemma's sliding-window layers otherwise keep only the window, and a
+        // rejected look-ahead could have overwritten cells still in it.
+        params.swa_full = true
         params.n_threads = 4
         params.n_threads_batch = 4
         params.no_perf = true

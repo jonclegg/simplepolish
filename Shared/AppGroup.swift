@@ -73,6 +73,8 @@ enum AppGroup {
             let date: Date
             let before: String
             var after: String?
+            /// How many pieces the regular Polish cleaned because Big Polish changed a name.
+            var piecesWithNamesKept = 0
             var failure: String?
         }
 
@@ -87,12 +89,14 @@ enum AppGroup {
         }
 
         static func save(_ value: Value) {
-            defaults.set(try? JSONEncoder().encode(value), forKey: key)
+            // Encoding these plain fields can't fail.
+            defaults.set(try! JSONEncoder().encode(value), forKey: key)
         }
 
         static func current() -> Value? {
-            guard let data = defaults.data(forKey: key),
-                  let value = try? JSONDecoder().decode(Value.self, from: data) else { return nil }
+            guard let data = defaults.data(forKey: key) else { return nil }
+            // Written only by this app and its keyboard, which ship together.
+            let value = try! JSONDecoder().decode(Value.self, from: data)
             guard Date().timeIntervalSince(value.date) < lifetime else {
                 clear()
                 return nil

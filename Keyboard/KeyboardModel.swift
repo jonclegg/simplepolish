@@ -243,10 +243,16 @@ final class KeyboardModel {
         }
         guard let after = job.after, let controller,
               let document = controller.textDocumentProxy.safeDocumentIdentifier else { return false }
+        let proxy = controller.textDocumentProxy
+        // Coming back from the app gives the text box a new identifier, so it is
+        // recognized by its text: what iOS shows around the cursor must be part of
+        // what was sent. Another text box is left alone, and the result waits.
+        let visible = (proxy.documentContextBeforeInput ?? "") + (proxy.documentContextAfterInput ?? "")
+        guard !visible.isEmpty, job.before.contains(visible) else { return false }
         // Taken once: a swap that fails is not tried again on the next check.
         AppGroup.BigPolishJob.clear()
-        let proxy = controller.textDocumentProxy
-        run("Putting in Big Polish…", job: .bigPolish, done: "Big Polished",
+        let done = job.piecesWithNamesKept == 0 ? "Big Polished" : "Big Polished, with regular Polish where a name changed"
+        run("Putting in Big Polish…", job: .bigPolish, done: done,
             timeLimit: Self.timeLimit(forCharacters: job.before.count)) { [self] in
             let reader = DocumentReader(proxy: proxy)
             let text = try await reader.readWholeDocument()

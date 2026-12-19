@@ -14,8 +14,8 @@ work=/opt/bigpolish
 mkdir -p $work/models $work/out && cd $work
 aws s3 sync $store/code code --only-show-errors
 aws s3 sync $store/out out --only-show-errors
-curl -sL -o llama.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/$llama_tag/llama-$llama_tag-bin-ubuntu-cuda-12.8-x64.tar.gz
-curl -sL -o cudart.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/$llama_tag/cudart-llama-$llama_tag-bin-ubuntu-cuda-12.8-x64.tar.gz
+curl -sfL -o llama.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/$llama_tag/llama-$llama_tag-bin-ubuntu-cuda-12.8-x64.tar.gz
+curl -sfL -o cudart.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/$llama_tag/cudart-llama-$llama_tag-bin-ubuntu-cuda-12.8-x64.tar.gz
 mkdir llama && tar -xzf llama.tar.gz -C llama && tar -xzf cudart.tar.gz -C llama
 server=$(find llama -name llama-server -type f | head -1)
 # The CUDA runtime from the cudart archive sits in its own folder; every folder with libraries goes on the path.
@@ -35,7 +35,7 @@ for file in code/cases/*.json; do cases="$cases --cases $(basename $file .json)=
 
 for spec in $models; do
   name=${spec%%=*} url=${spec#*=}
-  curl -sL -o models/$name.gguf "$url"
+  curl -sfL -o models/$name.gguf "$url" || { echo "download failed: $url" > out/$name-failed.txt; continue; }
   $server -m models/$name.gguf --port 8080 --host 127.0.0.1 --parallel 16 --ctx-size 32768 \
     --gpu-layers 999 --flash-attn on --no-webui > out/$name-server.log 2>&1 &
   pid=$!

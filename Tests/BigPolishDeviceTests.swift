@@ -43,7 +43,7 @@ final class BigPolishDeviceTests: XCTestCase {
             print("BIGPOLISH \(BigPolish.modelName) first run (load) \(String(format: "%.2f", Date().timeIntervalSince(warmStart)))s")
             for sample in Self.samples {
                 let started = Date()
-                let polished = try await BigPolishEngine.shared.polish(sample.text)
+                let polished = try await BigPolishEngine.shared.polish(sample.text).text
                 let seconds = Date().timeIntervalSince(started)
                 let timings = await BigPolishEngine.shared.lastTimings
                 print("BIGPOLISH \(BigPolish.modelName) \(sample.name) words=\(sample.text.split(separator: " ").count) \(String(format: "%.2f", seconds))s (\(timings))\nOUT: \(polished)")

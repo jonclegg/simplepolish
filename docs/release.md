@@ -13,7 +13,8 @@
   and also rewords awkward sentences: 64.5 GLEU on JFLEG versus 59.7 for v10.
   It kept names exactly in 102 of 103 test sentences (v10: 100), including
   Opus, Sonnet, Siobhan and Calendly; an answer that adds or drops a name is
-  replaced by the regular Polish for that piece. It is a little worse than
+  replaced by the regular Polish for that piece, and the app and keyboard say
+  so. It is a little worse than
   Polish at leaving already-correct text alone (91.8% vs 98.4%). Polish, Record
   and the keyboard's memory use are unchanged. Comparison with Gemma 4 12B,
   Qwen3.5 4B and v10: [docs/big-polish.md](big-polish.md).

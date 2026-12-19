@@ -78,9 +78,15 @@ autor of Harry Potter" came back as "J.K. Rowling is the author of Harry Potter"
 `BigPolish.changedNames` compares the names (capitalized words not starting a
 sentence) on both sides; when the answer adds or drops one with no close
 spelling on the other side, that piece is cleaned by the regular Polish (v10)
-instead. On E4B's 6,503 answers above it fires 52 times (0.8%), never on the
-names set; most are real name changes ("Sardegna" to "Sardinia", "Kent Graa" to
-"Kent Grainger").
+instead, and the app says so ("regular Polish cleaned that part instead"). On
+E4B's 6,503 answers above it fires 52 times (0.8%), never on the names set; most
+are real name changes ("Sardegna" to "Sardinia", "Kent Graa" to "Kent Grainger").
+`scripts/bigpolish/name_check.py` is the same check in Python, for counting.
+Case is ignored, because lowercasing a word capitalized by mistake ("so many
+People") is a fix; a name merely lowercased ("Opus" to "opus") is not caught.
+
+Long text goes to the model in pieces of whole lines up to 1,200 characters; a
+longer line is split after sentence ends.
 
 ## Reproduce
 

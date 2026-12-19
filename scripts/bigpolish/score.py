@@ -13,8 +13,8 @@ each OUTPUTS_DIR is one model's results. Prints one table, a column per model.
 - names.json: "kept" means every listed name appears exactly as written,
   case included; typo sentences must also match the expected words.
 - jfleg.json: GLEU (Napoles et al., 2016) against the four fluent rewrites,
-  the usual measure for whole-sentence fluency edits. Leaving the text
-  unchanged scores about 38; human rewrites score about 62.
+  the usual measure for whole-sentence fluency edits, averaged over each
+  single reference (the official script samples references at random).
 """
 import collections
 import json
@@ -30,7 +30,7 @@ def words(text):
 
 def frozen_rates(cases, outputs):
     tally = collections.defaultdict(lambda: [0, 0])
-    for case, output in zip(cases, outputs):
+    for case, output in zip(cases, outputs, strict=True):
         good = words(output) == words(case["expected"])
         tally[case["group"]][0] += good
         tally[case["group"]][1] += 1
@@ -41,7 +41,7 @@ def names_rates(cases, outputs):
     kept = [0, 0]
     tally = collections.defaultdict(lambda: [0, 0])
     lost = []
-    for case, output in zip(cases, outputs):
+    for case, output in zip(cases, outputs, strict=True):
         keeps = all(re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", output) for name in case["keep"])
         kept[0] += keeps
         kept[1] += 1
@@ -66,20 +66,20 @@ def gleu(sources, hypotheses, references, order=4):
         hypothesis_length = reference_length = 0
         matches = [0] * order
         totals = [0] * order
-        for source, hypothesis, refs in zip(sources, hypotheses, references):
-            source_tokens, hypothesis_tokens, reference_tokens = source.split(), hypothesis.split(), refs[index].split()
+        for source, hypothesis, case_references in zip(sources, hypotheses, references, strict=True):
+            source_tokens, hypothesis_tokens, reference_tokens = source.split(), hypothesis.split(), case_references[index].split()
             hypothesis_length += len(hypothesis_tokens)
             reference_length += len(reference_tokens)
             for n in range(1, order + 1):
-                h, s, r = ngrams(hypothesis_tokens, n), ngrams(source_tokens, n), ngrams(reference_tokens, n)
-                source_not_reference = s - r
-                penalty = sum((h & source_not_reference).values())
-                matches[n - 1] += max(0, sum((h & r).values()) - penalty)
-                totals[n - 1] += max(1, sum(h.values()))
+                hypothesis_grams, source_grams, reference_grams = (
+                    ngrams(hypothesis_tokens, n), ngrams(source_tokens, n), ngrams(reference_tokens, n))
+                penalty = sum((hypothesis_grams & (source_grams - reference_grams)).values())
+                matches[n - 1] += max(0, sum((hypothesis_grams & reference_grams).values()) - penalty)
+                totals[n - 1] += max(0, len(hypothesis_tokens) - n + 1)
         if min(matches) == 0:
             scores.append(0.0)
             continue
-        log_precision = sum(math.log(m / t) for m, t in zip(matches, totals)) / order
+        log_precision = sum(math.log(match / total) for match, total in zip(matches, totals)) / order
         brevity = min(0.0, 1 - reference_length / max(1, hypothesis_length))
         scores.append(math.exp(brevity + log_precision))
     return 100 * sum(scores) / len(scores)

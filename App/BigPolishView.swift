@@ -29,14 +29,18 @@ struct BigPolishView: View {
                     Section("Your text") {
                         Text(before).foregroundStyle(.secondary)
                     }
-                case .sentToKeyboard(let before, let after):
+                case .sentToKeyboard(let before, let result):
                     Section {
                         Text("Done. Tap ◀ in the top-left corner to go back. The keyboard puts it in your text box.")
                             .font(.headline)
                             .accessibilityIdentifier("bigPolishDone")
                     }
-                    Section("Polished") {
-                        Text(after).textSelection(.enabled)
+                    Section {
+                        Text(result.text).textSelection(.enabled)
+                    } header: {
+                        Text("Polished")
+                    } footer: {
+                        NamesKeptNote(pieces: result.piecesWithNamesKept)
                     }
                     Section("Before") {
                         Text(before).foregroundStyle(.secondary).textSelection(.enabled)
@@ -63,61 +67,93 @@ struct BigPolishView: View {
     }
 }
 
-/// Settings for Big Polish: download or remove the model, and a box to try it in.
+/// Says when the regular Polish cleaned part of the text because Big Polish
+/// changed a name there; empty when Big Polish did it all.
+struct NamesKeptNote: View {
+    let pieces: Int
+
+    var body: some View {
+        if pieces > 0 {
+            Text(pieces == 1
+                 ? "Big Polish changed a name in one part, so regular Polish cleaned that part instead."
+                 : "Big Polish changed a name in \(pieces) parts, so regular Polish cleaned those parts instead.")
+        }
+    }
+}
+
+/// Settings for Big Polish: download or remove the model, and a box to try it.
 struct BigPolishSettings: View {
     let model: AppModel
     @AppStorage("bigPolishTryText") private var tryText = ""
-    @State private var result: String?
-    @State private var isPolishing = false
-    @State private var seconds: Double?
 
     var body: some View {
         Section {
-            switch model.bigPolishModel {
-            case .ready:
-                StatusLine(title: BigPolish.modelName, status: "Ready", systemImage: "checkmark.circle.fill", tint: .green)
-                TextEditor(text: $tryText)
-                    .frame(minHeight: 100)
-                    .accessibilityIdentifier("bigPolishTryField")
-                Button {
-                    polish()
-                } label: {
-                    if isPolishing {
-                        HStack { ProgressView(); Text("Polishing…") }
-                    } else {
-                        Label("Big Polish this text", systemImage: "wand.and.stars.inverse")
-                    }
-                }
-                .disabled(isPolishing || tryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityIdentifier("bigPolishTryButton")
-                if let result {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(result).textSelection(.enabled)
-                            .accessibilityIdentifier("bigPolishTryResult")
-                        if let seconds {
-                            Text(String(format: "%.1f seconds", seconds))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                Button("Remove Big Polish", role: .destructive) { model.removeBigPolish() }
-            case .downloading(let fraction):
-                ProgressView(value: fraction) {
-                    Text("Downloading \(BigPolish.modelName)…")
-                }
-            case .checking, .preparing:
-                HStack { ProgressView(); Text("Checking the download…") }
-            case .failed(let message):
-                Text(message).foregroundStyle(.red)
-                downloadButton
-            case .waiting:
-                downloadButton
+            if !BigPolish.isAvailable {
+                Text(BigPolish.Failure.unavailable.localizedDescription)
+                    .foregroundStyle(.secondary)
+            } else {
+                modelRows
             }
         } header: {
             Text("Big Polish")
         } footer: {
             Text("A much bigger model that also rewrites awkward sentences. It runs in the SimplePolish app, not the keyboard: the keyboard's Big Polish button opens the app, polishes the whole text box, and you tap ◀ to go back. Takes a few seconds.")
+        }
+    }
+
+    @ViewBuilder
+    private var modelRows: some View {
+        switch model.bigPolishModel {
+        case .ready:
+            StatusLine(title: BigPolish.modelName, status: "Ready", systemImage: "checkmark.circle.fill", tint: .green)
+            TextEditor(text: $tryText)
+                .frame(minHeight: 100)
+                .accessibilityIdentifier("bigPolishTryField")
+            Button {
+                model.tryBigPolish(tryText)
+            } label: {
+                if model.bigPolishTry == .working {
+                    HStack { ProgressView(); Text("Polishing…") }
+                } else {
+                    Label("Big Polish this text", systemImage: "wand.and.stars.inverse")
+                }
+            }
+            .disabled(model.bigPolishTry == .working || tryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityIdentifier("bigPolishTryButton")
+            tryResult
+            Button("Remove Big Polish", role: .destructive) { model.removeBigPolish() }
+        case .downloading(let fraction):
+            ProgressView(value: fraction) {
+                Text("Downloading \(BigPolish.modelName)…")
+            }
+        case .checking, .preparing:
+            HStack { ProgressView(); Text("Checking the download…") }
+        case .failed(let message):
+            Text(message).foregroundStyle(.red)
+            downloadButton
+        case .waiting:
+            downloadButton
+        }
+    }
+
+    @ViewBuilder
+    private var tryResult: some View {
+        switch model.bigPolishTry {
+        case .done(let result, let seconds):
+            VStack(alignment: .leading, spacing: 6) {
+                Text(result.text).textSelection(.enabled)
+                    .accessibilityIdentifier("bigPolishTryResult")
+                NamesKeptNote(pieces: result.piecesWithNamesKept)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(String(format: "%.1f seconds", seconds))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        case .failed(let message):
+            Text(message).foregroundStyle(.red)
+        case .idle, .working:
+            EmptyView()
         }
     }
 
@@ -128,20 +164,5 @@ struct BigPolishSettings: View {
             Label("Download \(BigPolish.modelName) · \(BigPolish.sizeLabel)", systemImage: "arrow.down.circle")
         }
         .accessibilityIdentifier("bigPolishDownload")
-    }
-
-    private func polish() {
-        isPolishing = true
-        result = nil
-        let started = Date()
-        Task {
-            do {
-                result = try await model.bigPolishInApp(tryText)
-            } catch {
-                result = error.localizedDescription
-            }
-            seconds = Date().timeIntervalSince(started)
-            isPolishing = false
-        }
     }
 }

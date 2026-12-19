@@ -7,7 +7,8 @@ Usage:
 
 Each case file is a JSON list of objects with an "input" field. Writes
 OUT_DIR/NAME.json, a list of outputs in case order. A file that already
-exists is skipped, so a rerun picks up where a lost box stopped.
+exists is skipped, and a set's finished chunks are kept in NAME.partial.json,
+so a rerun picks up where a lost box stopped.
 """
 import argparse
 import concurrent.futures
@@ -53,13 +54,18 @@ def main():
             continue
         cases = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
         started = time.time()
-        outputs = []
+        # Finished chunks are kept in a partial file that box.sh copies to S3, so
+        # a lost Spot box redoes at most one chunk.
+        partial = out / f"{name}.partial.json"
+        outputs = json.loads(partial.read_text(encoding="utf-8")) if partial.exists() else []
         with concurrent.futures.ThreadPoolExecutor(arguments.parallel) as pool:
-            for start in range(0, len(cases), 500):
+            for start in range(len(outputs), len(cases), 500):
                 chunk = cases[start:start + 500]
                 outputs += pool.map(lambda case: polish(arguments.server, case["input"]), chunk)
+                partial.write_text(json.dumps(outputs, ensure_ascii=False), encoding="utf-8")
                 print(f"{name}: {len(outputs)}/{len(cases)} after {time.time() - started:.0f}s", flush=True)
         target.write_text(json.dumps(outputs, indent=1, ensure_ascii=False), encoding="utf-8")
+        partial.unlink()
         print(f"{name}: {len(cases)} cases in {time.time() - started:.0f}s", flush=True)
 
 

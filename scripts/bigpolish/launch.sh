@@ -16,8 +16,10 @@ aws s3 cp "$here/evaluate.py" "$store/code/evaluate.py" --only-show-errors
 aws s3 cp "$here/prompt.txt" "$store/code/prompt.txt" --only-show-errors
 aws s3 sync "$cases_dir" "$store/code/cases" --only-show-errors
 
+# Escaped for sed: model URLs may contain & or |.
+models=$(printf '%s' "$*" | sed -e 's/[&|\\]/\\&/g')
 user_data=$(sed -e "s|__STORE__|$store|" -e "s|__DEADLINE__|$deadline|" \
-  -e "s|__LLAMA_TAG__|${LLAMA_TAG:-b13468}|" -e "s|__MODELS__|$*|" "$here/box.sh" | base64 | tr -d '\n')
+  -e "s|__LLAMA_TAG__|${LLAMA_TAG:-b13468}|" -e "s|__MODELS__|$models|" "$here/box.sh" | base64 | tr -d '\n')
 image=$(aws ssm get-parameter --region $region --query Parameter.Value --output text \
   --name /aws/service/deeplearning/ami/x86_64/base-oss-nvidia-driver-gpu-ubuntu-24.04/latest/ami-id)
 template=$(aws ec2 create-launch-template --region $region --launch-template-name "simplepolish-bigpolish-$run-$deadline" \

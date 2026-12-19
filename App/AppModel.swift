@@ -53,9 +53,19 @@ final class AppModel {
         case idle
         case working(before: String)
         /// The keyboard swaps the text in once the person goes back.
-        case sentToKeyboard(before: String, after: String)
+        case sentToKeyboard(before: String, result: BigPolishEngine.Result)
         case failed(String)
     }
+
+    /// The Settings box's Big Polish: running, or its last result and time.
+    enum BigPolishTry: Equatable {
+        case idle
+        case working
+        case done(BigPolishEngine.Result, seconds: Double)
+        case failed(String)
+    }
+
+    private(set) var bigPolishTry: BigPolishTry = .idle
 
     // MARK: - Setup
 
@@ -249,14 +259,15 @@ final class AppModel {
     func appWillLeaveFront() {
         cleaningTask?.cancel()
         cleaningTask = nil
-        if bigPolishTask != nil {
-            bigPolishTask?.cancel()
-            bigPolishTask = nil
-            if var job = AppGroup.BigPolishJob.current(), job.after == nil {
+        if let bigPolishTask {
+            bigPolishTask.cancel()
+            self.bigPolishTask = nil
+            if case .working = bigPolish, var job = AppGroup.BigPolishJob.current(), job.after == nil {
                 job.failure = "Big Polish stopped because you left SimplePolish before it finished. Nothing was changed."
                 AppGroup.BigPolishJob.save(job)
             }
             bigPolish = .idle
+            if bigPolishTry == .working { bigPolishTry = .failed("Stopped because you left SimplePolish.") }
         }
         Task { await BigPolishEngine.shared.unload() }
     }
@@ -265,6 +276,7 @@ final class AppModel {
 
     /// Downloads the Big Polish model, which is only fetched when asked for.
     func downloadBigPolish() {
+        guard BigPolish.isAvailable else { return }
         if case .downloading = bigPolishModel { return }
         if bigPolishModel == .checking { return }
         bigPolishModel = .downloading(0)
@@ -289,9 +301,14 @@ final class AppModel {
     }
 
     func removeBigPolish() {
-        BigPolish.remove()
-        AppGroup.BigPolishInstalled.value = false
-        bigPolishModel = .waiting
+        do {
+            try BigPolish.remove()
+            AppGroup.BigPolishInstalled.value = false
+            bigPolishModel = .waiting
+        } catch {
+            EventLog.write("big polish remove failed \(error.localizedDescription)")
+            bigPolishModel = .failed("Couldn't remove Big Polish: \(error.localizedDescription)")
+        }
     }
 
     /// The keyboard's Big Polish button opened the app with the text box's text waiting.
@@ -307,29 +324,42 @@ final class AppModel {
         EventLog.write("big polish for keyboard chars=\(job.before.count)")
         bigPolish = .working(before: job.before)
         bigPolishTask = Task {
-            defer { bigPolishTask = nil }
             do {
-                let after = try await BigPolishEngine.shared.polish(job.before)
+                let result = try await BigPolishEngine.shared.polish(job.before)
                 try Task.checkCancellation()
-                job.after = after
+                job.after = result.text
+                job.piecesWithNamesKept = result.piecesWithNamesKept
                 AppGroup.BigPolishJob.save(job)
-                bigPolish = .sentToKeyboard(before: job.before, after: after)
-            } catch is CancellationError {
-                return
+                bigPolish = .sentToKeyboard(before: job.before, result: result)
             } catch {
+                // Leaving the app cancels the run; appWillLeaveFront has already said so.
+                guard !Task.isCancelled else { return }
                 job.failure = error.localizedDescription
                 AppGroup.BigPolishJob.save(job)
                 bigPolish = .failed(error.localizedDescription)
             }
+            bigPolishTask = nil
         }
     }
 
-    /// Polishes text typed in the app's Try box; it isn't sent to the keyboard.
-    func bigPolishInApp(_ text: String) async throws -> String {
-        let after = try await BigPolishEngine.shared.polish(text)
-        History.add(History.Entry(id: UUID(), date: Date(), kind: .bigPolish, before: text, after: after))
-        history = History.load()
-        return after
+    /// Polishes text typed in Settings' Big Polish box; it isn't sent to the keyboard.
+    func tryBigPolish(_ text: String) {
+        guard bigPolishTask == nil else { return }
+        bigPolishTry = .working
+        let started = Date()
+        bigPolishTask = Task {
+            do {
+                let result = try await BigPolishEngine.shared.polish(text)
+                try Task.checkCancellation()
+                History.add(History.Entry(id: UUID(), date: Date(), kind: .bigPolish, before: text, after: result.text))
+                history = History.load()
+                bigPolishTry = .done(result, seconds: Date().timeIntervalSince(started))
+            } catch {
+                guard !Task.isCancelled else { return }
+                bigPolishTry = .failed(error.localizedDescription)
+            }
+            bigPolishTask = nil
+        }
     }
 
     func dismissBigPolish() {
