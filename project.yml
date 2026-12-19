@@ -39,6 +39,9 @@ targets:
             CFBundleURLSchemes:
               - simplepolish
         UILaunchScreen: {}
+        # Big Polish: an audio session keeps the app running behind other apps, so the keyboard needn't switch to it.
+        UIBackgroundModes:
+          - audio
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
     sources:

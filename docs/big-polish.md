@@ -3,9 +3,12 @@
 Big Polish is an optional, much larger cleanup model for iPhone. It also rewrites
 awkward sentences, which the keyboard's own model (SimplePolish v10, an edit
 tagger) can't do. It runs in the SimplePolish app, not the keyboard: a keyboard
-can't hold a multi-gigabyte model. The keyboard's Big Polish button reads the
-whole text box and opens the app, the app polishes it on the GPU, and when you
-tap ◀ to go back the keyboard swaps in the result.
+can't hold a multi-gigabyte model. Once SimplePolish has been opened, it stays
+running behind other apps for 30 minutes, the way dictation keyboards keep
+their app alive, and the keyboard's Big Polish works in place: it hands the
+text box's text to the running app and swaps the result in without leaving.
+If the app isn't running, Big Polish opens it, and the keyboard swaps the
+result in when you tap ◀ to go back.
 
 It uses **Gemma 4 E4B** (Unsloth's Q4_K_M GGUF, 5.0 GB) through llama.cpp
 b13468, with the prompt in [scripts/bigpolish/prompt.txt](../scripts/bigpolish/prompt.txt).
@@ -28,6 +31,28 @@ from the prompt in one step ("prompt lookup"); for E4B that wrote 159 tokens in
 90 steps. Qwen3.5 has recurrent layers that can't be rolled back, so it can't use
 this. Copying the weights into the app's memory instead of memory-mapping them
 was not faster.
+
+## Running in place
+
+Measured on an iPhone Air with iOS 27.2:
+
+- **Inside the keyboard: not possible.** iOS stops a keyboard at about 177 MB
+  (the keyboard's own log shows about 163 MB free). Loading Gemma 4 E4B took the
+  process from 44 MB to 225 MB, even with 16-token GPU batches, an 8-bit
+  attention cache and no weight repacking, and a long answer reached 658 MB.
+- **In the app, behind another app: works, on the GPU.** Apple's forums say
+  iPhones can't use the GPU in the background (iOS 26). On iOS 27.2, an app kept
+  running by an audio session could: the 58-word paragraph took 4.1 s on the GPU
+  in the background (3.7 s in front), against 19.8 s on the CPU.
+
+So `BigPolishKeepAlive` plays silence, mixed with other audio, while the app is
+in the background, notes a heartbeat in the App Group every second, and takes
+requests the keyboard posts as a Darwin notification. It loads the model as
+soon as it starts, so the first Big Polish doesn't wait for it; it stops after
+30 minutes without a Big Polish, and the model's memory goes with it. The UI
+tests `test6` (in place, SimplePolish never comes to the front) and `test6b`
+(app not running: it opens, and the result goes in on the way back) cover both
+paths in Safari.
 
 ## Quality
 

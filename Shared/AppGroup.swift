@@ -60,21 +60,53 @@ enum AppGroup {
         }
     }
 
-    /// Opened by the keyboard's Big Polish button: the app runs the big model,
-    /// which is far too large for a keyboard, on the text left in `BigPolishJob`.
+    /// Opened by the keyboard's Big Polish button when the app isn't running: the
+    /// app runs the big model, which is far too large for a keyboard, on the text
+    /// left in `BigPolishJob`.
     static let bigPolishURL = URL(string: "simplepolish://bigpolish")!
 
+    /// Posted by the keyboard when it leaves a Big Polish for an app that is
+    /// already running behind it (`BigPolishService.isRunning`).
+    static let bigPolishRequestNotification = "com.jonclegg.SimplePolish.bigPolishRequest"
+
+    static func postDarwinNotification(_ name: String) {
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName(name as CFString), nil, nil, true)
+    }
+
+    /// While the app is kept running in the background for Big Polish, it notes
+    /// the time every second; the keyboard hands it work only while that's fresh.
+    enum BigPolishService {
+        private static let key = "bigPolishServiceBeat"
+
+        static func beat() {
+            defaults.set(Date(), forKey: key)
+        }
+
+        static func stop() {
+            defaults.removeObject(forKey: key)
+        }
+
+        static var isRunning: Bool {
+            guard let beat = defaults.object(forKey: key) as? Date else { return false }
+            return Date().timeIntervalSince(beat) < 3
+        }
+    }
+
     /// One Big Polish handed from the keyboard to the app and back. The keyboard
-    /// writes the text box's whole text; the app adds the polished text; the
-    /// keyboard swaps it in once the text box still holds exactly what was read.
+    /// writes the text box's whole text; the app marks it accepted and adds the
+    /// polished text; the keyboard swaps it in, waiting in place when the app was
+    /// already running, or once the person comes back from the app.
     enum BigPolishJob {
         struct Value: Codable, Equatable {
             let id: UUID
             let date: Date
             let before: String
+            /// When the app took the job, so it runs once and the keyboard knows the app is on it.
+            var acceptedAt: Date?
             var after: String?
             /// How many pieces the regular Polish cleaned because Big Polish changed a name.
-            var piecesWithNamesKept = 0
+            var piecesWithNamesKept: Int?
             var failure: String?
         }
 
@@ -95,8 +127,12 @@ enum AppGroup {
 
         static func current() -> Value? {
             guard let data = defaults.data(forKey: key) else { return nil }
-            // Written only by this app and its keyboard, which ship together.
-            let value = try! JSONDecoder().decode(Value.self, from: data)
+            // A job saved by an earlier build may not read; it's dropped, not typed.
+            guard let value = try? JSONDecoder().decode(Value.self, from: data) else {
+                EventLog.write("big polish job unreadable, dropped")
+                clear()
+                return nil
+            }
             guard Date().timeIntervalSince(value.date) < lifetime else {
                 clear()
                 return nil

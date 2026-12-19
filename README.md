@@ -35,8 +35,10 @@ paragraph breaks.
 **🪄 Big Polish (iPhone, optional).** A much bigger model (Gemma 4 E4B, 5 GB
 download in Settings) that also rewrites awkward sentences while keeping names
 like Opus, Figma or Siobhan exactly as written. It's too big for a keyboard, so
-the keyboard's Big Polish button hands your text to the SimplePolish app, which
-polishes it in a few seconds; tap ◀ to go back and the keyboard puts it in.
+it runs in the SimplePolish app, which stays running in the background for 30
+minutes after you open it: the keyboard's Big Polish button then rewrites your
+text in place in a few seconds. If the app isn't running, it opens, and the
+keyboard puts the result in when you tap ◀ to go back.
 How it was chosen: [docs/big-polish.md](docs/big-polish.md).
 
 ## Two apps, one brain

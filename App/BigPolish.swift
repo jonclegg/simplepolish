@@ -315,6 +315,19 @@ actor BigPolishEngine {
     }
     #endif
 
+    /// Loads the model ahead of the first request, so the first Big Polish
+    /// doesn't wait ~5 s for it. A failure here shows on that first request.
+    func preload() {
+        #if canImport(llama) && !targetEnvironment(simulator)
+        guard BigPolish.isInstalled, runner == nil else { return }
+        do {
+            _ = try loadedRunner()
+        } catch {
+            EventLog.write("big polish preload failed: \(error.localizedDescription)")
+        }
+        #endif
+    }
+
     /// Frees the model's memory, for when the app leaves the front.
     func unload() {
         #if canImport(llama) && !targetEnvironment(simulator)

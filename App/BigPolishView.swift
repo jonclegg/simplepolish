@@ -97,7 +97,7 @@ struct BigPolishSettings: View {
         } header: {
             Text("Big Polish")
         } footer: {
-            Text("A much bigger model that also rewrites awkward sentences. It runs in the SimplePolish app, not the keyboard: the keyboard's Big Polish button opens the app, polishes the whole text box, and you tap ◀ to go back. Takes a few seconds.")
+            Text("A much bigger model that also rewrites awkward sentences. It runs in the SimplePolish app, not the keyboard. After you open SimplePolish, it stays ready behind your other apps for 30 minutes, so the keyboard's Big Polish works right where you're typing. If it isn't ready, Big Polish opens SimplePolish; tap ◀ to go back. Takes a few seconds.")
         }
     }
 

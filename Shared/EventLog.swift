@@ -45,7 +45,7 @@ enum EventLog {
     }
 
     /// The process high-water mark includes temporary allocations between log entries.
-    private static func memoryUsage() -> String {
+    static func memoryUsage() -> String {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let result = withUnsafeMutablePointer(to: &info) {

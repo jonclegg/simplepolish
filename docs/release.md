@@ -4,26 +4,32 @@
 
 - **For users:** iPhone only. Settings gains **Big Polish**: download
   Gemma 4 E4B (5.0 GB, from Hugging Face, pinned to one commit and checked
-  against its SHA-256) and a box to try it. Once downloaded, the keyboard shows
-  a **Big Polish** button: it reads the whole text box, opens SimplePolish,
-  which rewrites it on the GPU (about 2.4–4.2 s for a 21-word message, 4–5 s for a
-  58-word paragraph, 11–12 s for 135 words on an iPhone Air), and when you tap ◀
-  the keyboard swaps in the result if the text box hasn't changed; otherwise
-  the result is in History. Big Polish fixes spelling and grammar like Polish
-  and also rewords awkward sentences: 64.5 GLEU on JFLEG versus 59.7 for v10.
-  It kept names exactly in 102 of 103 test sentences (v10: 100), including
-  Opus, Sonnet, Siobhan and Calendly; an answer that adds or drops a name is
-  replaced by the regular Polish for that piece, and the app and keyboard say
-  so. It is a little worse than
-  Polish at leaving already-correct text alone (91.8% vs 98.4%). Polish, Record
-  and the keyboard's memory use are unchanged. Comparison with Gemma 4 12B,
-  Qwen3.5 4B and v10: [docs/big-polish.md](big-polish.md).
+  against its SHA-256), plus a box to try it. The keyboard then shows a **Big
+  Polish** button that rewrites the whole text box, fixing spelling and grammar
+  like Polish and also rewording awkward sentences.
+  - **In place:** after you open SimplePolish it stays running behind other
+    apps for 30 minutes, kept alive by a silent audio session like dictation
+    keyboards. Big Polish then rewrites the text right where you are, with no
+    app switch. Keeping the app running costs some battery.
+  - **When SimplePolish isn't running:** Big Polish opens it, and the keyboard
+    swaps the result in when you tap ◀, if the text box hasn't changed;
+    otherwise the result is in History.
+  - **Speed on an iPhone Air:** about 2.4 s for a 21-word message, 3.7 s for a
+    58-word paragraph and 10.3 s for 135 words, the same in the background.
+  - **Quality:** 64.5 GLEU on JFLEG, the awkward-sentence test, against 59.7 for
+    v10. It kept names exactly in 102 of 103 test sentences (v10: 100), including
+    Opus, Sonnet, Siobhan and Calendly. An answer that adds or drops a name is
+    replaced by the regular Polish for that piece, and the app and keyboard say
+    so. It is a little worse than Polish at leaving already-correct text alone
+    (91.8% against 98.4%).
+  - **Unchanged:** Polish, Record and the keyboard's memory use. Comparison with
+    Gemma 4 12B, Qwen3.5 4B and v10: [docs/big-polish.md](big-polish.md).
 - **Operator:** run `xcodegen generate` in the repo root. The app now links
   llama.cpp b13468 (`Packages/LlamaCpp`, repackaged with an empty Simulator
   placeholder by `scripts/bigpolish/package-llama.sh` and hosted at
   `https://d36t08oi3ecji2.cloudfront.net/frameworks/llama-b13468-ios-simplaceholder.xcframework.zip`)
   and carries the `com.apple.developer.kernel.increased-memory-limit`
-  entitlement. Big Polish is compiled out of Simulator builds. No model upload:
+  entitlement and the `audio` background mode. Big Polish is compiled out of Simulator builds. No model upload:
   the app downloads the GGUF from Hugging Face.
 - **Cost and licences:** model comparison on AWS Spot GPUs (g6.2xlarge and
   g4dn) cost under $2; every box powered itself off and no launch templates

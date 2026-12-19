@@ -4,8 +4,10 @@ import llama
 
 /// One GGUF chat model loaded through llama.cpp on the GPU, answering with greedy decoding.
 ///
-/// Big Polish runs only in the app, never the keyboard, so this is set up for
-/// speed rather than a small footprint: the weights are memory-mapped (clean
+/// Big Polish runs only in the app, never the keyboard: a keyboard is stopped
+/// at about 177 MB, and loading Gemma 4 E4B alone took 180 MB even with small
+/// GPU batches and an 8-bit cache (iPhone Air). So this is set up for speed
+/// rather than a small footprint: the weights are memory-mapped (clean
 /// file pages iOS can drop and read back, not counted as the app's own
 /// memory), and prompts are prefilled 512 tokens at a time.
 ///
@@ -99,8 +101,8 @@ final class LlamaRunner {
         // Gemma's sliding-window layers otherwise keep only the window, and a
         // rejected look-ahead could have overwritten cells still in it.
         params.swa_full = true
-        params.n_threads = 4
-        params.n_threads_batch = 4
+        params.n_threads = Int32(ProcessInfo.processInfo.activeProcessorCount)
+        params.n_threads_batch = Int32(ProcessInfo.processInfo.activeProcessorCount)
         params.no_perf = true
         guard let context = llama_init_from_model(model, params) else { throw Failure.context }
         defer { llama_free(context) }
