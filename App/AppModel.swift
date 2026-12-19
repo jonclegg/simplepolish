@@ -372,6 +372,25 @@ final class AppModel {
             bigPolishTask = nil
             runWaitingKeyboardJob()
         }
+        watchForAbandonment(of: job.id)
+    }
+
+    /// A keyboard that gives up takes its job back; the run for it then stops,
+    /// so a retry right after isn't kept waiting behind it.
+    private func watchForAbandonment(of id: UUID) {
+        guard let running = bigPolishTask else { return }
+        Task {
+            while bigPolishTask == running {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard bigPolishTask == running, AppGroup.BigPolishJob.current()?.id != id else { continue }
+                EventLog.write("big polish job abandoned by the keyboard, stopping it")
+                running.cancel()
+                bigPolishTask = nil
+                if case .working = bigPolish { bigPolish = .idle }
+                runWaitingKeyboardJob()
+                return
+            }
+        }
     }
 
     /// Saves a finished job only if the keyboard is still waiting for that one:
@@ -396,9 +415,10 @@ final class AppModel {
         bigPolishTask.cancel()
         self.bigPolishTask = nil
         if var job = AppGroup.BigPolishJob.current(), job.acceptedAt != nil, job.after == nil {
-            job.failure = "SimplePolish stopped running in the background. Nothing was changed; try again."
+            job.failure = AppGroup.BigPolishService.stoppedMessage
             AppGroup.BigPolishJob.save(job)
         }
+        if case .working = bigPolish { bigPolish = .failed(AppGroup.BigPolishService.stoppedMessage) }
         if bigPolishTry == .working { bigPolishTry = .failed("Stopped because SimplePolish stopped running in the background.") }
     }
 

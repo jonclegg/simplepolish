@@ -54,7 +54,7 @@ final class BigPolishKeepAlive {
         idleDeadline = .now + Self.idleLimit
         guard !isRunning else { return }
         do {
-            try startAudio()
+            if !isPausedForRecording { try startAudio() }
         } catch {
             EventLog.write("big polish keep-alive could not start audio: \(error.localizedDescription)")
             return
@@ -67,9 +67,9 @@ final class BigPolishKeepAlive {
         EventLog.write("big polish keep-alive started")
     }
 
-    /// Recording switches the audio session to record; the silence must not take it back meanwhile.
+    /// Recording switches the audio session to record; the silence must not take
+    /// it back meanwhile, whether the keep-alive is running yet or starts during it.
     func pauseForRecording() {
-        guard isRunning else { return }
         isPausedForRecording = true
         engine?.stop()
         engine = nil
@@ -77,15 +77,15 @@ final class BigPolishKeepAlive {
 
     /// Recording turns the audio session off when done; this puts the silence back.
     func resumeAfterRecording() {
-        guard isRunning else { return }
         isPausedForRecording = false
+        guard isRunning else { return }
+        idleDeadline = max(idleDeadline, .now + .seconds(60))
         restartAudio()
     }
 
     func stop() {
         guard isRunning else { return }
         isRunning = false
-        isPausedForRecording = false
         heartbeat?.invalidate()
         heartbeat = nil
         engine?.stop()
@@ -97,17 +97,25 @@ final class BigPolishKeepAlive {
             EventLog.write("big polish keep-alive could not turn off audio: \(error.localizedDescription)")
         }
         onStop?()
+        Task { await BigPolishEngine.shared.unload() }
         EventLog.write("big polish keep-alive stopped")
     }
 
+    /// Only a request counts as use: the keyboard appearing (a warm-up) doesn't
+    /// extend the 30 minutes.
     private func notificationArrived(isRequest: Bool) {
         guard isRunning else { return }
-        idleDeadline = .now + Self.idleLimit
-        if isRequest { onRequest?() } else { onWarmUp?() }
+        if isRequest {
+            idleDeadline = .now + Self.idleLimit
+            onRequest?()
+        } else {
+            onWarmUp?()
+        }
     }
 
     private func tick() {
-        guard ContinuousClock.now < idleDeadline else { return stop() }
+        // Stopping mid-recording would turn the audio session off under the microphone.
+        guard isPausedForRecording || ContinuousClock.now < idleDeadline else { return stop() }
         if !isPausedForRecording, engine?.isRunning != true { restartAudio() }
         if isRunning { AppGroup.BigPolishService.beat() }
     }

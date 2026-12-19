@@ -353,7 +353,7 @@ final class KeyboardModel {
             case .couldNotOpenApp: "Couldn't open SimplePolish. Open it from the Home Screen and try again."
             case .textChanged: "The text changed, so Big Polish didn't replace it. The result is in SimplePolish's History."
             case .jobLost: "Big Polish lost track of this one. Nothing was changed; try again."
-            case .appStopped: "SimplePolish stopped running in the background. Nothing was changed; try again."
+            case .appStopped: AppGroup.BigPolishService.stoppedMessage
             case .appFailed(let message): message
             }
         }

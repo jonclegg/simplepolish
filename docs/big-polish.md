@@ -51,7 +51,8 @@ requests the keyboard posts as a Darwin notification. The keyboard also posts a
 warm-up as it appears, so the model (about 5 s to load) is ready by the time Big
 Polish is tapped, and isn't held in memory when the keyboard isn't used. The
 keep-alive pauses while Record uses the microphone, and stops after 30 minutes
-without a Big Polish; a run still going then is stopped and the keyboard told.
+without a Big Polish (the keyboard appearing doesn't count), unloading the
+model; a run still going then is stopped and the keyboard told.
 The keyboard gives up if the app's heartbeat stops mid-job, and when it gives
 up for any reason it takes the job back, so the text never changes afterwards. The UI
 tests `test6` (in place, SimplePolish never comes to the front) and `test6b`

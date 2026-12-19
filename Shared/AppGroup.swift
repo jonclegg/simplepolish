@@ -81,6 +81,8 @@ enum AppGroup {
     /// While the app is kept running in the background for Big Polish, it notes
     /// the time every second; the keyboard hands it work only while that's fresh.
     enum BigPolishService {
+        static let stoppedMessage = "SimplePolish stopped running in the background. Nothing was changed; try again."
+
         private static let key = "bigPolishServiceBeat"
 
         static func beat() {
