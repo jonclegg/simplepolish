@@ -62,6 +62,10 @@ struct ContentView: View {
         .fullScreenCover(isPresented: .constant(model.phase == .recording)) {
             RecordingView(model: model)
         }
+        .sheet(isPresented: .constant(model.bigPolish != .idle)) {
+            BigPolishView(model: model)
+                .interactiveDismissDisabled()
+        }
     }
 
     private var recordButton: some View {

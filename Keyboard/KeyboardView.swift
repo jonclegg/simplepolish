@@ -37,17 +37,34 @@ struct KeyboardView: View {
                     .opacity(model.job == .record ? 0.4 : 1)
             }
             .frame(maxHeight: .infinity)
-            Button(action: model.nextKeyboard) {
-                Label("Keyboard", systemImage: "globe")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 14)
-                    .frame(height: 32)
-                    .contentShape(Capsule())
+            HStack {
+                Button(action: model.nextKeyboard) {
+                    Label("Keyboard", systemImage: "globe")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .frame(height: 32)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(SquishStyle())
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Switch to your other keyboard")
+                .accessibilityIdentifier("keyboardNext")
+                if model.offersBigPolish {
+                    Spacer()
+                    Button(action: model.bigPolish) {
+                        Label("Big Polish", systemImage: "wand.and.stars.inverse")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .background(Capsule().fill(Color.purple.opacity(0.15)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(SquishStyle())
+                    .foregroundStyle(.purple)
+                    .opacity(model.isWorking ? 0.4 : 1)
+                    .accessibilityIdentifier("keyboardBigPolish")
+                }
             }
-            .buttonStyle(SquishStyle())
-            .foregroundStyle(.secondary)
-            .accessibilityLabel("Switch to your other keyboard")
-            .accessibilityIdentifier("keyboardNext")
         }
         .padding(.horizontal, 18)
         .padding(.top, 8)

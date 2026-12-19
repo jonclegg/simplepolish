@@ -60,6 +60,60 @@ enum AppGroup {
         }
     }
 
+    /// Opened by the keyboard's Big Polish button: the app runs the big model,
+    /// which is far too large for a keyboard, on the text left in `BigPolishJob`.
+    static let bigPolishURL = URL(string: "simplepolish://bigpolish")!
+
+    /// One Big Polish handed from the keyboard to the app and back. The keyboard
+    /// writes the text box's whole text; the app adds the polished text; the
+    /// keyboard swaps it in once the text box still holds exactly what was read.
+    enum BigPolishJob {
+        struct Value: Codable, Equatable {
+            let id: UUID
+            let date: Date
+            let before: String
+            var after: String?
+            var failure: String?
+        }
+
+        private static let key = "bigPolishJob"
+        /// A job left this long is from an earlier visit; it's dropped rather than typed.
+        private static let lifetime: TimeInterval = 10 * 60
+
+        static func start(_ text: String) -> Value {
+            let value = Value(id: UUID(), date: Date(), before: text)
+            save(value)
+            return value
+        }
+
+        static func save(_ value: Value) {
+            defaults.set(try? JSONEncoder().encode(value), forKey: key)
+        }
+
+        static func current() -> Value? {
+            guard let data = defaults.data(forKey: key),
+                  let value = try? JSONDecoder().decode(Value.self, from: data) else { return nil }
+            guard Date().timeIntervalSince(value.date) < lifetime else {
+                clear()
+                return nil
+            }
+            return value
+        }
+
+        static func clear() {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    /// Whether the app has the Big Polish model, so the keyboard shows its button.
+    enum BigPolishInstalled {
+        private static let key = "bigPolishInstalled"
+        static var value: Bool {
+            get { defaults.bool(forKey: key) }
+            set { defaults.set(newValue, forKey: key) }
+        }
+    }
+
     /// The keyboard notes each time it shows with Full Access, so the app can
     /// tell the keyboard is set up. Without Full Access it can't write here at all.
     enum KeyboardCheckIn {

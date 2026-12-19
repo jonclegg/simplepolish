@@ -8,6 +8,7 @@ enum History {
         enum Kind: String, Codable {
             case record
             case polish
+            case bigPolish
         }
 
         let id: UUID

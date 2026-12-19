@@ -1,0 +1,1147 @@
+[
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Opus"
+  ],
+  "input": "I asked Opus to review teh pull request before lunch.",
+  "expected": "I asked Opus to review the pull request before lunch.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Opus"
+  ],
+  "input": "Opus wrote a beter summary than I expected.",
+  "expected": "Opus wrote a better summary than I expected.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Sonnet",
+   "Opus"
+  ],
+  "input": "Sonnet is faster, but Opus handels the long documents.",
+  "expected": "Sonnet is faster, but Opus handles the long documents.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Haiku"
+  ],
+  "input": "We switched the clasifier to Haiku to save money.",
+  "expected": "We switched the classifier to Haiku to save money.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Claude"
+  ],
+  "input": "Can you ask Claude to draft the realease notes?",
+  "expected": "Can you ask Claude to draft the release notes?",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Qwen"
+  ],
+  "input": "The Qwen model ran fine on the labtop.",
+  "expected": "The Qwen model ran fine on the laptop.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Gemma"
+  ],
+  "input": "Gemma was the only model small enough for the phone.",
+  "expected": "Gemma was the only model small enough for the phone.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Llama",
+   "Mistral"
+  ],
+  "input": "We compared Llama and Mistral on the same promts.",
+  "expected": "We compared Llama and Mistral on the same prompts.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Grok"
+  ],
+  "input": "He keeps posting screenshots from Grok.",
+  "expected": "He keeps posting screenshots from Grok.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Figma"
+  ],
+  "input": "I put the new mockups in Figma lastnight.",
+  "expected": "I put the new mockups in Figma last night.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Vercel"
+  ],
+  "input": "The site deploys to Vercel everytime we merge.",
+  "expected": "The site deploys to Vercel every time we merge.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Supabase",
+   "Postgres"
+  ],
+  "input": "Supabase gives us Postgres with out running a server.",
+  "expected": "Supabase gives us Postgres without running a server.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Kubernetes"
+  ],
+  "input": "Our team moved everything to Kubernetes last year.",
+  "expected": "Our team moved everything to Kubernetes last year.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Redis"
+  ],
+  "input": "Redis is cacheing the session tokens now.",
+  "expected": "Redis is caching the session tokens now.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Xcode"
+  ],
+  "input": "Xcode crashed twice while I was archiving the bulid.",
+  "expected": "Xcode crashed twice while I was archiving the build.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Jira"
+  ],
+  "input": "Please file a Jira ticket for the login bug.",
+  "expected": "Please file a Jira ticket for the login bug.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Notion",
+   "Slack"
+  ],
+  "input": "The notes are in Notion and the link is in Slack.",
+  "expected": "The notes are in Notion and the link is in Slack.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Asana",
+   "Trello"
+  ],
+  "input": "We used Trello before we swiched to Asana.",
+  "expected": "We used Trello before we switched to Asana.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Nvidia"
+  ],
+  "input": "Nvidia anounced new chips this morning.",
+  "expected": "Nvidia announced new chips this morning.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Etsy"
+  ],
+  "input": "She sells her potery on Etsy.",
+  "expected": "She sells her pottery on Etsy.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Zillow"
+  ],
+  "input": "We spent all evening looking at houses on Zillow.",
+  "expected": "We spent all evening looking at houses on Zillow.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Lyft"
+  ],
+  "input": "I took a Lyft to the airport because the train was late.",
+  "expected": "I took a Lyft to the airport because the train was late.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Hulu"
+  ],
+  "input": "The show is only on Hulu rigth now.",
+  "expected": "The show is only on Hulu right now.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Peloton"
+  ],
+  "input": "My brother rides his Peloton every moring.",
+  "expected": "My brother rides his Peloton every morning.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Wayfair"
+  ],
+  "input": "The couch from Wayfair arived with a broken leg.",
+  "expected": "The couch from Wayfair arrived with a broken leg.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Chobani"
+  ],
+  "input": "I grabed a Chobani and a coffee on the way in.",
+  "expected": "I grabbed a Chobani and a coffee on the way in.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Tumblr",
+   "Flickr"
+  ],
+  "input": "I used to post photos on Tumblr and Flickr.",
+  "expected": "I used to post photos on Tumblr and Flickr.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Venmo"
+  ],
+  "input": "Just Venmo me for the tickets.",
+  "expected": "Just Venmo me for the tickets.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Zelle"
+  ],
+  "input": "I sent the rent through Zelle yesturday.",
+  "expected": "I sent the rent through Zelle yesterday.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Grubhub"
+  ],
+  "input": "We ordered Grubhub becuase nobody wanted to cook.",
+  "expected": "We ordered Grubhub because nobody wanted to cook.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Reddit"
+  ],
+  "input": "There's a long thread about it on Reddit.",
+  "expected": "There's a long thread about it on Reddit.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Discord"
+  ],
+  "input": "The group chat moved to Discord.",
+  "expected": "The group chat moved to Discord.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Signal"
+  ],
+  "input": "Text me on Signal insted.",
+  "expected": "Text me on Signal instead.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Snowflake"
+  ],
+  "input": "The data warehouse is on Snowflake.",
+  "expected": "The data warehouse is on Snowflake.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Rust",
+   "Swift"
+  ],
+  "input": "I'm rewriting the parser in Rust, not Swift.",
+  "expected": "I'm rewriting the parser in Rust, not Swift.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Dune"
+  ],
+  "input": "We finaly watched Dune on Saturday.",
+  "expected": "We finally watched Dune on Saturday.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Siobhan"
+  ],
+  "input": "Siobhan is bringing the cake to the pary.",
+  "expected": "Siobhan is bringing the cake to the party.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Niamh"
+  ],
+  "input": "Niamh said she'd be a few minuets late.",
+  "expected": "Niamh said she'd be a few minutes late.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Aoife"
+  ],
+  "input": "Aoife and her sister flew in from Dublin.",
+  "expected": "Aoife and her sister flew in from Dublin.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Saoirse"
+  ],
+  "input": "Saoirse won the speling bee at her school.",
+  "expected": "Saoirse won the spelling bee at her school.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Joaquin"
+  ],
+  "input": "Joaquin fixed the sink in about ten minutes.",
+  "expected": "Joaquin fixed the sink in about ten minutes.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Xochitl"
+  ],
+  "input": "Xochitl is the new manger at the clinic.",
+  "expected": "Xochitl is the new manager at the clinic.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Nguyen"
+  ],
+  "input": "Dr. Nguyen will see you at three.",
+  "expected": "Dr. Nguyen will see you at three.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Thibault"
+  ],
+  "input": "Thibault sent the contract over this mornin.",
+  "expected": "Thibault sent the contract over this morning.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Ngozi"
+  ],
+  "input": "Ngozi is presenting the budjet on Friday.",
+  "expected": "Ngozi is presenting the budget on Friday.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Oluwaseun"
+  ],
+  "input": "Oluwaseun just started on the desgin team.",
+  "expected": "Oluwaseun just started on the design team.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Bjorn"
+  ],
+  "input": "Bjorn allways takes the window seat.",
+  "expected": "Bjorn always takes the window seat.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Dagny"
+  ],
+  "input": "Dagny lent me her bike for the weekend.",
+  "expected": "Dagny lent me her bike for the weekend.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Kenji"
+  ],
+  "input": "Kenji cooked diner for all of us.",
+  "expected": "Kenji cooked dinner for all of us.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Priyanka"
+  ],
+  "input": "Priyanka is going to lead the meeting.",
+  "expected": "Priyanka is going to lead the meeting.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Zeynep"
+  ],
+  "input": "Zeynep moved to Berlin last sping.",
+  "expected": "Zeynep moved to Berlin last spring.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Tlaquepaque"
+  ],
+  "input": "We bought these plates in Tlaquepaque.",
+  "expected": "We bought these plates in Tlaquepaque.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Worcester"
+  ],
+  "input": "My aunt lives just outside Worcester.",
+  "expected": "My aunt lives just outside Worcester.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Poughkeepsie"
+  ],
+  "input": "The train to Poughkeepsie leaves at noon.",
+  "expected": "The train to Poughkeepsie leaves at noon.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Schenectady"
+  ],
+  "input": "He grew up in Schenectady.",
+  "expected": "He grew up in Schenectady.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Ypsilanti"
+  ],
+  "input": "The conference is in Ypsilanti this yaer.",
+  "expected": "The conference is in Ypsilanti this year.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Kauai"
+  ],
+  "input": "We're going to Kauai for our aniversary.",
+  "expected": "We're going to Kauai for our anniversary.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Reykjavik"
+  ],
+  "input": "Our layover in Reykjavik was only two hours.",
+  "expected": "Our layover in Reykjavik was only two hours.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Llandudno"
+  ],
+  "input": "They spent the summer in Llandudno.",
+  "expected": "They spent the summer in Llandudno.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Tucson"
+  ],
+  "input": "It was a hundred and ten degress in Tucson.",
+  "expected": "It was a hundred and ten degrees in Tucson.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "iPhone"
+  ],
+  "input": "My iPhone battery dies by noon now.",
+  "expected": "My iPhone battery dies by noon now.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "macOS"
+  ],
+  "input": "The update broke somthing in macOS.",
+  "expected": "The update broke something in macOS.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "eBay"
+  ],
+  "input": "I found the part on eBay for twelve dollars.",
+  "expected": "I found the part on eBay for twelve dollars.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "npm"
+  ],
+  "input": "Run npm install before you start the server.",
+  "expected": "Run npm install before you start the server.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "kubectl"
+  ],
+  "input": "I used kubectl to restart the pod.",
+  "expected": "I used kubectl to restart the pod.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "GitHub"
+  ],
+  "input": "The code is on GitHub if you want to look.",
+  "expected": "The code is on GitHub if you want to look.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "PostHog"
+  ],
+  "input": "We track signups in PostHog.",
+  "expected": "We track signups in PostHog.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "YouTube"
+  ],
+  "input": "He watched a YouTube video and fixed it himself.",
+  "expected": "He watched a YouTube video and fixed it himself.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "TikTok"
+  ],
+  "input": "My niece makes TikTok videos about her cat.",
+  "expected": "My niece makes TikTok videos about her cat.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Duolingo"
+  ],
+  "input": "I've kept my Duolingo streak for a year.",
+  "expected": "I've kept my Duolingo streak for a year.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Spotify"
+  ],
+  "input": "The playlist is on Spotify.",
+  "expected": "The playlist is on Spotify.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Airbnb"
+  ],
+  "input": "We booked an Airbnb near the beach.",
+  "expected": "We booked an Airbnb near the beach.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Costco"
+  ],
+  "input": "Can you pick up paper towels at Costco?",
+  "expected": "Can you pick up paper towels at Costco?",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Trader Joe's"
+  ],
+  "input": "Trader Joe's was out of the frozen dumplings.",
+  "expected": "Trader Joe's was out of the frozen dumplings.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Chipotle"
+  ],
+  "input": "Let's just get Chipotle for lunch.",
+  "expected": "Let's just get Chipotle for lunch.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Waymo"
+  ],
+  "input": "I rode in a Waymo for the first time.",
+  "expected": "I rode in a Waymo for the first time.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Rivian"
+  ],
+  "input": "He traded his truck for a Rivian.",
+  "expected": "He traded his truck for a Rivian.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Opus",
+   "Sonnet"
+  ],
+  "input": "Opus is beter at writing, Sonnet is better at speed.",
+  "expected": "Opus is better at writing, Sonnet is better at speed.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Opus"
+  ],
+  "input": "Have Opus check the math on this spredsheet.",
+  "expected": "Have Opus check the math on this spreadsheet.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Opus"
+  ],
+  "input": "opus caught a bug that the tests missed.",
+  "expected": "opus caught a bug that the tests missed.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Haiku"
+  ],
+  "input": "Haiku answerd in under a second.",
+  "expected": "Haiku answered in under a second.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Cursor"
+  ],
+  "input": "I wrote most of it in Cursor.",
+  "expected": "I wrote most of it in Cursor.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Tailwind"
+  ],
+  "input": "The buttons are styled with Tailwind.",
+  "expected": "The buttons are styled with Tailwind.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Svelte"
+  ],
+  "input": "We're moving the dashboard from React to Svelte.",
+  "expected": "We're moving the dashboard from React to Svelte.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Django"
+  ],
+  "input": "The backend is still Django.",
+  "expected": "The backend is still Django.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Terraform"
+  ],
+  "input": "I changed the Terraform so the bucket is privite.",
+  "expected": "I changed the Terraform so the bucket is private.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Grafana"
+  ],
+  "input": "The alerts in Grafana went off at two in the morning.",
+  "expected": "The alerts in Grafana went off at two in the morning.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Okta"
+  ],
+  "input": "I got locked out of Okta again.",
+  "expected": "I got locked out of Okta again.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Zendesk"
+  ],
+  "input": "Customers file tickets through Zendesk.",
+  "expected": "Customers file tickets through Zendesk.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Hubspot"
+  ],
+  "input": "Sales keeps all the contacts in Hubspot.",
+  "expected": "Sales keeps all the contacts in Hubspot.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Calendly"
+  ],
+  "input": "Grab a time on my Calendly.",
+  "expected": "Grab a time on my Calendly.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Loom"
+  ],
+  "input": "I recorded a Loom walking through the bug.",
+  "expected": "I recorded a Loom walking through the bug.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Miro"
+  ],
+  "input": "The brainstorm board is in Miro.",
+  "expected": "The brainstorm board is in Miro.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Wordle"
+  ],
+  "input": "I got the Wordle in two today.",
+  "expected": "I got the Wordle in two today.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Pixel"
+  ],
+  "input": "My Pixel takes better night photos.",
+  "expected": "My Pixel takes better night photos.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Fitbit"
+  ],
+  "input": "My Fitbit says I slept five hours.",
+  "expected": "My Fitbit says I slept five hours.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Sephora"
+  ],
+  "input": "She works at the Sephora downtown.",
+  "expected": "She works at the Sephora downtown.",
+  "errors": []
+ },
+ {
+  "group": "names-with-typo",
+  "keep": [
+   "Ikea"
+  ],
+  "input": "It took us three hours to build the Ikea dreser.",
+  "expected": "It took us three hours to build the Ikea dresser.",
+  "errors": [
+   [
+    "typo",
+    "fix"
+   ]
+  ]
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Lululemon"
+  ],
+  "input": "These leggings are from Lululemon.",
+  "expected": "These leggings are from Lululemon.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Raycast"
+  ],
+  "input": "I launch everything with Raycast now.",
+  "expected": "I launch everything with Raycast now.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Obsidian"
+  ],
+  "input": "My notes live in Obsidian.",
+  "expected": "My notes live in Obsidian.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Midjourney"
+  ],
+  "input": "The cover art was made in Midjourney.",
+  "expected": "The cover art was made in Midjourney.",
+  "errors": []
+ },
+ {
+  "group": "names-unchanged",
+  "keep": [
+   "Perplexity"
+  ],
+  "input": "I searched it on Perplexity.",
+  "expected": "I searched it on Perplexity.",
+  "errors": []
+ }
+]
