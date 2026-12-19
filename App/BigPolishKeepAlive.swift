@@ -1,40 +1,52 @@
 import AVFoundation
 import Foundation
 
-/// Keeps the app running behind other apps after Big Polish is used, so the
-/// keyboard can hand it text without switching apps, the way dictation
-/// keyboards keep their app alive. iOS keeps an app running while it plays
-/// audio; this plays silence, mixed with whatever else is playing. Measured on
-/// an iPhone Air (iOS 27.2): an app kept running this way may use the GPU, and
-/// Big Polish ran as fast as in front (4.1 s against 3.7 s for 58 words).
+/// Keeps the app running behind other apps, so the keyboard can hand Big
+/// Polish text without switching apps, the way dictation keyboards keep their
+/// app alive. iOS keeps an app running while it plays audio; this plays
+/// silence, mixed with whatever else is playing. Measured on an iPhone Air
+/// (iOS 27.2): an app kept running this way may use the GPU, and Big Polish
+/// ran as fast as in front (4.1 s against 3.7 s for 58 words).
 ///
 /// While running it notes a heartbeat in the App Group every second
-/// (`AppGroup.BigPolishService`) and takes requests the keyboard posts as a
-/// Darwin notification. It stops itself after `idleLimit` without a Big Polish,
-/// or if iOS stops its audio and it can't restart it; the keyboard then goes
-/// back to opening the app.
+/// (`AppGroup.BigPolishService`) and takes two Darwin notifications from the
+/// keyboard: a request, and a warm-up as the keyboard appears. It stops after
+/// `idleLimit` without a Big Polish, or if iOS stops its audio and it can't
+/// restart it; the keyboard then goes back to opening the app.
+///
+/// One instance lives as long as the app (`AppModel` owns it), which is what
+/// makes handing the Darwin center an unretained pointer to it safe.
 @MainActor
 final class BigPolishKeepAlive {
     static let idleLimit: Duration = .seconds(30 * 60)
 
-    /// Called when the keyboard asks for a Big Polish.
+    /// The keyboard asked for a Big Polish.
     var onRequest: (() -> Void)?
+    /// The keyboard appeared, so a Big Polish may follow.
+    var onWarmUp: (() -> Void)?
+    /// Keeping the app running ended; work still going would run unprotected.
+    var onStop: (() -> Void)?
 
     private(set) var isRunning = false
+    /// Recording owns the audio session meanwhile; the silence isn't restarted.
+    private var isPausedForRecording = false
     private var engine: AVAudioEngine?
     private var heartbeat: Timer?
     private var idleDeadline = ContinuousClock.now
 
     init() {
         let observer = Unmanaged.passUnretained(self).toOpaque()
-        CFNotificationCenterAddObserver(
-            CFNotificationCenterGetDarwinNotifyCenter(), observer,
-            { _, observer, _, _, _ in
-                guard let observer else { return }
-                let keepAlive = Unmanaged<BigPolishKeepAlive>.fromOpaque(observer).takeUnretainedValue()
-                Task { @MainActor in keepAlive.requestArrived() }
-            },
-            AppGroup.bigPolishRequestNotification as CFString, nil, .deliverImmediately)
+        for name in [AppGroup.bigPolishRequestNotification, AppGroup.bigPolishWarmUpNotification] {
+            CFNotificationCenterAddObserver(
+                CFNotificationCenterGetDarwinNotifyCenter(), observer,
+                { _, observer, name, _, _ in
+                    guard let observer, let name else { return }
+                    let keepAlive = Unmanaged<BigPolishKeepAlive>.fromOpaque(observer).takeUnretainedValue()
+                    let isRequest = name.rawValue as String == AppGroup.bigPolishRequestNotification
+                    Task { @MainActor in keepAlive.notificationArrived(isRequest: isRequest) }
+                },
+                name as CFString, nil, .deliverImmediately)
+        }
     }
 
     /// Starts keeping the app running, or extends the time it keeps going.
@@ -53,37 +65,50 @@ final class BigPolishKeepAlive {
             MainActor.assumeIsolated { self?.tick() }
         }
         EventLog.write("big polish keep-alive started")
-        Task { await BigPolishEngine.shared.preload() }
     }
 
-    /// Recording takes over the audio session and turns it off when done; this puts the silence back.
+    /// Recording switches the audio session to record; the silence must not take it back meanwhile.
+    func pauseForRecording() {
+        guard isRunning else { return }
+        isPausedForRecording = true
+        engine?.stop()
+        engine = nil
+    }
+
+    /// Recording turns the audio session off when done; this puts the silence back.
     func resumeAfterRecording() {
         guard isRunning else { return }
+        isPausedForRecording = false
         restartAudio()
     }
 
     func stop() {
         guard isRunning else { return }
         isRunning = false
+        isPausedForRecording = false
         heartbeat?.invalidate()
         heartbeat = nil
         engine?.stop()
         engine = nil
         AppGroup.BigPolishService.stop()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        Task { await BigPolishEngine.shared.unload() }
+        do {
+            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        } catch {
+            EventLog.write("big polish keep-alive could not turn off audio: \(error.localizedDescription)")
+        }
+        onStop?()
         EventLog.write("big polish keep-alive stopped")
     }
 
-    private func requestArrived() {
+    private func notificationArrived(isRequest: Bool) {
         guard isRunning else { return }
         idleDeadline = .now + Self.idleLimit
-        onRequest?()
+        if isRequest { onRequest?() } else { onWarmUp?() }
     }
 
     private func tick() {
         guard ContinuousClock.now < idleDeadline else { return stop() }
-        if engine?.isRunning != true { restartAudio() }
+        if !isPausedForRecording, engine?.isRunning != true { restartAudio() }
         if isRunning { AppGroup.BigPolishService.beat() }
     }
 

@@ -47,9 +47,13 @@ Measured on an iPhone Air with iOS 27.2:
 
 So `BigPolishKeepAlive` plays silence, mixed with other audio, while the app is
 in the background, notes a heartbeat in the App Group every second, and takes
-requests the keyboard posts as a Darwin notification. It loads the model as
-soon as it starts, so the first Big Polish doesn't wait for it; it stops after
-30 minutes without a Big Polish, and the model's memory goes with it. The UI
+requests the keyboard posts as a Darwin notification. The keyboard also posts a
+warm-up as it appears, so the model (about 5 s to load) is ready by the time Big
+Polish is tapped, and isn't held in memory when the keyboard isn't used. The
+keep-alive pauses while Record uses the microphone, and stops after 30 minutes
+without a Big Polish; a run still going then is stopped and the keyboard told.
+The keyboard gives up if the app's heartbeat stops mid-job, and when it gives
+up for any reason it takes the job back, so the text never changes afterwards. The UI
 tests `test6` (in place, SimplePolish never comes to the front) and `test6b`
 (app not running: it opens, and the result goes in on the way back) cover both
 paths in Safari.

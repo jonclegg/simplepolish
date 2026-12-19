@@ -69,6 +69,10 @@ enum AppGroup {
     /// already running behind it (`BigPolishService.isRunning`).
     static let bigPolishRequestNotification = "com.jonclegg.SimplePolish.bigPolishRequest"
 
+    /// Posted by the keyboard as it appears while the app runs behind it, so the
+    /// app loads the model before Big Polish is tapped.
+    static let bigPolishWarmUpNotification = "com.jonclegg.SimplePolish.bigPolishWarmUp"
+
     static func postDarwinNotification(_ name: String) {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                              CFNotificationName(name as CFString), nil, nil, true)
@@ -106,7 +110,7 @@ enum AppGroup {
             var acceptedAt: Date?
             var after: String?
             /// How many pieces the regular Polish cleaned because Big Polish changed a name.
-            var piecesWithNamesKept: Int?
+            var piecesWithNamesKept = 0
             var failure: String?
         }
 

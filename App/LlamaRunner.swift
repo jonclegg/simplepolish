@@ -101,8 +101,8 @@ final class LlamaRunner {
         // Gemma's sliding-window layers otherwise keep only the window, and a
         // rejected look-ahead could have overwritten cells still in it.
         params.swa_full = true
-        params.n_threads = Int32(ProcessInfo.processInfo.activeProcessorCount)
-        params.n_threads_batch = Int32(ProcessInfo.processInfo.activeProcessorCount)
+        params.n_threads = 4
+        params.n_threads_batch = 4
         params.no_perf = true
         guard let context = llama_init_from_model(model, params) else { throw Failure.context }
         defer { llama_free(context) }
