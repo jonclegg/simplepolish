@@ -335,6 +335,9 @@ final class SimplePolishUITests: XCTestCase {
         entry.tap()
         let draft = app.descendants(matching: .any)["historyDraft"]
         XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        let draftCopy = app.buttons.matching(identifier: "copyEntry").firstMatch
+        draftCopy.tap()
+        XCTAssertEqual(draftCopy.label, "Copied")
         draft.tap()
         draft.typeText(" Hello. ")
         app.buttons["Done"].firstMatch.tap()
@@ -347,9 +350,18 @@ final class SimplePolishUITests: XCTestCase {
         app.buttons["Save"].tap()
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
         XCTAssertTrue(entry.label.contains("Hello"))
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        XCTAssertTrue(entry.label.contains("Hello"))
         entry.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertTrue((draft.value as? String)?.contains("Hello") == true)
+        app.buttons["Original"].tap()
+        XCTAssertTrue(app.staticTexts["We was going to the store yesterday."].exists)
         app.buttons["Delete"].firstMatch.tap()
         app.buttons.matching(identifier: "Delete").allElementsBoundByIndex.last?.tap()
+        XCTAssertTrue(draft.waitForNonExistence(timeout: 5))
     }
     #endif
 
