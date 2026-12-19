@@ -454,15 +454,12 @@ final class SimplePolishUITests: XCTestCase {
             field.tap()
             switchToSimplePolish(in: safari)
         }
-        let deadline = Date().addingTimeInterval(30)
-        while Date() < deadline, noticeText(in: safari) != "Big Polished" {
-            Thread.sleep(forTimeInterval: 0.25)
+        // Safari can finish animating after the completion notice disappears.
+        let polished = waitForValue(of: field, timeout: 30) {
+            $0.contains("Opus") && $0.contains("review") && $0.contains("Siobhan")
         }
-        let polished = field.value as? String ?? ""
-        print("BIG POLISH via app: notice=\(noticeText(in: safari)) text=\(polished.debugDescription)")
         attach("after big polish via app")
-        XCTAssertEqual(noticeText(in: safari), "Big Polished")
-        XCTAssertTrue(polished.contains("Opus") && polished.contains("review"), polished)
+        XCTAssertTrue(polished.contains("Opus") && polished.contains("review") && polished.contains("Siobhan"), polished)
 
         // Wait for the first confirmation to clear so it can't pass the
         // second assertion. The app last loaded the model for the GPU.
