@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-19 — Big Polish: optional Gemma 4 E4B rewrite in the app for the keyboard (PR_LINK)
+## 2026-12-19 — Big Polish: optional Gemma 4 E4B rewrite in the app for the keyboard ([#32](https://github.com/jonclegg/simplepolish/pull/32))
 
 - **For users:** iPhone only. Settings gains **Big Polish**: download
   Gemma 4 E4B (5.0 GB, from Hugging Face, pinned to one commit and checked
