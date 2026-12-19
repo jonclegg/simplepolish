@@ -319,9 +319,29 @@ final class SimplePolishUITests: XCTestCase {
         wait(for: [copied], timeout: 2)
 
         app.descendants(matching: .any).matching(identifier: "historyEntry").firstMatch.tap()
-        let afterHeading = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] 'After'")).firstMatch
-        XCTAssertTrue(afterHeading.waitForExistence(timeout: 5), "No After section in the entry")
+        XCTAssertTrue(app.descendants(matching: .any)["historyDraft"].waitForExistence(timeout: 5))
         attach("history detail")
+    }
+
+    func testHistoryEditor() {
+        app.launch()
+        let entry = app.buttons.matching(identifier: "historyEntry").firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        let copy = app.buttons.matching(identifier: "copyEntry").firstMatch
+        copy.tap()
+        XCTAssertEqual(copy.label, "Copied")
+        entry.tap()
+        let draft = app.descendants(matching: .any)["historyDraft"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        draft.tap()
+        draft.typeText(" This is a tset.")
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Polish"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Undo polish"].waitForExistence(timeout: 30))
+        app.buttons["Undo polish"].tap()
+        app.buttons["Save"].tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        XCTAssertTrue(entry.label.contains("tset"))
     }
 
     // MARK: - Helpers
@@ -348,8 +368,12 @@ final class SimplePolishUITests: XCTestCase {
         try requireBigPolish()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         let field = openBigPolishPage(in: safari)
+        assertBigPolishInPlace(in: safari, field: field)
+    }
+
+    private func assertBigPolishInPlace(in safari: XCUIApplication, field: XCUIElement) {
         safari.buttons["keyboardBigPolish"].tap()
-        let deadline = Date().addingTimeInterval(60)
+        let deadline = Date().addingTimeInterval(75)
         var sawApp = false
         while Date() < deadline, noticeText(in: safari) != "Big Polished" {
             if app.state == .runningForeground { sawApp = true }
@@ -430,6 +454,15 @@ final class SimplePolishUITests: XCTestCase {
         attach("after big polish via app")
         XCTAssertEqual(noticeText(in: safari), "Big Polished")
         XCTAssertTrue(polished.contains("Opus") && polished.contains("review"), polished)
+
+        // Wait for the first confirmation to clear so it can't pass the
+        // second assertion. The app last loaded the model for the GPU.
+        let clearBy = Date().addingTimeInterval(5)
+        while Date() < clearBy, noticeText(in: safari) == "Big Polished" {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertNotEqual(noticeText(in: safari), "Big Polished")
+        assertBigPolishInPlace(in: safari, field: field)
     }
 
     /// Taps 🌐 until the SimplePolish keyboard shows.

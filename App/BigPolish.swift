@@ -4,8 +4,8 @@ import Foundation
 /// Big Polish: a large chat model that rewrites text the small keyboard model
 /// can't, such as awkward sentences, while keeping names like Opus as written.
 /// It is several gigabytes, so it is an optional download and runs only in the
-/// app, on the GPU, while the app is open. The keyboard hands it text through
-/// `AppGroup.BigPolishJob`.
+/// app. Background keyboard requests use the CPU. The keyboard hands it
+/// text through `AppGroup.BigPolishJob`.
 enum BigPolish {
     static let displayName = "Big Polish"
 
@@ -293,9 +293,13 @@ struct LlamaRunnerSegment {
     let special: Bool
 }
 
-/// Loads the model once and polishes text with it, one request at a time.
+/// Caches the model for the current processor between requests.
 actor BigPolishEngine {
     static let shared = BigPolishEngine()
+
+    enum Processor {
+        case cpu, gpu
+    }
 
     #if canImport(llama) && !targetEnvironment(simulator)
     private var runner: LlamaRunner?
@@ -305,11 +309,12 @@ actor BigPolishEngine {
     private(set) var lastTimings = ""
 
     #if canImport(llama) && !targetEnvironment(simulator)
-    private func loadedRunner() throws -> LlamaRunner {
-        if let runner { return runner }
+    private func loadedRunner(for processor: Processor) throws -> LlamaRunner {
+        if let runner, runner.processor == processor { return runner }
+        runner = nil
         let started = Date()
-        let loaded = try LlamaRunner(modelPath: BigPolish.modelURL.path)
-        EventLog.write(String(format: "big polish loaded in %.2fs", Date().timeIntervalSince(started)))
+        let loaded = try LlamaRunner(modelPath: BigPolish.modelURL.path, processor: processor)
+        EventLog.write(String(format: "big polish loaded on \(processor) in %.2fs", Date().timeIntervalSince(started)))
         runner = loaded
         return loaded
     }
@@ -319,9 +324,9 @@ actor BigPolishEngine {
     /// doesn't wait ~5 s for it. A failure here shows on that first request.
     func preload() {
         #if canImport(llama) && !targetEnvironment(simulator)
-        guard BigPolish.isInstalled, runner == nil else { return }
+        guard BigPolish.isInstalled, runner?.processor != .cpu else { return }
         do {
-            _ = try loadedRunner()
+            _ = try loadedRunner(for: .cpu)
         } catch {
             EventLog.write("big polish preload failed: \(error.localizedDescription)")
         }
@@ -342,11 +347,11 @@ actor BigPolishEngine {
         let piecesWithNamesKept: Int
     }
 
-    func polish(_ text: String) async throws -> Result {
+    func polish(_ text: String, processor: Processor = .gpu) async throws -> Result {
         #if canImport(llama) && !targetEnvironment(simulator)
         guard BigPolish.isInstalled else { throw BigPolish.Failure.notInstalled }
         let started = Date()
-        let runner = try loadedRunner()
+        let runner = try loadedRunner(for: processor)
         var polished = ""
         var piecesWithNamesKept = 0
         for piece in BigPolish.pieces(of: text) {

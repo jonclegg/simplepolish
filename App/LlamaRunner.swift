@@ -2,7 +2,7 @@
 import Foundation
 import llama
 
-/// One GGUF chat model loaded through llama.cpp on the GPU, answering with greedy decoding.
+/// One GGUF chat model loaded through llama.cpp answering with greedy decoding.
 ///
 /// Big Polish runs only in the app, never the keyboard: a keyboard is stopped
 /// at about 177 MB, and loading Gemma 4 E4B alone took 180 MB even with small
@@ -48,6 +48,7 @@ final class LlamaRunner {
     /// How many prompt tokens to check in one step.
     private static let lookupDraftTokens = 12
 
+    let processor: BigPolishEngine.Processor
     private let model: OpaquePointer
     /// How the last answer's time split between reading the prompt and writing.
     private(set) var lastTimings = ""
@@ -58,14 +59,22 @@ final class LlamaRunner {
         llama_log_set({ _, _, _ in }, nil)
     }()
 
-    init(modelPath: String) throws {
+    init(modelPath: String, processor: BigPolishEngine.Processor) throws {
+        self.processor = processor
         _ = Self.backend
         var modelParams = llama_model_default_params()
         // Copying the weights into the app's own memory measured no faster on
         // an iPhone Air and costs gigabytes of the app's ~6 GB limit.
         modelParams.load_mode = LLAMA_LOAD_MODE_MMAP
-        modelParams.n_gpu_layers = 999
-        guard let model = llama_model_load_from_file(modelPath, modelParams) else { throw Failure.load }
+        modelParams.n_gpu_layers = processor == .gpu ? 999 : 0
+        // A nil devices pointer lets llama.cpp discover Metal. An empty,
+        // null-terminated list excludes it even for individual operations.
+        var endOfDevices: OpaquePointer?
+        let loaded = withUnsafeMutablePointer(to: &endOfDevices) { emptyDevices in
+            if processor == .cpu { modelParams.devices = emptyDevices }
+            return llama_model_load_from_file(modelPath, modelParams)
+        }
+        guard let model = loaded else { throw Failure.load }
         guard let vocab = llama_model_get_vocab(model) else {
             llama_model_free(model)
             throw Failure.load
@@ -93,6 +102,8 @@ final class LlamaRunner {
         guard contextTokens <= Self.maximumContextTokens else { throw Failure.tooLong }
 
         var params = llama_context_default_params()
+        params.offload_kqv = processor == .gpu
+        params.op_offload = processor == .gpu
         params.n_ctx = UInt32(contextTokens)
         params.n_batch = UInt32(Self.batchTokens)
         params.n_ubatch = UInt32(Self.batchTokens)

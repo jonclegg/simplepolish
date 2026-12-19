@@ -266,10 +266,8 @@ final class AppModel {
         }
     }
 
-    /// iOS refuses GPU work from an app in the background, so in-app cleanup
-    /// stops when the app leaves the front. An app kept running by its audio is
-    /// allowed the GPU (`BigPolishKeepAlive`), so Big Polish carries on then;
-    /// otherwise it stops and the big model's memory is handed back.
+    /// Stop in-app cleanup when the app leaves the front. The audio session
+    /// lets us keep serving keyboard requests on the CPU in the background.
     func appWillLeaveFront() {
         cleaningTask?.cancel()
         cleaningTask = nil
@@ -356,7 +354,7 @@ final class AppModel {
         if showing { bigPolish = .working(before: job.before) }
         bigPolishTask = Task {
             do {
-                let result = try await BigPolishEngine.shared.polish(job.before)
+                let result = try await BigPolishEngine.shared.polish(job.before, processor: showing ? .gpu : .cpu)
                 try Task.checkCancellation()
                 job.after = result.text
                 job.piecesWithNamesKept = result.piecesWithNamesKept
@@ -448,6 +446,12 @@ final class AppModel {
     }
 
     // MARK: - History
+
+    func save(_ text: String, for entry: History.Entry) -> Bool {
+        History.edit(entry.id, text: text)
+        history = History.load()
+        return history.first { $0.id == entry.id }?.after == text
+    }
 
     func delete(_ entry: History.Entry) {
         History.delete(entry.id)

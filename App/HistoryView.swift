@@ -1,65 +1,78 @@
 import SwiftUI
 
-/// One thing you said or polished, with Copy for what was typed.
-struct HistoryRow: View {
-    let entry: History.Entry
-    @State private var copied = false
+private struct CopyButton: View {
+    let text: String
+    @State private var copiedAt: Date?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Image(systemName: entry.kind == .record ? "mic.fill" : "wand.and.stars")
-                        .foregroundStyle(entry.kind == .record ? .red : .accentColor)
-                    Text(Self.title(entry.kind))
-                        .font(.caption.weight(.semibold))
-                    Text(entry.date, format: .relative(presentation: .named))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if entry.undone {
-                        Text("Undone")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color(.tertiarySystemFill)))
-                    }
-                }
-                Text(entry.after)
-                    .font(.subheadline)
-                    .lineLimit(3)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("historyEntry")
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button {
-                UIPasteboard.general.string = entry.after
-                copied = true
-                Task {
-                    try? await Task.sleep(for: .seconds(1.5))
-                    copied = false
-                }
-            } label: {
-                Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 36, height: 36)
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            // Borderless, so tapping Copy copies instead of opening the entry.
-            .buttonStyle(.borderless)
-            .accessibilityLabel(copied ? "Copied" : "Copy")
-            .accessibilityIdentifier("copyEntry")
+        Button {
+            UIPasteboard.general.string = text
+            copiedAt = Date()
+        } label: {
+            Label(copiedAt == nil ? "Copy" : "Copied", systemImage: copiedAt == nil ? "doc.on.doc" : "checkmark")
+                .foregroundStyle(copiedAt == nil ? Color.accentColor : .green)
+                .frame(minHeight: 44)
         }
-        .padding(.vertical, 2)
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("copyEntry")
+        .sensoryFeedback(.success, trigger: copiedAt) { _, date in date != nil }
+        .onChange(of: text) { copiedAt = nil }
+        .task(id: copiedAt) {
+            guard copiedAt != nil else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { copiedAt = nil }
+        }
     }
 }
 
-extension HistoryRow {
-    static func title(_ kind: History.Entry.Kind) -> String {
-        switch kind {
-        case .record: "Record"
-        case .polish: "Polish"
-        case .bigPolish: "Big Polish"
+struct HistoryRow: View {
+    let entry: History.Entry
+    let edit: () -> Void
+
+    private var source: Label<Text, Image> {
+        switch entry.kind {
+        case .record: Label("Record", systemImage: "waveform")
+        case .polish: Label("Polish", systemImage: "wand.and.stars")
+        case .bigPolish: Label("Big Polish", systemImage: "sparkles")
         }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: edit) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        source.fontWeight(.semibold)
+                        if entry.undone { Text("Undone") }
+                        Spacer()
+                        Text(entry.date, format: .relative(presentation: .named))
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    Text(entry.after)
+                        .lineLimit(4)
+                        .lineSpacing(2)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("historyEntry")
+            Divider()
+            HStack {
+                Button(action: edit) {
+                    Label("Edit", systemImage: "pencil").frame(minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                Spacer()
+                CopyButton(text: entry.after)
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .padding(.horizontal, 16)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
     }
 }
 
@@ -67,25 +80,140 @@ struct HistoryDetailView: View {
     let entry: History.Entry
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @FocusState private var editing: Bool
+    @State private var draft: String
+    @State private var previous: String?
+    @State private var namesKept = 0
+    @State private var message: String?
+    @State private var work: Task<Void, Never>?
+    @State private var confirmingDelete = false
+
+    init(entry: History.Entry, model: AppModel) {
+        self.entry = entry
+        self.model = model
+        _draft = State(initialValue: entry.after)
+    }
+
+    private var empty: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         List {
-            Section(entry.kind == .record ? "You said" : "Before") {
-                Text(entry.before).textSelection(.enabled)
-                Button("Copy") { UIPasteboard.general.string = entry.before }
-            }
-            Section(entry.undone ? "After (undone)" : "After") {
-                Text(entry.after).textSelection(.enabled)
-                Button("Copy") { UIPasteboard.general.string = entry.after }
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Your text", text: Binding(get: { draft }, set: {
+                        draft = $0
+                        previous = nil
+                        namesKept = 0
+                    }), axis: .vertical)
+                        .lineLimit(5...)
+                        .focused($editing)
+                        .disabled(work != nil)
+                        .accessibilityIdentifier("historyDraft")
+                        .onChange(of: draft) { message = nil }
+                    Divider()
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 16) { actions }
+                        VStack(alignment: .leading) { actions }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    if let previous, work == nil {
+                        Button("Undo polish", systemImage: "arrow.uturn.backward") {
+                            draft = previous
+                            self.previous = nil
+                            namesKept = 0
+                        }
+                        .font(.subheadline)
+                    }
+                    NamesKeptNote(pieces: namesKept)
+                    if let message {
+                        Text(message).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.borderless)
+            } header: {
+                Text(entry.date.formatted(date: .abbreviated, time: .shortened))
             }
             Section {
-                Button("Delete", role: .destructive) {
-                    model.delete(entry)
-                    dismiss()
+                DisclosureGroup("Original") {
+                    Text(entry.before).textSelection(.enabled)
+                    CopyButton(text: entry.before)
                 }
             }
+            Section {
+                Button("Delete", role: .destructive) { confirmingDelete = true }
+                    .confirmationDialog("Delete this entry?", isPresented: $confirmingDelete) {
+                        Button("Delete", role: .destructive) {
+                            model.delete(entry)
+                            dismiss()
+                        }
+                    }
+            }
         }
-        .navigationTitle(entry.date.formatted(date: .abbreviated, time: .shortened))
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Edit text")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") {
+                    if model.save(draft, for: entry) { dismiss() }
+                    else { message = "Couldn’t save this edit. Copy your text before leaving." }
+                }
+                .disabled(empty || work != nil || draft == entry.after)
+            }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { editing = false }
+            }
+        }
+        .onDisappear { work?.cancel() }
+        .onChange(of: scenePhase) {
+            if scenePhase == .background { work?.cancel() }
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if work != nil {
+            ProgressView()
+            Button("Cancel") { work?.cancel() }
+        } else {
+            Button("Polish", systemImage: "wand.and.stars") { polish(big: false) }
+                .disabled(empty || model.cleanup != .ready)
+            if model.bigPolishModel == .ready {
+                Button("Big Polish", systemImage: "sparkles") { polish(big: true) }
+                    .disabled(empty)
+            }
+            Spacer()
+            CopyButton(text: draft).disabled(empty)
+        }
+    }
+
+    private func polish(big: Bool) {
+        editing = false
+        message = nil
+        work = Task {
+            defer { work = nil }
+            do {
+                let result: String
+                var protectedPieces = 0
+                if big {
+                    let answer = try await BigPolishEngine.shared.polish(draft)
+                    result = answer.text
+                    protectedPieces = answer.piecesWithNamesKept
+                } else {
+                    result = try await CleanupModel.clean(draft, layout: .keepTheWriters)
+                }
+                try Task.checkCancellation()
+                namesKept = protectedPieces
+                if result == draft {
+                    message = "No changes needed."
+                } else {
+                    previous = draft
+                    draft = result
+                }
+            } catch {
+                message = Task.isCancelled ? "Polish canceled." : error.localizedDescription
+            }
+        }
     }
 }

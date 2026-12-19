@@ -4,9 +4,8 @@ import Foundation
 /// Keeps the app running behind other apps, so the keyboard can hand Big
 /// Polish text without switching apps, the way dictation keyboards keep their
 /// app alive. iOS keeps an app running while it plays audio; this plays
-/// silence, mixed with whatever else is playing. Measured on an iPhone Air
-/// (iOS 27.2): an app kept running this way may use the GPU, and Big Polish
-/// ran as fast as in front (4.1 s against 3.7 s for 58 words).
+/// silence, mixed with whatever else is playing. This keeps the process
+/// running but doesn't guarantee permission to submit GPU work.
 ///
 /// While running it notes a heartbeat in the App Group every second
 /// (`AppGroup.BigPolishService`) and takes two Darwin notifications from the

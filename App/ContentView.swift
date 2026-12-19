@@ -4,9 +4,10 @@ import SwiftUI
 /// only while something isn't working yet; otherwise it lives in Settings.
 struct ContentView: View {
     @Bindable var model: AppModel
+    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 if !model.isSetUp {
                     Section("Setup") {
@@ -26,16 +27,20 @@ struct ContentView: View {
                             description: Text("Everything you Record or Polish shows up here."))
                     } else {
                         ForEach(model.history) { entry in
-                            NavigationLink {
-                                HistoryDetailView(entry: entry, model: model)
-                            } label: {
-                                HistoryRow(entry: entry)
-                            }
+                            HistoryRow(entry: entry) { path.append(entry.id) }
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                         }
                         .onDelete { offsets in
                             offsets.map { model.history[$0] }.forEach(model.delete)
                         }
                     }
+                }
+            }
+            .navigationDestination(for: History.Entry.ID.self) { identifier in
+                if let entry = model.history.first(where: { $0.id == identifier }) {
+                    HistoryDetailView(entry: entry, model: model)
                 }
             }
             .accessibilityIdentifier("historyList")

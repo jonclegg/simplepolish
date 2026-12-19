@@ -1,5 +1,18 @@
 # Release log
 
+## 2026-12-19 — Background Big Polish and editable history ([#33](https://github.com/jonclegg/simplepolish/pull/33))
+
+- **For users** — Repeat Big Polish requests from the keyboard use the CPU
+  in the background to avoid llama.cpp error -3. Foreground requests still
+  use the GPU. History shows the result first. Tap Edit to revise, run Polish
+  or an installed Big Polish, undo the rewrite, and save in place. Original
+  text stays available. Copy shows a checkmark and “Copied.”
+- **Operator** — Rebuild the app and keyboard together. No model download
+  or history migration is needed.
+- **Cost** — No service charges. A 58-word paragraph previously took about
+  20 seconds on the iPhone Air CPU versus 4 seconds on the GPU. Longer
+  processing can use more battery.
+
 ## 2026-12-19 — Big Polish: optional Gemma 4 E4B rewrite in the app for the keyboard ([#32](https://github.com/jonclegg/simplepolish/pull/32))
 
 - **For users:** iPhone only. Settings gains **Big Polish**: download
