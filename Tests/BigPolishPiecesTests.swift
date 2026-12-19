@@ -4,6 +4,11 @@ import XCTest
 /// Long text goes to Big Polish in pieces of whole lines; joined back, the
 /// pieces must be exactly the original, blank lines and all.
 final class BigPolishPiecesTests: XCTestCase {
+    func testBackgroundDeadlineLeavesTimeToApplyTheRewrite() {
+        XCTAssertEqual(AppGroup.BigPolishJob.backgroundTimeLimit(forCharacters: 320), .seconds(100))
+        XCTAssertEqual(AppGroup.BigPolishJob.backgroundTimeLimit(forCharacters: 10_000), .seconds(570))
+    }
+
     func testPiecesRejoinToTheOriginal() {
         let texts = [
             "one line",

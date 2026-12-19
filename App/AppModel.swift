@@ -52,6 +52,12 @@ final class AppModel {
     private let keepAlive = BigPolishKeepAlive()
 
     init() {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-testHistoryEditor") {
+            let sample = "We was going to the store yesterday."
+            History.add(History.Entry(id: UUID(), date: Date(), kind: .polish, before: sample, after: sample))
+        }
+        #endif
         keepAlive.onRequest = { [weak self] in self?.runWaitingKeyboardJob() }
         keepAlive.onWarmUp = { Task { await BigPolishEngine.shared.preload() } }
         keepAlive.onStop = { [weak self] in self?.keepAliveStopped() }

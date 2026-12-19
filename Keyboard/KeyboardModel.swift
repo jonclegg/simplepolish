@@ -236,9 +236,7 @@ final class KeyboardModel {
             if AppGroup.BigPolishService.isRunning {
                 AppGroup.postDarwinNotification(AppGroup.bigPolishRequestNotification)
                 EventLog.write("keyboard big polish asked the running app chars=\(text.count)")
-                // Background Big Polish runs on the CPU (~300 characters in
-                // 20 seconds on iPhone Air). Allow extra time for slower phones.
-                deadline = .now + .seconds(60) + .seconds(text.count / 8)
+                deadline = .now + AppGroup.BigPolishJob.backgroundTimeLimit(forCharacters: text.count)
                 notice = .working("Big Polishing…")
                 if let finished = try await waitForApp(job) {
                     try await swapIn(finished, reader: reader, read: text, document: document)

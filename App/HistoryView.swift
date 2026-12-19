@@ -9,11 +9,15 @@ private struct CopyButton: View {
             UIPasteboard.general.string = text
             copiedAt = Date()
         } label: {
-            Label(copiedAt == nil ? "Copy" : "Copied", systemImage: copiedAt == nil ? "doc.on.doc" : "checkmark")
-                .foregroundStyle(copiedAt == nil ? Color.accentColor : .green)
-                .frame(minHeight: 44)
+            ZStack {
+                Label("Copy", systemImage: "doc.on.doc").opacity(copiedAt == nil ? 1 : 0)
+                Label("Copied", systemImage: "checkmark").opacity(copiedAt == nil ? 0 : 1)
+            }
+            .foregroundStyle(copiedAt == nil ? Color.accentColor : .green)
+            .frame(minHeight: 44)
         }
         .buttonStyle(.borderless)
+        .accessibilityLabel(copiedAt == nil ? "Copy" : "Copied")
         .accessibilityIdentifier("copyEntry")
         .sensoryFeedback(.success, trigger: copiedAt) { _, date in date != nil }
         .onChange(of: text) { copiedAt = nil }
@@ -87,6 +91,7 @@ struct HistoryDetailView: View {
     @State private var namesKept = 0
     @State private var message: String?
     @State private var work: Task<Void, Never>?
+    @State private var confirmingDiscard = false
     @State private var confirmingDelete = false
 
     init(entry: History.Entry, model: AppModel) {
@@ -153,7 +158,16 @@ struct HistoryDetailView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Edit text")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(draft != entry.after)
         .toolbar {
+            if draft != entry.after {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { confirmingDiscard = true }
+                        .confirmationDialog("Discard your edits?", isPresented: $confirmingDiscard) {
+                            Button("Discard edits", role: .destructive) { dismiss() }
+                        }
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     if model.save(draft, for: entry) { dismiss() }

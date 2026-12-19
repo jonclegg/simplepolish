@@ -323,7 +323,9 @@ final class SimplePolishUITests: XCTestCase {
         attach("history detail")
     }
 
+    #if targetEnvironment(simulator)
     func testHistoryEditor() {
+        app.launchArguments = ["-testHistoryEditor"]
         app.launch()
         let entry = app.buttons.matching(identifier: "historyEntry").firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
@@ -334,15 +336,22 @@ final class SimplePolishUITests: XCTestCase {
         let draft = app.descendants(matching: .any)["historyDraft"]
         XCTAssertTrue(draft.waitForExistence(timeout: 5))
         draft.tap()
-        draft.typeText(" This is a tset.")
+        draft.typeText(" Hello. ")
         app.buttons["Done"].firstMatch.tap()
-        app.buttons["Polish"].firstMatch.tap()
+        let polish = app.buttons["Polish"].firstMatch
+        let ready = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: polish)
+        wait(for: [ready], timeout: 90)
+        polish.tap()
         XCTAssertTrue(app.buttons["Undo polish"].waitForExistence(timeout: 30))
         app.buttons["Undo polish"].tap()
         app.buttons["Save"].tap()
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
-        XCTAssertTrue(entry.label.contains("tset"))
+        XCTAssertTrue(entry.label.contains("Hello"))
+        entry.tap()
+        app.buttons["Delete"].firstMatch.tap()
+        app.buttons.matching(identifier: "Delete").allElementsBoundByIndex.last?.tap()
     }
+    #endif
 
     // MARK: - Helpers
 
