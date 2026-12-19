@@ -40,10 +40,13 @@ Measured on an iPhone Air with iOS 27.2:
   (the keyboard's own log shows about 163 MB free). Loading Gemma 4 E4B took the
   process from 44 MB to 225 MB, even with 16-token GPU batches, an 8-bit
   attention cache and no weight repacking, and a long answer reached 658 MB.
-- **In the app, behind another app: works, on the GPU.** Apple's forums say
-  iPhones can't use the GPU in the background (iOS 26). On iOS 27.2, an app kept
-  running by an audio session could: the 58-word paragraph took 4.1 s on the GPU
-  in the background (3.7 s in front), against 19.8 s on the CPU.
+- **Behind another app, use the CPU.** In the iOS 27.2 benchmark an audio
+  session kept the app running and the 58-word paragraph took 4.1 s on the GPU
+  (3.7 s in front), against 19.8 s on the CPU. But a subsequent keyboard request
+  with the foreground GPU model returned llama.cpp decode error -3. Audio
+  keeps the process running without guaranteeing GPU access. The keyboard
+  warm-up and background requests now load a CPU-only model, replacing any
+  cached GPU model. Foreground requests switch back to the GPU.
 
 So `BigPolishKeepAlive` plays silence, mixed with other audio, while the app is
 in the background, notes a heartbeat in the App Group every second, and takes

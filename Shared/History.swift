@@ -17,14 +17,16 @@ enum History {
         /// What was said (Record) or what was in the text box (Polish).
         let before: String
         /// What was typed.
-        let after: String
+        var after: String
         /// Set when Undo took this change back.
         var undone = false
     }
 
-    /// One line of the file: a new entry, an undo of one, or a deletion.
+    /// One line of the file: a new entry, an edit, an undo, or a deletion.
     private struct Line: Codable {
         var entry: Entry?
+        var edit: UUID?
+        var text: String?
         var undo: UUID?
         var delete: UUID?
     }
@@ -33,6 +35,10 @@ enum History {
 
     static func add(_ entry: Entry) {
         append(Line(entry: entry))
+    }
+
+    static func edit(_ id: UUID, text: String) {
+        append(Line(edit: id, text: text))
     }
 
     static func markUndone(_ id: UUID) {
@@ -59,6 +65,8 @@ enum History {
             if let entry = line.entry {
                 entries[entry.id] = entry
                 order.append(entry.id)
+            } else if let id = line.edit, let text = line.text {
+                entries[id]?.after = text
             } else if let id = line.undo {
                 entries[id]?.undone = true
             } else if let id = line.delete {

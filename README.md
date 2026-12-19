@@ -36,10 +36,16 @@ paragraph breaks.
 download in Settings) that also rewrites awkward sentences while keeping names
 like Opus, Figma or Siobhan exactly as written. It's too big for a keyboard, so
 it runs in the SimplePolish app, which stays running in the background for 30
-minutes after you open it: the keyboard's Big Polish button then rewrites your
-text in place in a few seconds. If the app isn't running, it opens, and the
+minutes after you open it. The keyboard can then rewrite your text in place
+using the CPU. A 58-word paragraph took about 20 seconds on an iPhone Air.
+If the app isn't running, it opens, and the
 keyboard puts the result in when you tap ◀ to go back.
 How it was chosen: [docs/big-polish.md](docs/big-polish.md).
+
+**History on iPhone.** Tap an entry to edit the result, run Polish or Big
+Polish again, or expand Original to see the source text. Save updates the
+entry without changing what you already typed in another app. Copy shows
+a checkmark and “Copied” for two seconds.
 
 ## Two apps, one brain
 

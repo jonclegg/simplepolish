@@ -319,10 +319,51 @@ final class SimplePolishUITests: XCTestCase {
         wait(for: [copied], timeout: 2)
 
         app.descendants(matching: .any).matching(identifier: "historyEntry").firstMatch.tap()
-        let afterHeading = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] 'After'")).firstMatch
-        XCTAssertTrue(afterHeading.waitForExistence(timeout: 5), "No After section in the entry")
+        XCTAssertTrue(app.descendants(matching: .any)["historyDraft"].waitForExistence(timeout: 5))
         attach("history detail")
     }
+
+    #if targetEnvironment(simulator)
+    func testHistoryEditor() {
+        app.launchArguments = ["-testHistoryEditor"]
+        app.launch()
+        let entry = app.buttons.matching(identifier: "historyEntry").firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        let copy = app.buttons.matching(identifier: "copyEntry").firstMatch
+        copy.tap()
+        XCTAssertEqual(copy.label, "Copied")
+        entry.tap()
+        let draft = app.descendants(matching: .any)["historyDraft"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        let draftCopy = app.buttons.matching(identifier: "copyEntry").firstMatch
+        draftCopy.tap()
+        XCTAssertEqual(draftCopy.label, "Copied")
+        draft.tap()
+        draft.typeText(" Hello. ")
+        app.buttons["Done"].firstMatch.tap()
+        let polish = app.buttons["Polish"].firstMatch
+        let ready = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: polish)
+        wait(for: [ready], timeout: 90)
+        polish.tap()
+        XCTAssertTrue(app.buttons["Undo polish"].waitForExistence(timeout: 30))
+        app.buttons["Undo polish"].tap()
+        app.buttons["Save"].tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        XCTAssertTrue(entry.label.contains("Hello"))
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        XCTAssertTrue(entry.label.contains("Hello"))
+        entry.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertTrue((draft.value as? String)?.contains("Hello") == true)
+        app.buttons["Original"].tap()
+        XCTAssertTrue(app.staticTexts["We was going to the store yesterday."].exists)
+        app.buttons["Delete"].firstMatch.tap()
+        app.buttons.matching(identifier: "Delete").allElementsBoundByIndex.last?.tap()
+        XCTAssertTrue(draft.waitForNonExistence(timeout: 5))
+    }
+    #endif
 
     // MARK: - Helpers
 
@@ -348,8 +389,12 @@ final class SimplePolishUITests: XCTestCase {
         try requireBigPolish()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         let field = openBigPolishPage(in: safari)
+        assertBigPolishInPlace(in: safari, field: field)
+    }
+
+    private func assertBigPolishInPlace(in safari: XCUIApplication, field: XCUIElement) {
         safari.buttons["keyboardBigPolish"].tap()
-        let deadline = Date().addingTimeInterval(60)
+        let deadline = Date().addingTimeInterval(75)
         var sawApp = false
         while Date() < deadline, noticeText(in: safari) != "Big Polished" {
             if app.state == .runningForeground { sawApp = true }
@@ -421,15 +466,21 @@ final class SimplePolishUITests: XCTestCase {
             field.tap()
             switchToSimplePolish(in: safari)
         }
-        let deadline = Date().addingTimeInterval(30)
-        while Date() < deadline, noticeText(in: safari) != "Big Polished" {
-            Thread.sleep(forTimeInterval: 0.25)
+        // Safari can finish animating after the completion notice disappears.
+        let polished = waitForValue(of: field, timeout: 30) {
+            $0.contains("Opus") && $0.contains("review") && $0.contains("Siobhan")
         }
-        let polished = field.value as? String ?? ""
-        print("BIG POLISH via app: notice=\(noticeText(in: safari)) text=\(polished.debugDescription)")
         attach("after big polish via app")
-        XCTAssertEqual(noticeText(in: safari), "Big Polished")
-        XCTAssertTrue(polished.contains("Opus") && polished.contains("review"), polished)
+        XCTAssertTrue(polished.contains("Opus") && polished.contains("review") && polished.contains("Siobhan"), polished)
+
+        // Wait for the first confirmation to clear so it can't pass the
+        // second assertion. The app last loaded the model for the GPU.
+        let clearBy = Date().addingTimeInterval(5)
+        while Date() < clearBy, noticeText(in: safari) == "Big Polished" {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertNotEqual(noticeText(in: safari), "Big Polished")
+        assertBigPolishInPlace(in: safari, field: field)
     }
 
     /// Taps 🌐 until the SimplePolish keyboard shows.

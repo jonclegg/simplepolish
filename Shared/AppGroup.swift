@@ -120,6 +120,12 @@ enum AppGroup {
         /// A job left this long is from an earlier visit; it's dropped rather than typed.
         private static let lifetime: TimeInterval = 10 * 60
 
+        // About 300 characters in 20 seconds on iPhone Air. Allow for slower
+        // phones and leave time to swap in the result before the job expires.
+        static func backgroundTimeLimit(forCharacters count: Int) -> Duration {
+            .seconds(min(60 + count / 8, Int(lifetime) - 30))
+        }
+
         static func start(_ text: String) -> Value {
             let value = Value(id: UUID(), date: Date(), before: text)
             save(value)

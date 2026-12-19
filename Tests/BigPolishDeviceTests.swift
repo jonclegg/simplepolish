@@ -1,4 +1,5 @@
 #if !targetEnvironment(simulator)
+import UIKit
 import XCTest
 import os
 @testable import SimplePolish
@@ -26,6 +27,46 @@ final class BigPolishDeviceTests: XCTestCase {
             sometime this year and you know how long renewals take these days.
             """, ["Airbnb"]),
     ]
+
+    /// Exercise the real app notification and model switch independently of
+    /// the keyboard host's animation and the short-lived completion notice.
+    @MainActor
+    func testRepeatRequestWhileBackgrounded() async throws {
+        try XCTSkipUnless(BigPolish.isInstalled, "Requires the downloaded Big Polish model")
+        try XCTSkipUnless(AppGroup.BigPolishJob.current() == nil, "A keyboard request is pending")
+        let sample = Self.samples[0]
+        let first = try await BigPolishEngine.shared.polish(sample.text)
+        XCTAssertTrue(first.text.contains("review"))
+        let settings = try XCTUnwrap(URL(string: UIApplication.openSettingsURLString))
+        let opened = await UIApplication.shared.open(settings)
+        XCTAssertTrue(opened)
+        for _ in 0..<50 where UIApplication.shared.applicationState != .background {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard UIApplication.shared.applicationState == .background else {
+            return XCTFail("SimplePolish stayed in front")
+        }
+        let job = AppGroup.BigPolishJob.start(first.text)
+        defer {
+            if AppGroup.BigPolishJob.current()?.id == job.id { AppGroup.BigPolishJob.clear() }
+        }
+        AppGroup.postDarwinNotification(AppGroup.bigPolishRequestNotification)
+        let deadline = ContinuousClock.now + AppGroup.BigPolishJob.backgroundTimeLimit(forCharacters: first.text.count)
+        while ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+            let current = try XCTUnwrap(AppGroup.BigPolishJob.current())
+            guard current.id == job.id else { return XCTFail("Keyboard job changed") }
+            if let failure = current.failure { return XCTFail(failure) }
+            if let result = current.after {
+                XCTAssertEqual(UIApplication.shared.applicationState, .background)
+                XCTAssertNotNil(current.acceptedAt)
+                XCTAssertTrue(result.contains("review"))
+                for name in sample.mustKeep { XCTAssertTrue(result.contains(name)) }
+                return
+            }
+        }
+        XCTFail("Background Big Polish timed out")
+    }
 
     func testBigPolishOnPhone() async throws {
         try XCTSkipUnless(BigPolish.isAvailable, "Big Polish needs an iPhone")
