@@ -26,6 +26,13 @@ def names(text):
     return [word for before, word in re.findall(r"(^|\S+)\s+([A-Z][\w'-]+)", text) if before and before[-1] not in ".?!:" and word not in COMMON]
 
 
+def with_typed_marks(text, output):
+    """The answer with the plain quotes and dashes people type, unless the writer used the curly ones."""
+    if not re.search("[‘’“”]", text):
+        output = output.translate(str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'}))
+    return output if "—" in text else re.sub(r"\s*—\s*", " - ", output)
+
+
 def problem(row, output):
     text = row["input"]
     if not output or "<text>" in output or "\n" in output and "\n" not in text:
@@ -53,6 +60,7 @@ def main():
     inputs, outputs = (json.loads(pathlib.Path(path).read_text(encoding="utf-8")) for path in sys.argv[1:3])
     kept, dropped = [], collections.Counter()
     for row, output in zip(inputs, outputs, strict=True):
+        output = with_typed_marks(row["input"], output)
         reason = problem(row, output)
         if reason:
             dropped[reason] += 1
