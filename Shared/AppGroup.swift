@@ -60,17 +60,17 @@ enum AppGroup {
         }
     }
 
-    /// Opened by the keyboard's Big Polish button when the app isn't running: the
+    /// Opened by the keyboard's Polish button when the app isn't running: the
     /// app runs the big model, which is far too large for a keyboard, on the text
     /// left in `BigPolishJob`.
     static let bigPolishURL = URL(string: "simplepolish://bigpolish")!
 
-    /// Posted by the keyboard when it leaves a Big Polish for an app that is
+    /// Posted by the keyboard when it leaves a Polish for an app that is
     /// already running behind it (`BigPolishService.isRunning`).
     static let bigPolishRequestNotification = "com.jonclegg.SimplePolish.bigPolishRequest"
 
     /// Posted by the keyboard as it appears while the app runs behind it, so the
-    /// app loads the model before Big Polish is tapped.
+    /// app loads the model before Polish is tapped.
     static let bigPolishWarmUpNotification = "com.jonclegg.SimplePolish.bigPolishWarmUp"
 
     static func postDarwinNotification(_ name: String) {
@@ -78,7 +78,7 @@ enum AppGroup {
                                              CFNotificationName(name as CFString), nil, nil, true)
     }
 
-    /// While the app is kept running in the background for Big Polish, it notes
+    /// While the app is kept running in the background for Polish, it notes
     /// the time every second; the keyboard hands it work only while that's fresh.
     enum BigPolishService {
         static let stoppedMessage = "SimplePolish stopped running in the background. Nothing was changed; try again."
@@ -99,7 +99,7 @@ enum AppGroup {
         }
     }
 
-    /// One Big Polish handed from the keyboard to the app and back. The keyboard
+    /// One Polish handed from the keyboard to the app and back. The keyboard
     /// writes the text box's whole text; the app marks it accepted and adds the
     /// polished text; the keyboard swaps it in, waiting in place when the app was
     /// already running, or once the person comes back from the app.
@@ -108,11 +108,13 @@ enum AppGroup {
             let id: UUID
             let date: Date
             let before: String
+            /// What was said rather than typed, so it gets paragraphs.
+            let isDictation: Bool
             /// When the app took the job, so it runs once and the keyboard knows the app is on it.
             var acceptedAt: Date?
             var after: String?
-            /// How many pieces the regular Polish cleaned because Big Polish changed a name or lost a link or number.
-            var piecesWithNamesKept = 0
+            /// How many parts were left as typed because the rewrite changed a name or lost a link or number.
+            var partsLeftAsTyped = 0
             var failure: String?
         }
 
@@ -126,8 +128,8 @@ enum AppGroup {
             .seconds(min(60 + count / 8, Int(lifetime) - 30))
         }
 
-        static func start(_ text: String) -> Value {
-            let value = Value(id: UUID(), date: Date(), before: text)
+        static func start(_ text: String, isDictation: Bool) -> Value {
+            let value = Value(id: UUID(), date: Date(), before: text, isDictation: isDictation)
             save(value)
             return value
         }
@@ -154,15 +156,6 @@ enum AppGroup {
 
         static func clear() {
             defaults.removeObject(forKey: key)
-        }
-    }
-
-    /// Whether the app has the Big Polish model, so the keyboard shows its button.
-    enum BigPolishInstalled {
-        private static let key = "bigPolishInstalled"
-        static var value: Bool {
-            get { defaults.bool(forKey: key) }
-            set { defaults.set(newValue, forKey: key) }
         }
     }
 

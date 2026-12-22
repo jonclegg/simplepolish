@@ -36,8 +36,7 @@ struct HistoryRow: View {
     private var source: Label<Text, Image> {
         switch entry.kind {
         case .record: Label("Record", systemImage: "waveform")
-        case .polish: Label("Polish", systemImage: "wand.and.stars")
-        case .bigPolish: Label("Big Polish", systemImage: "sparkles")
+        case .polish, .bigPolish: Label("Polish", systemImage: "wand.and.stars")
         }
     }
 
@@ -88,7 +87,7 @@ struct HistoryDetailView: View {
     @FocusState private var editing: Bool
     @State private var draft: String
     @State private var previous: String?
-    @State private var namesKept = 0
+    @State private var leftAsTyped = 0
     @State private var message: String?
     @State private var work: Task<Void, Never>?
     @State private var confirmingDiscard = false
@@ -109,7 +108,7 @@ struct HistoryDetailView: View {
                     TextField("Your text", text: Binding(get: { draft }, set: {
                         draft = $0
                         previous = nil
-                        namesKept = 0
+                        leftAsTyped = 0
                     }), axis: .vertical)
                         .lineLimit(5...)
                         .focused($editing)
@@ -126,11 +125,11 @@ struct HistoryDetailView: View {
                         Button("Undo polish", systemImage: "arrow.uturn.backward") {
                             draft = previous
                             self.previous = nil
-                            namesKept = 0
+                            leftAsTyped = 0
                         }
                         .font(.subheadline)
                     }
-                    NamesKeptNote(pieces: namesKept)
+                    LeftAsTypedNote(parts: leftAsTyped)
                     if let message {
                         Text(message).font(.footnote).foregroundStyle(.secondary)
                     }
@@ -191,39 +190,27 @@ struct HistoryDetailView: View {
             ProgressView()
             Button("Cancel") { work?.cancel() }
         } else {
-            Button("Polish", systemImage: "wand.and.stars") { polish(big: false) }
-                .disabled(empty || model.cleanup != .ready)
-            if model.bigPolishModel == .ready {
-                Button("Big Polish", systemImage: "sparkles") { polish(big: true) }
-                    .disabled(empty)
-            }
+            Button("Polish", systemImage: "wand.and.stars") { polish() }
+                .disabled(empty || model.polishModel != .ready)
             Spacer()
             CopyButton(text: draft).disabled(empty)
         }
     }
 
-    private func polish(big: Bool) {
+    private func polish() {
         editing = false
         message = nil
         work = Task {
             defer { work = nil }
             do {
-                let result: String
-                var protectedPieces = 0
-                if big {
-                    let answer = try await BigPolishEngine.shared.polish(draft)
-                    result = answer.text
-                    protectedPieces = answer.piecesWithNamesKept
-                } else {
-                    result = try await CleanupModel.clean(draft, layout: .keepTheWriters)
-                }
+                let result = try await BigPolishEngine.shared.polish(draft)
                 try Task.checkCancellation()
-                namesKept = protectedPieces
-                if result == draft {
+                leftAsTyped = result.partsLeftAsTyped
+                if result.text == draft {
                     message = "No changes needed."
                 } else {
                     previous = draft
-                    draft = result
+                    draft = result.text
                 }
             } catch {
                 message = Task.isCancelled ? "Polish canceled." : error.localizedDescription

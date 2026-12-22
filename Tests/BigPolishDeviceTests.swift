@@ -4,8 +4,7 @@ import XCTest
 import os
 @testable import SimplePolish
 
-/// Runs Big Polish on an iPhone: downloads the model if it isn't there yet
-/// (5 GB, so allow minutes), then times a short message, a paragraph and a
+/// Runs Polish on an iPhone that has the model: times a short message, a paragraph and a
 /// long note, and checks names come through unchanged. llama.cpp has no
 /// Simulator library, so this runs on a phone only.
 final class BigPolishDeviceTests: XCTestCase {
@@ -32,7 +31,7 @@ final class BigPolishDeviceTests: XCTestCase {
     /// the keyboard host's animation and the short-lived completion notice.
     @MainActor
     func testRepeatRequestWhileBackgrounded() async throws {
-        try XCTSkipUnless(BigPolish.isInstalled, "Requires the downloaded Big Polish model")
+        try XCTSkipUnless(BigPolish.isInstalled, "The Polish model isn't on this phone")
         try XCTSkipUnless(AppGroup.BigPolishJob.current() == nil, "A keyboard request is pending")
         let sample = Self.samples[0]
         let first = try await BigPolishEngine.shared.polish(sample.text)
@@ -46,7 +45,7 @@ final class BigPolishDeviceTests: XCTestCase {
         guard UIApplication.shared.applicationState == .background else {
             return XCTFail("SimplePolish stayed in front")
         }
-        let job = AppGroup.BigPolishJob.start(first.text)
+        let job = AppGroup.BigPolishJob.start(first.text, isDictation: false)
         defer {
             if AppGroup.BigPolishJob.current()?.id == job.id { AppGroup.BigPolishJob.clear() }
         }
@@ -69,19 +68,14 @@ final class BigPolishDeviceTests: XCTestCase {
     }
 
     func testBigPolishOnPhone() async throws {
-        try XCTSkipUnless(BigPolish.isAvailable, "Big Polish needs an iPhone")
+        try XCTSkipUnless(BigPolish.isInstalled, "The Polish model isn't on this phone")
         print("BIGPOLISH memory available to the app before loading: \(os_proc_available_memory() / 1_048_576) MiB")
         do {
-            if !BigPolish.isInstalled {
-                let started = Date()
-                try await BigPolish.download { _ in }
-                print("BIGPOLISH \(BigPolish.modelName) download \(String(format: "%.0f", Date().timeIntervalSince(started)))s")
-            }
             // The first run maps the weights in from storage; time it apart from the rest.
             let warmStart = Date()
             _ = try await BigPolishEngine.shared.polish("Thanks, see you tomorow.")
-            print("BIGPOLISH \(BigPolish.modelName) memory left after loading: \(os_proc_available_memory() / 1_048_576) MiB")
-            print("BIGPOLISH \(BigPolish.modelName) first run (load) \(String(format: "%.2f", Date().timeIntervalSince(warmStart)))s")
+            print("BIGPOLISH memory left after loading: \(os_proc_available_memory() / 1_048_576) MiB")
+            print("BIGPOLISH first run (load) \(String(format: "%.2f", Date().timeIntervalSince(warmStart)))s")
             // The CPU is what keyboard requests behind another app use.
             for (processor, sample) in [BigPolishEngine.Processor.gpu, .cpu].flatMap({ processor in Self.samples.map { (processor, $0) } }) {
                 if sample.name == Self.samples[0].name {
@@ -91,9 +85,9 @@ final class BigPolishDeviceTests: XCTestCase {
                 let polished = try await BigPolishEngine.shared.polish(sample.text, processor: processor).text
                 let seconds = Date().timeIntervalSince(started)
                 let timings = await BigPolishEngine.shared.lastTimings
-                print("BIGPOLISH \(BigPolish.modelName) \(processor) \(sample.name) words=\(sample.text.split(separator: " ").count) \(String(format: "%.2f", seconds))s (\(timings))\nOUT: \(polished)")
+                print("BIGPOLISH \(processor) \(sample.name) words=\(sample.text.split(separator: " ").count) \(String(format: "%.2f", seconds))s (\(timings))\nOUT: \(polished)")
                 for name in sample.mustKeep {
-                    XCTAssertTrue(polished.contains(name), "\(BigPolish.modelName) changed \(name): \(polished)")
+                    XCTAssertTrue(polished.contains(name), "Polish changed \(name): \(polished)")
                 }
             }
             // Leaving the app frees the model; that must not crash.

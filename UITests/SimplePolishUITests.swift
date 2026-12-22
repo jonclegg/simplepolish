@@ -27,14 +27,14 @@ final class SimplePolishUITests: XCTestCase {
     func test1_SetupFinishesFromFreshInstall() {
         app.launch()
         let speechReady = app.descendants(matching: .any)["Speech model Ready"]
-        let cleanupReady = app.descendants(matching: .any)["Cleanup model Ready"]
+        let polishReady = app.descendants(matching: .any)["Polish model Ready"]
         let setupRows = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH 'Speech model' OR identifier BEGINSWITH 'Cleanup model'"))
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'Speech model' OR identifier BEGINSWITH 'Polish model'"))
         let started = Date()
         var lastReport = Date.distantPast
         // The setup card goes away once everything is set up.
         func finished() -> Bool {
-            (speechReady.exists && cleanupReady.exists)
+            (speechReady.exists && polishReady.exists)
                 || (app.buttons["recordButton"].exists && setupRows.count == 0)
         }
         // Downloads plus preparing the speech model for this device; generous, but finite.
@@ -106,7 +106,8 @@ final class SimplePolishUITests: XCTestCase {
 
     // MARK: - 3. Polish and Undo
 
-    func test3_PolishCleansTheWholeTextBoxAndUndoRestoresIt() {
+    func test3_PolishCleansTheWholeTextBoxAndUndoRestoresIt() throws {
+        try requireBigPolish()
         app.launchArguments = ["-tryText", Self.messyText]
         app.launch()
         let field = focusTryField(text: Self.messyText)
@@ -142,7 +143,8 @@ final class SimplePolishUITests: XCTestCase {
     /// A reply box on a web page, like Hacker News: two paragraphs, a blank
     /// line between them, and the cursor after a trailing space. The page is
     /// served from the Mac by `python3 -m http.server 8765 -d UITests/Pages`.
-    func test3c_PolishCleansAWebTextAreaWithTwoParagraphs() {
+    func test3c_PolishCleansAWebTextAreaWithTwoParagraphs() throws {
+        try requireBigPolish()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.launch()
         XCUIDevice.shared.system.open(URL(string: "http://localhost:8765/reply.html")!)
@@ -203,12 +205,28 @@ final class SimplePolishUITests: XCTestCase {
         attach("after ABC")
     }
 
+    // MARK: - 3d. Enter
+
+    func test3d_EnterStartsANewLine() {
+        app.launchArguments = ["-tryText", "One"]
+        app.launch()
+        let field = focusTryField(text: "One")
+        switchToSimplePolish(in: app)
+        // Below the text, so the cursor lands at its end.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.85)).tap()
+        waitUntilIdle(app)
+        app.buttons["keyboardEnter"].tap()
+        XCTAssertEqual(waitForValue(of: field, timeout: 5) { $0 == "One\n" }, "One\n")
+        attach("after enter")
+    }
+
     // MARK: - 4. Record from the keyboard in another app
 
     func test4_RecordFromKeyboardTypesIntoAnotherApp() throws {
         #if !targetEnvironment(simulator)
         throw XCTSkip("On a phone this would add a reminder to the owner's real Reminders; test4b covers Record there.")
         #endif
+        try requireBigPolish()
         // The app is running before the keyboard opens it, so it keeps this
         // setting: Record hears the bundled clip instead of the room.
         app.launchEnvironment["SIMPLEPOLISH_TEST_AUDIO"] = "hello"
@@ -269,7 +287,8 @@ final class SimplePolishUITests: XCTestCase {
 
     /// Record from the keyboard in the app's own Try box, coming back to the
     /// box later (the transcript waits), then Undo.
-    func test4b_RecordWaitsForTheKeyboardAndUndoRemovesIt() {
+    func test4b_RecordWaitsForTheKeyboardAndUndoRemovesIt() throws {
+        try requireBigPolish()
         app.launchEnvironment["SIMPLEPOLISH_TEST_AUDIO"] = "hello"
         app.launchArguments = ["-tryText", "Notes:"]
         app.launch()
@@ -341,12 +360,6 @@ final class SimplePolishUITests: XCTestCase {
         draft.tap()
         draft.typeText(" Hello. ")
         app.buttons["Done"].firstMatch.tap()
-        let polish = app.buttons["Polish"].firstMatch
-        let ready = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: polish)
-        wait(for: [ready], timeout: 90)
-        polish.tap()
-        XCTAssertTrue(app.buttons["Undo polish"].waitForExistence(timeout: 30))
-        app.buttons["Undo polish"].tap()
         app.buttons["Save"].tap()
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
         XCTAssertTrue(entry.label.contains("Hello"))
@@ -379,10 +392,10 @@ final class SimplePolishUITests: XCTestCase {
         return field
     }
 
-    // MARK: - 6. Big Polish
+    // MARK: - 6. Polish behind another app and through the app
 
-    /// With SimplePolish running behind Safari (opened once, Big Polish
-    /// downloaded), the keyboard's Big Polish rewrites the text box in place:
+    /// With SimplePolish running behind Safari (opened once, Polish
+    /// downloaded), the keyboard's Polish rewrites the text box in place:
     /// SimplePolish never comes to the front, and names like Opus stay. Uses a
     /// page made from a data URL, so nothing is saved anywhere.
     func test6_BigPolishWorksInPlaceWhileTheAppRunsBehind() throws {
@@ -393,18 +406,18 @@ final class SimplePolishUITests: XCTestCase {
     }
 
     private func assertBigPolishInPlace(in safari: XCUIApplication, field: XCUIElement) {
-        safari.buttons["keyboardBigPolish"].tap()
+        safari.buttons["keyboardPolish"].tap()
         let deadline = Date().addingTimeInterval(75)
         var sawApp = false
-        while Date() < deadline, noticeText(in: safari) != "Big Polished" {
+        while Date() < deadline, noticeText(in: safari) != "Polished" {
             if app.state == .runningForeground { sawApp = true }
             Thread.sleep(forTimeInterval: 0.25)
         }
         let polished = field.value as? String ?? ""
         print("BIG POLISH in place: notice=\(noticeText(in: safari)) sawApp=\(sawApp) text=\(polished.debugDescription)")
-        attach("after big polish")
-        XCTAssertFalse(sawApp, "Big Polish switched to SimplePolish instead of working in place")
-        XCTAssertEqual(noticeText(in: safari), "Big Polished")
+        attach("after polish")
+        XCTAssertFalse(sawApp, "Polish switched to SimplePolish instead of working in place")
+        XCTAssertEqual(noticeText(in: safari), "Polished")
         XCTAssertTrue(polished.contains("Opus") && polished.contains("Siobhan"), polished)
         XCTAssertTrue(polished.contains("review"), polished)
     }
@@ -428,27 +441,23 @@ final class SimplePolishUITests: XCTestCase {
         field.typeText(messy)
         switchToSimplePolish(in: safari)
         waitUntilIdle(safari)
-        attach("before big polish")
+        attach("before polish")
 
         return field
     }
 
-    /// Opens SimplePolish and checks Big Polish is downloaded, which starts it running in the background.
+    /// Opens SimplePolish and checks the Polish model is there, which starts it running in the background.
     private func requireBigPolish() throws {
         app.launch()
         let settingsButton = app.buttons["Settings"]
         XCTAssertTrue(settingsButton.waitForExistence(timeout: 10))
         settingsButton.tap()
-        // The Big Polish section is below the fold.
-        for _ in 0..<4 where !app.buttons["bigPolishTryButton"].exists {
-            app.swipeUp()
-        }
-        guard app.buttons["bigPolishTryButton"].waitForExistence(timeout: 5) else {
-            throw XCTSkip("Big Polish isn't downloaded on this phone")
+        guard app.descendants(matching: .any)["Polish model Ready"].waitForExistence(timeout: 5) else {
+            throw XCTSkip("The Polish model isn't on this device")
         }
     }
 
-    /// With SimplePolish not running, Big Polish opens it, and the keyboard puts the result in on the way back.
+    /// With SimplePolish not running, Polish opens it, and the keyboard puts the result in on the way back.
     func test6b_BigPolishOpensTheAppWhenItIsNotRunning() throws {
         try requireBigPolish()
         app.terminate()
@@ -456,13 +465,13 @@ final class SimplePolishUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         let field = openBigPolishPage(in: safari)
-        safari.buttons["keyboardBigPolish"].tap()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "Big Polish didn't open SimplePolish")
+        safari.buttons["keyboardPolish"].tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "Polish didn't open SimplePolish")
         XCTAssertTrue(app.staticTexts["bigPolishDone"].waitForExistence(timeout: 60), "SimplePolish didn't finish")
         attach("app finished")
         safari.activate()
         // Coming back by the test runner, not ◀, can leave the keyboard down.
-        if !safari.buttons["keyboardBigPolish"].waitForExistence(timeout: 3) {
+        if !safari.buttons["keyboardPolish"].waitForExistence(timeout: 3) {
             field.tap()
             switchToSimplePolish(in: safari)
         }
@@ -470,16 +479,16 @@ final class SimplePolishUITests: XCTestCase {
         let polished = waitForValue(of: field, timeout: 30) {
             $0.contains("Opus") && $0.contains("review") && $0.contains("Siobhan")
         }
-        attach("after big polish via app")
+        attach("after polish via app")
         XCTAssertTrue(polished.contains("Opus") && polished.contains("review") && polished.contains("Siobhan"), polished)
 
         // Wait for the first confirmation to clear so it can't pass the
         // second assertion. The app last loaded the model for the GPU.
         let clearBy = Date().addingTimeInterval(5)
-        while Date() < clearBy, noticeText(in: safari) == "Big Polished" {
+        while Date() < clearBy, noticeText(in: safari) == "Polished" {
             Thread.sleep(forTimeInterval: 0.1)
         }
-        XCTAssertNotEqual(noticeText(in: safari), "Big Polished")
+        XCTAssertNotEqual(noticeText(in: safari), "Polished")
         assertBigPolishInPlace(in: safari, field: field)
     }
 

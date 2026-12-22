@@ -2,10 +2,10 @@ import Observation
 import UIKit
 
 /// What the keyboard's buttons do. Record hands off to the app, which records
-/// and sends back what it heard; the keyboard cleans that up and types it.
-/// Polish cleans up the whole text box. Undo takes back whichever last changed
-/// the text. Cleanup runs here, on the GPU, because iOS refuses GPU work from
-/// an app in the background and the app is in the background by then.
+/// and sends back what it heard; the keyboard has that polished and types it.
+/// Polish rewrites the whole text box. Undo takes back whichever last changed
+/// the text. The polishing itself happens in the app, usually running behind
+/// this one, because the model is far too large for a keyboard.
 @MainActor
 @Observable
 final class KeyboardModel {
@@ -18,7 +18,7 @@ final class KeyboardModel {
 
     /// Which button's work is running, so that button can show it.
     enum Job {
-        case record, polish, bigPolish
+        case record, polish
     }
 
     /// The last change this keyboard made, so Undo can take it back.
@@ -34,8 +34,6 @@ final class KeyboardModel {
     private(set) var job: Job?
     /// A recording made from another text box is waiting for the person to choose to type it here.
     private(set) var hasWaitingRecording = false
-    /// The app has the Big Polish model, so the keyboard offers it.
-    private(set) var offersBigPolish = false
     private var lastChange: Change?
     var isWorking: Bool {
         if case .working = notice { return true }
@@ -52,17 +50,16 @@ final class KeyboardModel {
     /// Set once a run starts changing the text, after which the time limit no
     /// longer stops it: stopping then would leave the text half changed.
     @ObservationIgnored private var isTyping = false
-    /// Set by a run that finished differently from its usual confirmation, such as Big Polish opening the app.
+    /// Set by a run that finished differently from its usual confirmation, such as Polish opening the app.
     @ObservationIgnored private var doneOverride: String?
 
     /// When the running Record or Polish is given up on. Polish moves it once it knows how long the text is.
     @ObservationIgnored private var deadline = ContinuousClock.now
 
-    /// A short SimplePolish 120M cleanup takes well under a second on an iPhone;
-    /// past this, something is wrong. Long text is cleaned in pieces, so budget
-    /// scales with length and line count.
-    private static func timeLimit(forCharacters count: Int, lines: Int = 1) -> Duration {
-        .seconds(60) + .seconds(count / 25) + .seconds(max(0, lines - 1) * 2)
+    /// For reading and typing; past this, something is wrong. Waiting for the
+    /// app's model has its own limit (`AppGroup.BigPolishJob.backgroundTimeLimit`).
+    private static func timeLimit(forCharacters count: Int) -> Duration {
+        .seconds(60) + .seconds(count / 25)
     }
     private static let fullAccessMessage = "Turn on Allow Full Access for SimplePolish in Settings > General > Keyboard > Keyboards."
 
@@ -73,9 +70,8 @@ final class KeyboardModel {
     func keyboardWillAppear() {
         guard let controller else { return }
         if controller.hasFullAccess { AppGroup.KeyboardCheckIn.record() }
-        offersBigPolish = controller.hasFullAccess && AppGroup.BigPolishInstalled.value
-        // Loading the model takes ~5 s; the app starts now, while the person types.
-        if offersBigPolish, AppGroup.BigPolishService.isRunning {
+        // Loading the model takes ~2 s; the app starts now, while the person types.
+        if controller.hasFullAccess, AppGroup.BigPolishService.isRunning {
             AppGroup.postDarwinNotification(AppGroup.bigPolishWarmUpNotification)
         }
     }
@@ -92,6 +88,12 @@ final class KeyboardModel {
 
     func nextKeyboard() {
         controller?.advanceToNextInputMode()
+    }
+
+    /// What the return key does: a new line, or whatever a one-line box does with return, such as search.
+    func enter() {
+        guard !isWorking else { return }
+        controller?.textDocumentProxy.insertText("\n")
     }
 
     // MARK: - Record
@@ -142,13 +144,16 @@ final class KeyboardModel {
         let proxy = controller.textDocumentProxy
         run("Cleaning up what you said…", job: .record, done: "Added what you said",
             timeLimit: Self.timeLimit(forCharacters: transcript.count)) { [self] in
+            guard !Fillers.isPureFiller(transcript) else { throw RecordError.onlyFiller }
             let cleaned: String
             do {
-                cleaned = try await CleanupModel.clean(transcript, layout: .makeParagraphs)
+                guard let finished = try await askRunningApp(toPolish: transcript, isDictation: true), let after = finished.after else {
+                    AppGroup.BigPolishJob.clear()
+                    throw RecordError.appNotRunning
+                }
+                cleaned = after
                 try checkStillShowing()
                 guard proxy.safeDocumentIdentifier == document else { throw DocumentReaderError.textChanged }
-            } catch CleanupModel.Failure.empty {
-                throw RecordError.onlyFiller
             } catch {
                 // Nothing was typed, so keep what was said for Type what you said.
                 AppGroup.PendingTranscript.putBack(transcript, recordedAt: pending.date)
@@ -170,6 +175,10 @@ final class KeyboardModel {
 
     // MARK: - Polish
 
+    /// Reads the whole text box and hands it to the app, which runs the big
+    /// model. When the app is already running behind this one, the keyboard
+    /// waits and swaps the result in right here; otherwise it opens the app, and
+    /// swaps the result in when the person comes back.
     func polish() {
         guard let controller else { return }
         guard controller.hasFullAccess else { return notice = .message(Self.fullAccessMessage) }
@@ -181,68 +190,15 @@ final class KeyboardModel {
         }
         run("Reading your text…", job: .polish, done: "Polished", timeLimit: Self.timeLimit(forCharacters: 0)) { [self] in
             let reader = DocumentReader(proxy: proxy)
-            let started = Date()
             let text = try await reader.readWholeDocument()
-            EventLog.write(String(format: "keyboard read chars=%d in %.2fs", text.count, Date().timeIntervalSince(started)))
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw PolishError.nothingToPolish
             }
-            let nonEmptyLines = CleanupModel.blocks(of: text)
-                .filter { !$0.isBreak && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
-                .count
-            deadline = .now + Self.timeLimit(forCharacters: text.count, lines: max(1, nonEmptyLines))
+            try checkStillShowing()
             notice = .working("Polishing…")
-            let polished = try await CleanupModel.clean(text, layout: .keepTheWriters)
-            // Replacing deletes backward from the cursor, so it must still be the field that was read.
-            try checkStillShowing()
-            guard proxy.safeDocumentIdentifier == document else {
-                EventLog.write("keyboard text changed: another text box")
-                throw DocumentReaderError.textChanged
-            }
-            // Saved before deleting, so the old text is in History whatever happens next.
-            let entry = History.Entry(id: UUID(), date: Date(), kind: .polish, before: text, after: polished)
-            History.add(entry)
-            isTyping = true
-            // The reader left the cursor at the end of the field.
-            try await reader.deleteWhatWasRead(text)
-            try await Self.typeOut(polished, into: proxy, document: document)
-            lastChange = Change(historyID: entry.id, removed: text, written: polished)
-        }
-    }
-
-    // MARK: - Big Polish
-
-    /// Reads the whole text box and hands it to the app, which runs the big
-    /// model. When the app is already running behind this one, the keyboard
-    /// waits and swaps the result in right here; otherwise it opens the app, and
-    /// swaps the result in when the person comes back.
-    func bigPolish() {
-        guard let controller else { return }
-        guard controller.hasFullAccess else { return notice = .message(Self.fullAccessMessage) }
-        guard !isWorking else { return }
-        let proxy = controller.textDocumentProxy
-        guard let document = proxy.safeDocumentIdentifier else {
-            notice = .message("Tap the text box and try Big Polish again.")
-            return
-        }
-        run("Reading your text…", job: .bigPolish, done: "Big Polished", timeLimit: Self.timeLimit(forCharacters: 0)) { [self] in
-            let reader = DocumentReader(proxy: proxy)
-            let text = try await reader.readWholeDocument()
-            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw PolishError.nothingToPolish
-            }
-            try checkStillShowing()
-            let job = AppGroup.BigPolishJob.start(text)
-            if AppGroup.BigPolishService.isRunning {
-                AppGroup.postDarwinNotification(AppGroup.bigPolishRequestNotification)
-                EventLog.write("keyboard big polish asked the running app chars=\(text.count)")
-                deadline = .now + AppGroup.BigPolishJob.backgroundTimeLimit(forCharacters: text.count)
-                notice = .working("Big Polishing…")
-                if let finished = try await waitForApp(job) {
-                    try await swapIn(finished, reader: reader, read: text, document: document)
-                    return
-                }
-                EventLog.write("keyboard big polish: the running app didn't take it, opening the app")
+            if let finished = try await askRunningApp(toPolish: text, isDictation: false) {
+                try await swapIn(finished, reader: reader, read: text, document: document)
+                return
             }
             EventLog.write("keyboard big polish opening the app chars=\(text.count)")
             doneOverride = "Opening SimplePolish"
@@ -251,6 +207,19 @@ final class KeyboardModel {
                 throw BigPolishError.couldNotOpenApp
             }
         }
+    }
+
+    /// Hands text to the app running behind this one and waits for it. Returns
+    /// nil if the app isn't running, leaving the job for it to find when opened.
+    private func askRunningApp(toPolish text: String, isDictation: Bool) async throws -> AppGroup.BigPolishJob.Value? {
+        let job = AppGroup.BigPolishJob.start(text, isDictation: isDictation)
+        guard AppGroup.BigPolishService.isRunning else { return nil }
+        AppGroup.postDarwinNotification(AppGroup.bigPolishRequestNotification)
+        EventLog.write("keyboard polish asked the running app chars=\(text.count)")
+        deadline = .now + AppGroup.BigPolishJob.backgroundTimeLimit(forCharacters: text.count)
+        let finished = try await waitForApp(job)
+        if finished == nil { EventLog.write("keyboard polish: the running app didn't take it") }
+        return finished
     }
 
     /// Waits for the running app to finish `job`. Returns nil if it hasn't taken
@@ -289,7 +258,7 @@ final class KeyboardModel {
     /// Replaces the text box's text, just read by `reader` and unchanged since, with the finished job's.
     private func swapIn(_ job: AppGroup.BigPolishJob.Value, reader: DocumentReader, read text: String, document: UUID) async throws {
         guard let after = job.after else { return }
-        let entry = History.Entry(id: UUID(), date: Date(), kind: .bigPolish, before: text, after: after)
+        let entry = History.Entry(id: UUID(), date: Date(), kind: .polish, before: text, after: after)
         History.add(entry)
         try checkStillShowing()
         guard controller?.textDocumentProxy.safeDocumentIdentifier == document else {
@@ -301,12 +270,12 @@ final class KeyboardModel {
         guard let proxy = controller?.textDocumentProxy else { throw CancellationError() }
         try await Self.typeOut(after, into: proxy, document: document)
         lastChange = Change(historyID: entry.id, removed: text, written: after)
-        if job.piecesWithNamesKept > 0 { doneOverride = Self.namesKeptNotice }
+        if job.partsLeftAsTyped > 0 { doneOverride = Self.leftAsTypedNotice }
     }
 
-    private static let namesKeptNotice = "Big Polished, with regular Polish where a name, link or number changed"
+    private static let leftAsTypedNotice = "Polished, except where a name, link or number would change"
 
-    /// Puts a finished Big Polish into the text box, if one is waiting and the
+    /// Puts a finished Polish into the text box, if one is waiting and the
     /// text box still holds exactly what was sent. Returns whether it took this check.
     private func checkForBigPolish() -> Bool {
         guard let job = AppGroup.BigPolishJob.current() else { return false }
@@ -325,13 +294,13 @@ final class KeyboardModel {
         guard !visible.isEmpty, job.before.contains(visible) else { return false }
         // Taken once: a swap that fails is not tried again on the next check.
         AppGroup.BigPolishJob.clear()
-        let done = job.piecesWithNamesKept == 0 ? "Big Polished" : Self.namesKeptNotice
-        run("Putting in Big Polish…", job: .bigPolish, done: done,
+        let done = job.partsLeftAsTyped == 0 ? "Polished" : Self.leftAsTypedNotice
+        run("Putting in the polished text…", job: .polish, done: done,
             timeLimit: Self.timeLimit(forCharacters: job.before.count)) { [self] in
             let reader = DocumentReader(proxy: proxy)
             let text = try await reader.readWholeDocument()
             try checkStillShowing()
-            let entry = History.Entry(id: UUID(), date: Date(), kind: .bigPolish, before: job.before, after: after)
+            let entry = History.Entry(id: UUID(), date: Date(), kind: .polish, before: job.before, after: after)
             History.add(entry)
             guard text == job.before, proxy.safeDocumentIdentifier == document else {
                 EventLog.write("keyboard big polish not applied: the text changed")
@@ -351,8 +320,8 @@ final class KeyboardModel {
         var errorDescription: String? {
             switch self {
             case .couldNotOpenApp: "Couldn't open SimplePolish. Open it from the Home Screen and try again."
-            case .textChanged: "The text changed, so Big Polish didn't replace it. The result is in SimplePolish's History."
-            case .jobLost: "Big Polish lost track of this one. Nothing was changed; try again."
+            case .textChanged: "The text changed, so Polish didn't replace it. The result is in SimplePolish's History."
+            case .jobLost: "Polish lost track of this one. Nothing was changed; try again."
             case .appStopped: AppGroup.BigPolishService.stoppedMessage
             case .appFailed(let message): message
             }
@@ -491,8 +460,13 @@ final class KeyboardModel {
     }
 
     enum RecordError: LocalizedError {
-        case onlyFiller
-        var errorDescription: String? { "Only heard filler words, so there's nothing to type." }
+        case onlyFiller, appNotRunning
+        var errorDescription: String? {
+            switch self {
+            case .onlyFiller: "Only heard filler words, so there's nothing to type."
+            case .appNotRunning: "Open SimplePolish, come back, then tap Type what you said."
+            }
+        }
     }
 }
 

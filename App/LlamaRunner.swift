@@ -5,7 +5,7 @@ import llama
 
 /// One GGUF chat model loaded through llama.cpp answering with greedy decoding.
 ///
-/// Big Polish runs only in the app, never the keyboard: a keyboard is stopped
+/// Polish runs only in the app, never the keyboard: a keyboard is stopped
 /// at about 177 MB, and loading Gemma 4 E4B alone took 180 MB even with small
 /// GPU batches and an 8-bit cache (iPhone Air). So this is set up for speed
 /// rather than a small footprint: the weights are memory-mapped (clean
@@ -28,11 +28,11 @@ final class LlamaRunner {
 
         var errorDescription: String? {
             switch self {
-            case .load: "Big Polish didn't load. Try downloading it again in Settings."
-            case .context: "Big Polish didn't start. Close other apps and try again."
-            case .tooLong: "That's too long for Big Polish at once. Try a shorter piece."
-            case .answerRanOn: "Big Polish went wrong on this one and nothing was changed."
-            case .decode(let code): "Big Polish failed (llama.cpp error \(code))."
+            case .load: "Polish didn't load. Try downloading it again in Settings."
+            case .context: "Polish didn't start. Close other apps and try again."
+            case .tooLong: "That's too long for Polish at once. Try a shorter piece."
+            case .answerRanOn: "Polish went wrong on this one and nothing was changed."
+            case .decode(let code): "Polish failed (llama.cpp error \(code))."
             }
         }
     }

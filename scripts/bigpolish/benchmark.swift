@@ -12,12 +12,6 @@ enum EventLog {
     static func write(_ event: String) {}
 }
 
-/// The regular Polish exists only on iPhone, and the benchmark never calls it.
-extension CleanupModel {
-    static func clean(_ text: String, layout: Layout) async throws -> String {
-        fatalError("The benchmark times Big Polish alone")
-    }
-}
 
 struct Case: Decodable { let input: String }
 

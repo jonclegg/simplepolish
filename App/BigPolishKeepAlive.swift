@@ -10,7 +10,7 @@ import Foundation
 /// While running it notes a heartbeat in the App Group every second
 /// (`AppGroup.BigPolishService`) and takes two Darwin notifications from the
 /// keyboard: a request, and a warm-up as the keyboard appears. It stops after
-/// `idleLimit` without a Big Polish, or if iOS stops its audio and it can't
+/// `idleLimit` without a Polish, or if iOS stops its audio and it can't
 /// restart it; the keyboard then goes back to opening the app.
 ///
 /// One instance lives as long as the app (`AppModel` owns it), which is what
@@ -19,9 +19,9 @@ import Foundation
 final class BigPolishKeepAlive {
     static let idleLimit: Duration = .seconds(30 * 60)
 
-    /// The keyboard asked for a Big Polish.
+    /// The keyboard asked for a Polish.
     var onRequest: (() -> Void)?
-    /// The keyboard appeared, so a Big Polish may follow.
+    /// The keyboard appeared, so a Polish may follow.
     var onWarmUp: (() -> Void)?
     /// Keeping the app running ended; work still going would run unprotected.
     var onStop: (() -> Void)?

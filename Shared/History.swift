@@ -8,6 +8,7 @@ enum History {
         enum Kind: String, Codable {
             case record
             case polish
+            /// Entries from when Polish and Big Polish were separate.
             case bigPolish
         }
 

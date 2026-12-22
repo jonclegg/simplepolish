@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// One big Record button in the middle, Undo and Polish either side, a status
-/// line above and a Keyboard button below that switches to the next keyboard.
+/// line above and below, a Keyboard button that switches to the
+/// next keyboard and Enter.
 struct KeyboardView: View {
     static let height: CGFloat = 236
 
@@ -49,21 +50,19 @@ struct KeyboardView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Switch to your other keyboard")
                 .accessibilityIdentifier("keyboardNext")
-                if model.offersBigPolish {
-                    Spacer()
-                    Button(action: model.bigPolish) {
-                        Label("Big Polish", systemImage: "wand.and.stars.inverse")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 14)
-                            .frame(height: 32)
-                            .background(Capsule().fill(Color.purple.opacity(0.15)))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(SquishStyle())
-                    .foregroundStyle(.purple)
-                    .opacity(model.isWorking ? 0.4 : 1)
-                    .accessibilityIdentifier("keyboardBigPolish")
+                Spacer()
+                Button(action: model.enter) {
+                    Label("Enter", systemImage: "return")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .frame(height: 32)
+                        .background(Capsule().fill(Color(.systemBackground)))
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(SquishStyle())
+                .disabled(model.isWorking)
+                .opacity(model.isWorking ? 0.4 : 1)
+                .accessibilityIdentifier("keyboardEnter")
             }
         }
         .padding(.horizontal, 18)

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Puts back links, addresses, file names, code and numbers that Big Polish
+/// Puts back links, addresses, file names, code and numbers that Polish
 /// "corrected". The model reads them as words, so a misspelling in one
 /// (`/setings`, `--no-verfy`) looks like a mistake, but changing it breaks it.
 ///

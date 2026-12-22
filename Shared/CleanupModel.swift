@@ -114,51 +114,12 @@ enum CleanupModel {
         }
     }
 
-    #if os(iOS)
-    /// Cleans `text` on Apple's Neural Engine, loading the CoreML runner for this call
-    /// and releasing it afterward so the keyboard carries zero idle memory.
-    ///
-    /// Leading and trailing whitespace around `text` is preserved verbatim.
-    @MainActor
-    static func clean(_ text: String, layout: Layout) async throws -> String {
-        guard isInstalled else { throw Failure.notInstalled }
-        let core = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let coreRange = text.range(of: core), !core.isEmpty else { throw Failure.empty }
-        let leading = String(text[..<coreRange.lowerBound])
-        let trailing = String(text[coreRange.upperBound...])
-
-        let earlier = running
-        let work = Task<String, Error>.detached(priority: .userInitiated) {
-            _ = await earlier?.result
-            try Task.checkCancellation()
-            let started = Date()
-            EventLog.write("cleanup start chars=\(core.count)")
-            do {
-                let runner = try EditTaggerRunner(bundleDirectory: bundleDirectoryURL)
-                EventLog.write(String(format: "loaded %.2fs", Date().timeIntervalSince(started)))
-                let cleaned = try await cleanCore(core, layout: layout, runner: runner)
-                EventLog.write(String(format: "cleanup done out=%d total=%.2fs", cleaned.count, Date().timeIntervalSince(started)))
-                guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.empty }
-                return leading + cleaned + trailing
-            } catch {
-                EventLog.write("cleanup failed \(error.localizedDescription)")
-                throw error
-            }
-        }
-        running = work
-        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
-    }
-
-    /// The latest cleanup, which the next one waits for.
-    @MainActor private static var running: Task<String, Error>?
-    #endif
-
     nonisolated static func cleanCore(_ core: String, layout: Layout, runner: EditTaggerRunner) async throws -> String {
         // The paragraph splitter also treats a URL's question mark as a
         // sentence boundary. Restore literals only after applying the layout.
         let literals = PolishLiterals(core)
         // Detect filler after masking: “uh uh” is an answer, not empty audio.
-        if CleanupPrompt.isPureFiller(literals.masked) { return "" }
+        if Fillers.isPureFiller(literals.masked) { return "" }
         let cleaned: String
         switch layout {
         case .makeParagraphs:
@@ -186,7 +147,7 @@ enum CleanupModel {
                 continue
             }
             let trimmed = block.text.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty, !CleanupPrompt.isPureFiller(trimmed) else {
+            guard !trimmed.isEmpty, !Fillers.isPureFiller(trimmed) else {
                 cleanedBlocks.append(("", false))
                 continue
             }
@@ -223,7 +184,7 @@ enum CleanupModel {
 
         for (number, chunk) in chunks.enumerated() {
             try Task.checkCancellation()
-            if CleanupPrompt.isPureFiller(chunk) { continue }
+            if Fillers.isPureFiller(chunk) { continue }
             let normalized = SpellingEngine.restoreMissingApostrophes(
                 in: EditTaggerRunner.normalizeSmartPunctuation(chunk)
             )

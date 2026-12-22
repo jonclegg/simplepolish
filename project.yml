@@ -46,7 +46,10 @@ targets:
           - UIInterfaceOrientationPortrait
     sources:
       - App
-      - Shared
+      - &shared
+        path: Shared
+        # The Mac app's cleanup model; Polish on iPhone is the model in App.
+        excludes: [BundleArchive.swift, CleanupModel.swift, CleanupPrompt.swift, ContextualSpelling.swift, EditTaggerRunner.swift, PolishLiterals.swift, RoBERTaTokenizer.swift, SoundAlikes.swift, SpellingDecision.swift, SpellingEngine.swift]
     entitlements:
       path: App/SimplePolish.entitlements
       properties:
@@ -84,7 +87,7 @@ targets:
             RequestsOpenAccess: true
     sources:
       - Keyboard
-      - Shared
+      - *shared
     entitlements:
       path: Keyboard/SimplePolishKeyboard.entitlements
       properties:
@@ -98,12 +101,6 @@ targets:
     platform: iOS
     sources:
       - Tests
-      - path: scripts/english-development.json
-        buildPhase: resources
-      - path: scripts/sentence-endings.json
-        buildPhase: resources
-      - path: scripts/spelling-development.json
-        buildPhase: resources
     dependencies:
       - target: SimplePolish
   SimplePolishUITests:

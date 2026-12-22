@@ -22,14 +22,11 @@ struct SettingsView: View {
             } header: {
                 Text("Try the keyboard")
             } footer: {
-                Text("Type something messy, switch to SimplePolish with 🌐, and tap Polish.")
+                Text("Type something messy, switch to SimplePolish with 🌐, and tap Polish. After you open SimplePolish, it stays ready behind your other apps for 30 minutes, so Polish works right where you're typing. If it isn't ready, Polish opens SimplePolish; tap ◀ to go back.")
             }
-            BigPolishSettings(model: model)
             Section {
                 Button("Clear History", role: .destructive) { confirmingClear = true }
                     .disabled(model.history.isEmpty)
-            } footer: {
-                Text("Cleanup by \(CleanupModel.displayName)")
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -48,13 +45,13 @@ struct SetupRows: View {
 
     var body: some View {
         ModelRow(title: "Speech model", detail: "Parakeet V3 · 483 MB", state: model.speech)
-        ModelRow(title: "Cleanup model", detail: "\(CleanupModel.displayName) · \(CleanupModel.sizeLabel)", state: model.cleanup)
-        if !model.isReady {
-            Text("Keep SimplePolish open until both are ready. This happens once.")
+        ModelRow(title: "Polish model", detail: "Gemma 4 E2B, trained for SimplePolish · \(BigPolish.sizeLabel)", state: model.polishModel)
+        if model.speech != .ready {
+            Text("Keep SimplePolish open until the speech model is ready. This happens once.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
-        if case .failed = model.speech { retryButton } else if case .failed = model.cleanup { retryButton }
+        if case .failed = model.speech { retryButton }
         microphoneRow
         keyboardRow
     }
