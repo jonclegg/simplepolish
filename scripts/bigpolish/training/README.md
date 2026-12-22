@@ -9,6 +9,13 @@ Trained on 2026-12-22. **The app doesn't use it yet.**
 
 ## Results
 
+**It is clearly worse than E4B on real awkward text**, which the tests below
+missed. On 150 awkward Stack Exchange posts, tested after this model was
+finished, blind judges (Gemma 4 26B and Qwen3.6 35B) preferred E4B on 113 and
+123 and this model on 3 and 5. It left 68 unchanged, E4B 7, and often left plain
+mistakes ("why they even hold them?"). So it did not reach the goal for
+rewording, whatever its JFLEG score suggests. Don't replace E4B with it.
+
 The goal, set before training, was at least 95% of E4B on every task. These
 are the final test sets, scored once after the model and its format were
 chosen on the tuning sets.
