@@ -1,4 +1,5 @@
 #if canImport(llama) && !targetEnvironment(simulator)
+import Accelerate
 import Foundation
 import llama
 
@@ -11,11 +12,16 @@ import llama
 /// file pages iOS can drop and read back, not counted as the app's own
 /// memory), and prompts are prefilled 512 tokens at a time.
 ///
-/// Answers mostly repeat the text they correct, so decoding guesses ahead by
-/// copying from the prompt ("prompt lookup"): when the last few tokens written
-/// also appear in the prompt, the tokens that followed them there are checked
-/// in one batch, and every one the model agrees with is kept at the cost of a
-/// single step. The output is the same as plain greedy decoding.
+/// Answers mostly repeat the text they correct, so each step also checks the
+/// tokens `AnswerGuesser` expects next from that text, and keeps every one the
+/// model agrees with at the cost of a single step. Every token is the
+/// model's own first choice, though GPU rounding depends on how many tokens are
+/// read together, so a near-tie can fall differently than one token at a time.
+///
+/// The context outlives a request, so the instructions, which are most of the
+/// prompt and the same every time, are read only once. Unlike the weights it
+/// counts as the app's memory, about 150 MB on an iPhone Air, so only one of
+/// the usual size is kept.
 final class LlamaRunner {
     enum Failure: LocalizedError {
         case load, context, tooLong, answerRanOn, decode(Int32)
@@ -43,16 +49,23 @@ final class LlamaRunner {
     /// answer at twice its length, and the ~300-token prompt.
     static let maximumContextTokens = 8192
     private static let batchTokens = 512
-    /// How many tokens of the answer must match the prompt before copying ahead from it.
-    private static let lookupMatchTokens = 3
-    /// How many prompt tokens to check in one step.
-    private static let lookupDraftTokens = 12
+    /// The context's usual size: a 1,200-character piece of ordinary text fits.
+    private static let usualContextTokens = 2048
+    /// How many expected tokens to check in one step. A GPU step of up to 8
+    /// tokens (these and the one just written) costs little more than a step of
+    /// one, and a ninth nearly doubles it. On the CPU every token costs about
+    /// the same, so a wrong guess is wasted time (docs/big-polish.md).
+    private var guessTokens: Int { processor == .gpu ? 7 : 0 }
 
     let processor: BigPolishEngine.Processor
     private let model: OpaquePointer
     /// How the last answer's time split between reading the prompt and writing.
     private(set) var lastTimings = ""
     private let vocab: OpaquePointer
+    private var context: OpaquePointer?
+    private var contextTokens = 0
+    /// The tokens the context has read, to reuse what the next prompt starts with.
+    private var tokensRead: [llama_token] = []
 
     private static let backend: Void = {
         llama_backend_init()
@@ -84,6 +97,7 @@ final class LlamaRunner {
     }
 
     deinit {
+        dropContext()
         llama_model_free(model)
     }
 
@@ -92,105 +106,155 @@ final class LlamaRunner {
         try tokenize(text, addBOS: false, special: false).count
     }
 
-    /// Continues the prompt until the model ends its answer, which may run to `answerTokens`.
-    func complete(_ segments: [Segment], answerTokens: Int) throws -> String {
-        var prompt: [llama_token] = []
-        for (index, segment) in segments.enumerated() {
-            prompt += try tokenize(segment.text, addBOS: index == 0, special: segment.special)
-        }
-        let contextTokens = prompt.count + answerTokens + Self.lookupDraftTokens + 8
-        guard contextTokens <= Self.maximumContextTokens else { throw Failure.tooLong }
+    /// Reads the start every prompt shares, so the first request doesn't wait for it.
+    func readAhead(_ segments: [Segment]) throws {
+        let prompt = try promptTokens(segments)
+        let context = try context(holding: prompt.count)
+        var batch = llama_batch_init(Int32(Self.batchTokens), 0, 1)
+        defer { llama_batch_free(batch) }
+        try read(prompt, in: context, batch: &batch)
+    }
 
-        var params = llama_context_default_params()
-        params.offload_kqv = processor == .gpu
-        params.op_offload = processor == .gpu
-        params.n_ctx = UInt32(contextTokens)
-        params.n_batch = UInt32(Self.batchTokens)
-        params.n_ubatch = UInt32(Self.batchTokens)
-        params.n_seq_max = 1
-        params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED
-        // Gemma's sliding-window layers otherwise keep only the window, and a
-        // rejected look-ahead could have overwritten cells still in it.
-        params.swa_full = true
-        params.n_threads = 4
-        params.n_threads_batch = 4
-        params.no_perf = true
-        guard let context = llama_init_from_model(model, params) else { throw Failure.context }
-        defer { llama_free(context) }
-
-        let started = Date()
+    /// Continues the prompt until the model ends its answer, which may run to
+    /// `answerTokens`. `source` is the text in the prompt that the answer corrects.
+    func complete(_ segments: [Segment], correcting source: String, answerTokens: Int) throws -> String {
+        let prompt = try promptTokens(segments)
+        let context = try context(holding: prompt.count + answerTokens + guessTokens + 8)
+        defer { if contextTokens > Self.usualContextTokens { dropContext() } }
         var batch = llama_batch_init(Int32(Self.batchTokens), 0, 1)
         defer { llama_batch_free(batch) }
 
-        // Prefill; only the prompt's last position needs scores.
-        var start = 0
-        while start < prompt.count {
-            try Task.checkCancellation()
-            let end = min(start + Self.batchTokens, prompt.count)
-            fill(&batch, tokens: prompt[start..<end], firstPosition: start, scoreLastOnly: end == prompt.count)
-            let status = llama_decode(context, batch)
-            guard status == 0 else { throw Failure.decode(status) }
-            start = end
-        }
-        EventLog.write(String(format: "big polish prefilled %d tokens in %.2fs", prompt.count, Date().timeIntervalSince(started)))
-
-        llama_synchronize(context)
+        let started = Date()
+        let reused = try read(prompt, in: context, batch: &batch)
+        var next = argmax(context, outputIndex: batch.n_tokens - 1)
         let decodeStarted = Date()
+
+        var guesser = AnswerGuesser(
+            source: try tokenize(source, addBOS: false, special: false).map(guesserToken),
+            endOfAnswer: try tokenize(BigPolish.templateEndOfAnswer, addBOS: false, special: true)[0])
         var written: [llama_token] = []
-        var next = argmax(context, outputIndex: Int32(batch.n_tokens - 1))
         var steps = 0
-        let memory = llama_get_memory(context)
-        while true {
+        while !llama_vocab_is_eog(vocab, next) {
             try Task.checkCancellation()
-            if llama_vocab_is_eog(vocab, next) { break }
             written.append(next)
+            guesser.wrote(guesserToken(next))
             guard written.count < answerTokens else {
                 let ending = String(decoding: detokenize(written.suffix(40)), as: UTF8.self)
                 EventLog.write("big polish answer ran past \(answerTokens) tokens; it ended: \(ending)")
                 throw Failure.answerRanOn
             }
             let position = prompt.count + written.count - 1
-            let draft = lookup(in: prompt, after: written)
-            fill(&batch, tokens: ([next] + draft)[...], firstPosition: position, scoreLastOnly: false)
-            let status = llama_decode(context, batch)
-            guard status == 0 else { throw Failure.decode(status) }
+            let guess = guesser.guess(guessTokens)
+            fill(&batch, tokens: ([next] + guess)[...], firstPosition: position, scoreLastOnly: false)
+            try decode(batch, in: context)
             steps += 1
-            // Keep each drafted token the model would have written itself.
+            // Keep each guessed token the model would have written itself.
             var accepted = 0
-            var predicted = argmax(context, outputIndex: 0)
-            while accepted < draft.count, predicted == draft[accepted], !llama_vocab_is_eog(vocab, predicted) {
-                written.append(predicted)
+            next = argmax(context, outputIndex: 0)
+            while accepted < guess.count, next == guess[accepted], !llama_vocab_is_eog(vocab, next) {
+                written.append(next)
+                guesser.wrote(guesserToken(next))
                 accepted += 1
-                predicted = argmax(context, outputIndex: Int32(accepted))
+                next = argmax(context, outputIndex: Int32(accepted))
             }
-            if accepted < draft.count {
-                // Forget the rejected guesses, so the next step writes over them.
-                _ = llama_memory_seq_rm(memory, 0, llama_pos(position + 1 + accepted), -1)
-            }
-            next = predicted
+            // Forget the rejected guesses, so the next step writes over them.
+            forget(from: position + 1 + accepted, in: context)
         }
-        lastTimings = String(format: "prefill %d tokens %.2fs, wrote %d tokens in %d steps %.2fs",
-                             prompt.count, decodeStarted.timeIntervalSince(started),
+        lastTimings = String(format: "read %d of %d tokens %.2fs, wrote %d tokens in %d steps %.2fs",
+                             prompt.count - reused, prompt.count, decodeStarted.timeIntervalSince(started),
                              written.count, steps, Date().timeIntervalSince(decodeStarted))
         EventLog.write("big polish " + lastTimings)
         // Pieces can split a multi-byte character, so decode once at the end.
         return String(decoding: detokenize(written[...]), as: UTF8.self)
     }
 
-    /// The prompt tokens that followed the last place the answer's latest tokens appear in it.
-    private func lookup(in prompt: [llama_token], after written: [llama_token]) -> [llama_token] {
-        let size = Self.lookupMatchTokens
-        guard written.count >= size, prompt.count > size else { return [] }
-        let tail = Array(written.suffix(size))
-        var index = prompt.count - size - 1
-        while index >= 0 {
-            if prompt[index] == tail[0], Array(prompt[index..<(index + size)]) == tail {
-                let from = index + size
-                return Array(prompt[from..<min(from + Self.lookupDraftTokens, prompt.count)])
-            }
-            index -= 1
+    private func promptTokens(_ segments: [Segment]) throws -> [llama_token] {
+        var prompt: [llama_token] = []
+        for (index, segment) in segments.enumerated() {
+            prompt += try tokenize(segment.text, addBOS: index == 0, special: segment.special)
         }
-        return []
+        return prompt
+    }
+
+    /// The context, made anew only when it is too small.
+    private func context(holding tokens: Int) throws -> OpaquePointer {
+        guard tokens <= Self.maximumContextTokens else { throw Failure.tooLong }
+        if let context, tokens <= contextTokens { return context }
+        dropContext()
+        let size = tokens <= Self.usualContextTokens ? Self.usualContextTokens : Self.maximumContextTokens
+
+        var params = llama_context_default_params()
+        params.offload_kqv = processor == .gpu
+        params.op_offload = processor == .gpu
+        params.n_ctx = UInt32(size)
+        params.n_batch = UInt32(Self.batchTokens)
+        params.n_ubatch = UInt32(Self.batchTokens)
+        params.n_seq_max = 1
+        params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED
+        // Gemma's sliding-window layers otherwise keep only the window, and a
+        // rejected guess could have overwritten cells still in it.
+        params.swa_full = true
+        params.n_threads = 4
+        params.n_threads_batch = 4
+        params.no_perf = true
+        guard let made = llama_init_from_model(model, params) else { throw Failure.context }
+        context = made
+        contextTokens = size
+        return made
+    }
+
+    private func dropContext() {
+        if let context { llama_free(context) }
+        context = nil
+        contextTokens = 0
+        tokensRead = []
+    }
+
+    /// Runs the model over a batch. After a failure, such as iOS refusing the
+    /// GPU to an app that just left the front, the context keeps failing, so it
+    /// is dropped and the next request starts with a new one.
+    private func decode(_ batch: llama_batch, in context: OpaquePointer) throws {
+        let status = llama_decode(context, batch)
+        guard status == 0 else {
+            dropContext()
+            throw Failure.decode(status)
+        }
+    }
+
+    /// Drops everything the context has read from `position` on.
+    private func forget(from position: Int, in context: OpaquePointer) {
+        let forgotten = llama_memory_seq_rm(llama_get_memory(context), 0, llama_pos(position), -1)
+        precondition(forgotten, "llama.cpp can always drop the end of a full-size cache")
+    }
+
+    /// Reads the prompt, leaving the scores after its last token, and returns
+    /// how many of its tokens the context already held.
+    @discardableResult
+    private func read(_ prompt: [llama_token], in context: OpaquePointer, batch: inout llama_batch) throws -> Int {
+        // The last token is always read, for its scores.
+        let reused = min(zip(prompt, tokensRead).prefix { $0 == $1 }.count, prompt.count - 1)
+        // Noted before anything can fail: past here the context may hold a
+        // cancelled or failed request, which the next one clears.
+        tokensRead = Array(prompt[..<reused])
+        forget(from: reused, in: context)
+        var start = reused
+        while start < prompt.count {
+            try Task.checkCancellation()
+            let end = min(start + Self.batchTokens, prompt.count)
+            fill(&batch, tokens: prompt[start..<end], firstPosition: start, scoreLastOnly: true)
+            try decode(batch, in: context)
+            tokensRead += prompt[start..<end]
+            start = end
+        }
+        llama_synchronize(context)
+        return reused
+    }
+
+    private func guesserToken(_ token: llama_token) -> AnswerGuesser.Token {
+        // A letter, a digit or part of a non-ASCII character with no space before it.
+        let first = detokenize([token]).first
+        let continuesWord = first.map { $0 >= 0x80 || Character(Unicode.Scalar($0)).isLetter || Character(Unicode.Scalar($0)).isNumber }
+        return AnswerGuesser.Token(identifier: token, continuesWord: continuesWord ?? false)
     }
 
     private func fill(_ batch: inout llama_batch, tokens: ArraySlice<llama_token>, firstPosition: Int, scoreLastOnly: Bool) {
@@ -205,15 +269,10 @@ final class LlamaRunner {
     }
 
     private func argmax(_ context: OpaquePointer, outputIndex: Int32) -> llama_token {
-        let count = Int(llama_vocab_n_tokens(vocab))
-        let scores = llama_get_logits_ith(context, outputIndex)!
-        var best = 0
-        var bestScore = scores[0]
-        for index in 1..<count where scores[index] > bestScore {
-            best = index
-            bestScore = scores[index]
-        }
-        return llama_token(best)
+        var best: Float = 0
+        var bestIndex: vDSP_Length = 0
+        vDSP_maxvi(llama_get_logits_ith(context, outputIndex)!, 1, &best, &bestIndex, vDSP_Length(llama_vocab_n_tokens(vocab)))
+        return llama_token(bestIndex)
     }
 
     private func tokenize(_ text: String, addBOS: Bool, special: Bool) throws -> [llama_token] {
