@@ -9,7 +9,7 @@ enum AppGroup {
     /// Opened by the keyboard's Record button: the app records, since keyboards can't use the microphone.
     static let recordURL = URL(string: "simplepolish://record")!
 
-    /// What the app heard in a recording, waiting for the keyboard to clean up and type.
+    /// What the app heard in a recording, waiting for the keyboard to type.
     /// Text and time are one value under one key, so the keyboard can never read
     /// one recording's text with another's time.
     enum PendingTranscript {
@@ -17,46 +17,17 @@ enum AppGroup {
         /// A recording left this long is from an earlier visit, not the field the keyboard is in now.
         private static let lifetime: TimeInterval = 5 * 60
 
-        private static let documentKey = "recordDocument"
-
-        /// The keyboard notes which text box Record was tapped in, so the
-        /// recording types itself only there.
-        static func noteDocument(_ id: UUID) {
-            defaults.set(id.uuidString, forKey: documentKey)
-        }
-
         static func set(_ text: String, recordedAt date: Date = Date()) {
             defaults.set(["text": text, "date": date], forKey: key)
         }
 
-        /// How long after a recording the keyboard types it on its own into
-        /// whatever text box it shows in: coming back from the app usually
-        /// starts a new text box as far as iOS is concerned, even the same one.
-        private static let typesItselfFor: TimeInterval = 2 * 60
-
-        /// The waiting transcript, if any, and whether to type it here without
-        /// asking: in the text box Record was tapped in, or shortly after recording. Left in place.
-        static func peek(for document: UUID) -> (text: String, date: Date, typesItself: Bool)? {
-            guard let value = defaults.dictionary(forKey: key),
-                  let text = value["text"] as? String, let date = value["date"] as? Date else { return nil }
-            let age = Date().timeIntervalSince(date)
-            guard age < lifetime else {
-                defaults.removeObject(forKey: key)
-                return nil
-            }
-            if value["waitsToBeAsked"] as? Bool == true { return (text, date, false) }
-            return (text, date, defaults.string(forKey: documentKey) == document.uuidString || age < typesItselfFor)
-        }
-
-        /// Keeps a transcript the keyboard couldn't type, for Type what you
-        /// said; it never types itself again, so a failure can't repeat on its own.
-        static func putBack(_ text: String, recordedAt date: Date) {
-            defaults.set(["text": text, "date": date, "waitsToBeAsked": true], forKey: key)
-        }
-
-        /// Removes the waiting transcript, so it's typed once.
-        static func clear() {
+        /// The waiting transcript, if any, removed so it's typed once.
+        static func take() -> String? {
+            guard let value = defaults.dictionary(forKey: key) else { return nil }
             defaults.removeObject(forKey: key)
+            guard let text = value["text"] as? String, let date = value["date"] as? Date,
+                  Date().timeIntervalSince(date) < lifetime else { return nil }
+            return text
         }
     }
 
@@ -108,8 +79,6 @@ enum AppGroup {
             let id: UUID
             let date: Date
             let before: String
-            /// What was said rather than typed, so it gets paragraphs.
-            let isDictation: Bool
             /// When the app took the job, so it runs once and the keyboard knows the app is on it.
             var acceptedAt: Date?
             var after: String?
@@ -128,8 +97,8 @@ enum AppGroup {
             .seconds(min(60 + count / 8, Int(lifetime) - 30))
         }
 
-        static func start(_ text: String, isDictation: Bool) -> Value {
-            let value = Value(id: UUID(), date: Date(), before: text, isDictation: isDictation)
+        static func start(_ text: String) -> Value {
+            let value = Value(id: UUID(), date: Date(), before: text)
             save(value)
             return value
         }

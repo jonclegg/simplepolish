@@ -45,7 +45,7 @@ final class BigPolishDeviceTests: XCTestCase {
         guard UIApplication.shared.applicationState == .background else {
             return XCTFail("SimplePolish stayed in front")
         }
-        let job = AppGroup.BigPolishJob.start(first.text, isDictation: false)
+        let job = AppGroup.BigPolishJob.start(first.text)
         defer {
             if AppGroup.BigPolishJob.current()?.id == job.id { AppGroup.BigPolishJob.clear() }
         }

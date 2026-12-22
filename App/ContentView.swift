@@ -83,7 +83,7 @@ struct ContentView: View {
                 .frame(width: 64, height: 64)
                 .background(Circle().fill(Color.accentColor))
         }
-        .disabled(model.phase == .transcribing || model.phase == .cleaning || !Transcriber.isDownloaded)
+        .disabled(model.phase == .transcribing || !Transcriber.isDownloaded)
         .accessibilityIdentifier("recordButton")
         .accessibilityLabel("Record")
     }
@@ -96,7 +96,7 @@ struct RecordStatus: View {
 
     static func isShown(for phase: AppModel.Phase) -> Bool {
         switch phase {
-        case .transcribing, .cleaning, .sentToKeyboard, .failed: true
+        case .transcribing, .sentToKeyboard, .failed: true
         case .idle, .recording, .done: false
         }
     }
@@ -106,12 +106,9 @@ struct RecordStatus: View {
         case .transcribing:
             Label("Listening back…", systemImage: "waveform")
                 .font(.subheadline)
-        case .cleaning:
-            Label("Cleaning up…", systemImage: "wand.and.stars")
-                .font(.subheadline)
         case .sentToKeyboard(let text):
             VStack(alignment: .leading, spacing: 8) {
-                Text("Tap ◀ in the top-left corner to go back. The keyboard cleans it up and types it.")
+                Text("Tap ◀ in the top-left corner to go back. The keyboard types it.")
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("sentToKeyboard")
                 Text(text)

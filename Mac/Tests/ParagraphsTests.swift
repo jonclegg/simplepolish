@@ -45,19 +45,3 @@ final class TypedParagraphsTests: XCTestCase {
         XCTAssertTrue(result.hasSuffix("Then it would relay back to my BBS. I was 16 and this was 1993."), result)
     }
 }
-
-final class FillersTests: XCTestCase {
-    func testPureFillerDetection() {
-        XCTAssertTrue(Fillers.isPureFiller("um"))
-        XCTAssertTrue(Fillers.isPureFiller("uh um like"))
-        XCTAssertTrue(Fillers.isPureFiller("er uh"))
-        XCTAssertTrue(Fillers.isPureFiller("umm uhh"))
-        XCTAssertFalse(Fillers.isPureFiller("uh huh"))
-        XCTAssertFalse(Fillers.isPureFiller("wait"))
-        XCTAssertFalse(Fillers.isPureFiller("like"))
-        XCTAssertFalse(Fillers.isPureFiller("Hmm?"))
-        XCTAssertFalse(Fillers.isPureFiller("Ah!"))
-        XCTAssertFalse(Fillers.isPureFiller("ER"))
-        XCTAssertFalse(Fillers.isPureFiller("um so I think we should meet"))
-    }
-}

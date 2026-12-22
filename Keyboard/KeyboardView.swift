@@ -70,7 +70,6 @@ struct KeyboardView: View {
         .padding(.bottom, 6)
         .frame(height: Self.height)
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: model.notice)
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: model.hasWaitingRecording)
     }
 
     // MARK: - Record
@@ -110,21 +109,7 @@ struct KeyboardView: View {
     @ViewBuilder
     private var statusLine: some View {
         ZStack {
-            if model.hasWaitingRecording && !model.isWorking {
-                Button(action: model.typeRecording) {
-                    Label("Type what you said", systemImage: "text.insert")
-                        .font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .frame(height: 30)
-                        .background(Capsule().fill(Color.red.opacity(0.15)))
-                }
-                .buttonStyle(SquishStyle())
-                .foregroundStyle(.red)
-                .accessibilityIdentifier("typeRecording")
-                .transition(.statusLine)
-            } else {
-                notice
-            }
+            notice
         }
         .frame(maxWidth: .infinity)
     }

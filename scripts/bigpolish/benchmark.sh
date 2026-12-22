@@ -10,7 +10,7 @@ cd "$(dirname "$0")/../.."
 frameworks=$1
 shift
 binary=$(mktemp -d)/benchmark
-shared="Shared/AppGroup.swift Shared/Paragraphs.swift Shared/Fillers.swift"
+shared=Shared/AppGroup.swift
 swiftc -O -whole-module-optimization -parse-as-library -enable-bare-slash-regex -F "$frameworks" -framework llama -Xlinker -rpath -Xlinker "$frameworks" \
   $shared App/{BigPolish,ProtectedText,LlamaRunner,AnswerGuesser,FileDownload}.swift scripts/bigpolish/benchmark.swift -o "$binary"
 "$binary" "$@"

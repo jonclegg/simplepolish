@@ -292,13 +292,6 @@ actor BigPolishEngine {
         let partsLeftAsTyped: Int
     }
 
-    /// Polishes what was dictated, which arrives as one run of words, into paragraphs.
-    func polishDictation(_ transcript: String, processor: Processor = .gpu) async throws -> Result {
-        let result = try await polish(transcript, processor: processor)
-        return Result(text: Paragraphs.split(result.text, maximumSentences: Paragraphs.dictationMaximumSentences),
-                      partsLeftAsTyped: result.partsLeftAsTyped)
-    }
-
     func polish(_ text: String, processor: Processor = .gpu) async throws -> Result {
         #if canImport(llama) && !targetEnvironment(simulator)
         guard BigPolish.isInstalled else { throw BigPolish.Failure.notInstalled }

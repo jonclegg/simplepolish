@@ -2,7 +2,7 @@ import Observation
 import UIKit
 
 /// What the keyboard's buttons do. Record hands off to the app, which records
-/// and sends back what it heard; the keyboard has that polished and types it.
+/// and sends back what it heard; the keyboard types it as heard.
 /// Polish rewrites the whole text box. Undo takes back whichever last changed
 /// the text. The polishing itself happens in the app, usually running behind
 /// this one, because the model is far too large for a keyboard.
@@ -32,8 +32,6 @@ final class KeyboardModel {
 
     private(set) var notice: Notice?
     private(set) var job: Job?
-    /// A recording made from another text box is waiting for the person to choose to type it here.
-    private(set) var hasWaitingRecording = false
     private var lastChange: Change?
     var isWorking: Bool {
         if case .working = notice { return true }
@@ -102,70 +100,29 @@ final class KeyboardModel {
         guard let controller else { return }
         guard controller.hasFullAccess else { return notice = .message(Self.fullAccessMessage) }
         guard !isWorking else { return }
-        if let document = controller.textDocumentProxy.safeDocumentIdentifier {
-            AppGroup.PendingTranscript.noteDocument(document)
-        }
         EventLog.write("keyboard record tapped")
         notice = controller.openContainingApp(AppGroup.recordURL)
             ? nil
             : .message("Couldn't open SimplePolish. Open it from the Home Screen to record.")
     }
 
-    /// Types what the app heard, if a recording is waiting: right away when
-    /// it's fresh or this is the text box Record was tapped in; otherwise only
-    /// when asked, through Type what you said, so an old recording never lands
-    /// somewhere unexpected.
+    /// Types what the app heard, exactly as heard, if a recording is waiting.
     func checkForRecording() {
         guard let controller, controller.isShowing, controller.hasFullAccess, !isWorking else { return }
         if checkForBigPolish() { return }
-        guard let document = controller.textDocumentProxy.safeDocumentIdentifier else { return }
-        guard let pending = AppGroup.PendingTranscript.peek(for: document) else {
-            hasWaitingRecording = false
-            return
-        }
-        if pending.typesItself {
-            typeRecording()
-        } else if !hasWaitingRecording {
-            EventLog.write("keyboard holding an older recording for Type what you said")
-            hasWaitingRecording = true
-        }
-    }
-
-    /// Cleans up and types the waiting recording here.
-    func typeRecording() {
-        guard let controller, controller.isShowing, controller.hasFullAccess, !isWorking,
-              let document = controller.textDocumentProxy.safeDocumentIdentifier,
-              let pending = AppGroup.PendingTranscript.peek(for: document)
-        else { return }
-        let transcript = pending.text
-        AppGroup.PendingTranscript.clear()
-        hasWaitingRecording = false
-        EventLog.write("keyboard got transcript chars=\(transcript.count)")
         let proxy = controller.textDocumentProxy
-        run("Cleaning up what you said…", job: .record, done: "Added what you said",
+        guard let document = proxy.safeDocumentIdentifier, let transcript = AppGroup.PendingTranscript.take() else { return }
+        EventLog.write("keyboard got transcript chars=\(transcript.count)")
+        run("Typing what you said…", job: .record, done: "Added what you said",
             timeLimit: Self.timeLimit(forCharacters: transcript.count)) { [self] in
-            guard !Fillers.isPureFiller(transcript) else { throw RecordError.onlyFiller }
-            let cleaned: String
-            do {
-                guard let finished = try await askRunningApp(toPolish: transcript, isDictation: true), let after = finished.after else {
-                    AppGroup.BigPolishJob.clear()
-                    throw RecordError.appNotRunning
-                }
-                cleaned = after
-                try checkStillShowing()
-                guard proxy.safeDocumentIdentifier == document else { throw DocumentReaderError.textChanged }
-            } catch {
-                // Nothing was typed, so keep what was said for Type what you said.
-                AppGroup.PendingTranscript.putBack(transcript, recordedAt: pending.date)
-                throw error
-            }
             // Spaces so what was said never runs into the words around the cursor.
             let before = proxy.documentContextBeforeInput ?? ""
             let after = proxy.documentContextAfterInput ?? ""
             let spaceBefore = before.last.map { !$0.isWhitespace } ?? false
             let spaceAfter = after.first.map { !$0.isWhitespace && !$0.isPunctuation } ?? false
-            let inserted = (spaceBefore ? " " : "") + cleaned + (spaceAfter ? " " : "")
-            let entry = History.Entry(id: UUID(), date: Date(), kind: .record, before: transcript, after: cleaned)
+            let inserted = (spaceBefore ? " " : "") + transcript + (spaceAfter ? " " : "")
+            // Saved before typing, so what was said is in History whatever happens next.
+            let entry = History.Entry(id: UUID(), date: Date(), kind: .record, before: transcript, after: transcript)
             History.add(entry)
             isTyping = true
             try await Self.typeOut(inserted, into: proxy, document: document)
@@ -196,7 +153,7 @@ final class KeyboardModel {
             }
             try checkStillShowing()
             notice = .working("Polishing…")
-            if let finished = try await askRunningApp(toPolish: text, isDictation: false) {
+            if let finished = try await askRunningApp(toPolish: text) {
                 try await swapIn(finished, reader: reader, read: text, document: document)
                 return
             }
@@ -211,8 +168,8 @@ final class KeyboardModel {
 
     /// Hands text to the app running behind this one and waits for it. Returns
     /// nil if the app isn't running, leaving the job for it to find when opened.
-    private func askRunningApp(toPolish text: String, isDictation: Bool) async throws -> AppGroup.BigPolishJob.Value? {
-        let job = AppGroup.BigPolishJob.start(text, isDictation: isDictation)
+    private func askRunningApp(toPolish text: String) async throws -> AppGroup.BigPolishJob.Value? {
+        let job = AppGroup.BigPolishJob.start(text)
         guard AppGroup.BigPolishService.isRunning else { return nil }
         AppGroup.postDarwinNotification(AppGroup.bigPolishRequestNotification)
         EventLog.write("keyboard polish asked the running app chars=\(text.count)")
@@ -457,16 +414,6 @@ final class KeyboardModel {
     enum TypingError: LocalizedError {
         case textBoxChanged
         var errorDescription: String? { "You left the text box while it was typing. The full text is in History." }
-    }
-
-    enum RecordError: LocalizedError {
-        case onlyFiller, appNotRunning
-        var errorDescription: String? {
-            switch self {
-            case .onlyFiller: "Only heard filler words, so there's nothing to type."
-            case .appNotRunning: "Open SimplePolish, come back, then tap Type what you said."
-            }
-        }
     }
 }
 

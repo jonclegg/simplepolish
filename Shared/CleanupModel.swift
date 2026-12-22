@@ -119,7 +119,7 @@ enum CleanupModel {
         // sentence boundary. Restore literals only after applying the layout.
         let literals = PolishLiterals(core)
         // Detect filler after masking: “uh uh” is an answer, not empty audio.
-        if Fillers.isPureFiller(literals.masked) { return "" }
+        if CleanupPrompt.isPureFiller(literals.masked) { return "" }
         let cleaned: String
         switch layout {
         case .makeParagraphs:
@@ -147,7 +147,7 @@ enum CleanupModel {
                 continue
             }
             let trimmed = block.text.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty, !Fillers.isPureFiller(trimmed) else {
+            guard !trimmed.isEmpty, !CleanupPrompt.isPureFiller(trimmed) else {
                 cleanedBlocks.append(("", false))
                 continue
             }
@@ -184,7 +184,7 @@ enum CleanupModel {
 
         for (number, chunk) in chunks.enumerated() {
             try Task.checkCancellation()
-            if Fillers.isPureFiller(chunk) { continue }
+            if CleanupPrompt.isPureFiller(chunk) { continue }
             let normalized = SpellingEngine.restoreMissingApostrophes(
                 in: EditTaggerRunner.normalizeSmartPunctuation(chunk)
             )

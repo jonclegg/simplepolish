@@ -3,9 +3,7 @@ import Observation
 import UIKit
 
 /// Gets the models ready, then runs Record (microphone, then Parakeet) and
-/// Polish. A recording from the keyboard goes back to the keyboard as heard, and
-/// the keyboard asks for it to be polished like any other text; one made in the
-/// app is polished here while the app is open.
+/// Polish. What was said is kept as heard; only Polish changes it.
 @MainActor
 @Observable
 final class AppModel {
@@ -22,7 +20,6 @@ final class AppModel {
         case idle
         case recording
         case transcribing
-        case cleaning
         /// The keyboard has the transcript and will type it once the person goes back.
         case sentToKeyboard(String)
         case done(History.Entry)
@@ -44,7 +41,6 @@ final class AppModel {
     private let transcriber = Transcriber()
     private var isForKeyboard = false
     private var isStartingRecording = false
-    private var cleaningTask: Task<Void, Never>?
     private var bigPolishTask: Task<Void, Never>?
     /// The job the keyboard opened the app for, whose progress shows on screen.
     private var jobShown: UUID?
@@ -141,7 +137,7 @@ final class AppModel {
     /// The keyboard's Record button opened the app. Recording starts at once,
     /// even while the speech model is still loading; it's needed only at Stop.
     func recordForKeyboard() async {
-        guard phase != .recording, phase != .transcribing, phase != .cleaning else { return }
+        guard phase != .recording, phase != .transcribing else { return }
         isForKeyboard = true
         await startRecording()
     }
@@ -151,7 +147,7 @@ final class AppModel {
         switch phase {
         case .recording:
             await finishRecording()
-        case .transcribing, .cleaning:
+        case .transcribing:
             return
         case .idle, .sentToKeyboard, .done, .failed:
             isForKeyboard = false
@@ -207,32 +203,17 @@ final class AppModel {
         if isForKeyboard {
             AppGroup.PendingTranscript.set(transcript)
             phase = .sentToKeyboard(transcript)
-            // The keyboard asks for the polish as soon as the person goes back.
-            Task { await BigPolishEngine.shared.preload(for: .cpu) }
             return
         }
-        phase = .cleaning
-        cleaningTask = Task {
-            do {
-                guard !Fillers.isPureFiller(transcript) else { throw RecordError.onlyFiller }
-                let cleaned = try await BigPolishEngine.shared.polishDictation(transcript).text
-                let entry = History.Entry(id: UUID(), date: Date(), kind: .record, before: transcript, after: cleaned)
-                History.add(entry)
-                history = History.load()
-                phase = .done(entry)
-            } catch is CancellationError {
-                phase = .failed("Cleanup stopped because the app went to the background. You heard: \(transcript)")
-            } catch {
-                phase = .failed(error.localizedDescription)
-            }
-        }
+        let entry = History.Entry(id: UUID(), date: Date(), kind: .record, before: transcript, after: transcript)
+        History.add(entry)
+        history = History.load()
+        phase = .done(entry)
     }
 
-    /// Stop in-app cleanup when the app leaves the front. The audio session
-    /// lets us keep serving keyboard requests on the CPU in the background.
+    /// Without the keep-alive, a Polish still running stops when the app leaves
+    /// the front. With it, the app keeps serving the keyboard on the CPU.
     func appWillLeaveFront() {
-        cleaningTask?.cancel()
-        cleaningTask = nil
         guard !keepAlive.isRunning else { return }
         if let bigPolishTask {
             bigPolishTask.cancel()
@@ -254,10 +235,10 @@ final class AppModel {
         runWaitingKeyboardJob()
     }
 
-    /// iOS refuses GPU work behind another app. Opened by the keyboard's link,
-    /// the app is still launching (inactive), not yet active, and may use it.
+    /// iOS refuses GPU work behind another app, already while this one is on its
+    /// way out (inactive): the keyboard can ask that soon after the person goes back.
     private static var usableProcessor: BigPolishEngine.Processor {
-        UIApplication.shared.applicationState == .background ? .cpu : .gpu
+        UIApplication.shared.applicationState == .active ? .gpu : .cpu
     }
 
     /// Runs the job the keyboard left, if one is waiting and nothing else is
@@ -269,7 +250,8 @@ final class AppModel {
         guard var job = AppGroup.BigPolishJob.current(), job.acceptedAt == nil,
               job.after == nil, job.failure == nil else { return }
         let showing = job.id == jobShown
-        let processor = Self.usableProcessor
+        // Opened by the keyboard's link, the app is still launching, not yet active, but may use the GPU.
+        let processor = showing ? .gpu : Self.usableProcessor
         job.acceptedAt = Date()
         guard BigPolish.isInstalled else {
             job.failure = BigPolish.Failure.notInstalled.localizedDescription
@@ -283,9 +265,7 @@ final class AppModel {
         if showing { bigPolish = .working(before: job.before) }
         bigPolishTask = Task {
             do {
-                let result = job.isDictation
-                    ? try await BigPolishEngine.shared.polishDictation(job.before, processor: processor)
-                    : try await BigPolishEngine.shared.polish(job.before, processor: processor)
+                let result = try await BigPolishEngine.shared.polish(job.before, processor: processor)
                 try Task.checkCancellation()
                 job.after = result.text
                 job.partsLeftAsTyped = result.partsLeftAsTyped
@@ -329,7 +309,7 @@ final class AppModel {
         guard AppGroup.BigPolishJob.current()?.id == job.id else {
             EventLog.write("big polish result for a job the keyboard no longer waits for")
             if let after = job.after {
-                History.add(History.Entry(id: UUID(), date: Date(), kind: job.isDictation ? .record : .polish, before: job.before, after: after))
+                History.add(History.Entry(id: UUID(), date: Date(), kind: .polish, before: job.before, after: after))
                 history = History.load()
             }
             return
@@ -374,13 +354,7 @@ final class AppModel {
 
     enum RecordError: LocalizedError {
         case heardNothing
-        case onlyFiller
 
-        var errorDescription: String? {
-            switch self {
-            case .heardNothing: "Didn't hear anything. Try again."
-            case .onlyFiller: "Only heard filler words, so there's nothing to type."
-            }
-        }
+        var errorDescription: String? { "Didn't hear anything. Try again." }
     }
 }

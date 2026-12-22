@@ -259,14 +259,38 @@ enum CleanupPrompt {
         return true
     }
 
-    // MARK: - Output Guards
+    // MARK: - Filler Detection & Output Guards
+
+    private static let hesitationFillers: Set<String> = [
+        "um", "umm", "uh", "uhh", "er", "erm",
+    ]
+    private static let fillerWords: Set<String> = hesitationFillers.union(["like"])
+
+    /// True when the text contains only spoken hesitation sounds (and optional
+    /// "like" alongside them), with no real words or acronyms (such as "ER") to keep.
+    static func isPureFiller(_ text: String) -> Bool {
+        let rawWords = text
+            .split { !$0.isLetter && !$0.isNumber && $0 != "'" }
+            .map(String.init)
+        guard !rawWords.isEmpty else { return false }
+        var hasHesitation = false
+        for rawWord in rawWords {
+            let lowercased = rawWord.lowercased()
+            if rawWord.count >= 2 && rawWord == rawWord.uppercased() && rawWord != lowercased {
+                return false
+            }
+            guard fillerWords.contains(lowercased) else { return false }
+            if hesitationFillers.contains(lowercased) { hasHesitation = true }
+        }
+        return hasHesitation
+    }
 
     /// Strips any echoed wrapper tags, trims trailing horizontal spaces before
     /// line breaks, returns empty for pure filler, and guarantees real text
     /// never collapses to empty.
     static func cleanOutput(_ raw: String, input: String, tag: String = defaultWrapperTag) -> String {
         let trimmedInput = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedInput.isEmpty, !Fillers.isPureFiller(trimmedInput) else { return "" }
+        guard !trimmedInput.isEmpty, !isPureFiller(trimmedInput) else { return "" }
         let unwrapped = stripWrappers(raw, input: trimmedInput, tag: tag, streaming: false)
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map { $0.replacingOccurrences(of: "[ \\t]+$", with: "", options: .regularExpression) }

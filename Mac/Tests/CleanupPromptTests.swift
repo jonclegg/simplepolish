@@ -26,6 +26,20 @@ final class DroppedLinesTests: XCTestCase {
 }
 
 final class CleanupPromptTests: XCTestCase {
+    func testPureFillerDetection() {
+        XCTAssertTrue(CleanupPrompt.isPureFiller("um"))
+        XCTAssertTrue(CleanupPrompt.isPureFiller("uh um like"))
+        XCTAssertTrue(CleanupPrompt.isPureFiller("er uh"))
+        XCTAssertTrue(CleanupPrompt.isPureFiller("umm uhh"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("uh huh"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("wait"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("like"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("Hmm?"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("Ah!"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("ER"))
+        XCTAssertFalse(CleanupPrompt.isPureFiller("um so I think we should meet"))
+    }
+
     func testCleanOutputGuardsRealTextAndStripsWrappers() {
         XCTAssertEqual(CleanupPrompt.cleanOutput("", input: "wait"), "wait")
         XCTAssertEqual(CleanupPrompt.cleanOutput("", input: "um uh like"), "")

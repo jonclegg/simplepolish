@@ -21,7 +21,7 @@ final class RecordPipelineTests: XCTestCase {
         XCTAssertTrue(transcript.lowercased().contains("budget"), transcript)
 
         let started = Date()
-        let cleaned = try await BigPolishEngine.shared.polishDictation(transcript).text
+        let cleaned = try await BigPolishEngine.shared.polish(transcript).text
         print("cleaned in \(Date().timeIntervalSince(started))s: \(cleaned)")
         XCTAssertTrue(cleaned.lowercased().contains("budget"), cleaned)
         XCTAssertFalse(cleaned.lowercased().contains(" um "), cleaned)

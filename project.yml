@@ -49,7 +49,7 @@ targets:
       - &shared
         path: Shared
         # The Mac app's cleanup model; Polish on iPhone is the model in App.
-        excludes: [BundleArchive.swift, CleanupModel.swift, CleanupPrompt.swift, ContextualSpelling.swift, EditTaggerRunner.swift, PolishLiterals.swift, RoBERTaTokenizer.swift, SoundAlikes.swift, SpellingDecision.swift, SpellingEngine.swift]
+        excludes: [BundleArchive.swift, CleanupModel.swift, CleanupPrompt.swift, ContextualSpelling.swift, EditTaggerRunner.swift, Paragraphs.swift, PolishLiterals.swift, RoBERTaTokenizer.swift, SoundAlikes.swift, SpellingDecision.swift, SpellingEngine.swift]
     entitlements:
       path: App/SimplePolish.entitlements
       properties:
