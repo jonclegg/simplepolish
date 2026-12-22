@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Builds the tests of rewording, protected text and dictation.
+"""Builds the tests of rewording, protected text, dictation and requests.
 
 Usage: python3 build_tests.py EDITS_DIRECTORY OUTPUT_DIRECTORY
 
-Lines of tests/*.txt alternate between tuning and final. The awkward texts are
+Lines of protected.txt and dictation.txt in tests/ alternate between tuning and
+final; every line of requests.txt is final. The awkward texts are
 from edits.py's tuning and final posts, where an editor changed the wording and
 not only spelling. Writes OUTPUT_DIRECTORY/{tuning,final}/*.json.
 """
@@ -42,6 +43,8 @@ def main():
             "dictation": [{"group": "dictation", "input": text, "fillers": fillers.split(), "content": content.split()}
                           for text, fillers, content in lines["dictation"][place::2]],
         }
+        if part == "final":
+            cases["requests"] = [{"group": "requests", "input": line} for line in (TESTS / "requests.txt").read_text(encoding="utf-8").splitlines()]
         for name, chosen in cases.items():
             (output / part / f"{name}.json").write_text(json.dumps(chosen, ensure_ascii=False, indent=1), encoding="utf-8")
         print(part, {name: len(chosen) for name, chosen in cases.items()}, "of", len(pairs), "reworded")

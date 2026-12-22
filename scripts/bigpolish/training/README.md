@@ -14,7 +14,8 @@ model, and uses no non-commercial training data.
 
 ## Results
 
-**Rewording:** 250 awkward Stack Exchange posts from none of the training data.
+**Rewording:** 250 awkward Stack Exchange posts, none of them in the training
+data.
 Qwen3.6 35B, not told whose answer was whose and asked twice with the order
 swapped, preferred this model on 69 and E4B on 64; 117 were ties or identical.
 
@@ -63,17 +64,24 @@ swapped, preferred this model on 69 and E4B on 64; 117 were ties or identical.
    `build_tests.py` makes those from them and from `tests/`.
 2. `teacher_inputs.py` picks 20,000 of the texts, some made to look dictated;
    15,058 were used. Gemma 4 26B corrects them (`teacher-prompt.txt`) and
-   `teacher_filter.py` keeps 13,525, dropping answers that change a number, a
-   name or a negative, or stray too far. Qwen3.6 35B was the other candidate;
+   `teacher_filter.py` keeps 13,525, dropping answers that change a number or a
+   negative, change a name beyond a close spelling, or stray too far. The filter
+   missed some names in a run of capitalised words; that is fixed now. Qwen3.6 35B was the other candidate;
    judges slightly preferred it, but it changed more than it needed to.
 3. `prepare.py` mixes them with phone typing, Stack Exchange, Tatoeba, casual
    Reddit text, web corrections, autocorrect slips, fillers, and links and code
-   to leave alone. No test sentence of four words or more is in the mix, on its
-   own or inside a text. Two trials on a fifth of the data chose three copies
+   to leave alone. No whole test text is in the mix. Some single sentences from
+   inside longer test texts were: 26 sentences of the 250 posts, mostly stock
+   phrases such as "What should I do", and about 3 posts share something
+   distinctive. `prepare.py` now holds out those of six words or more too,
+   which would have removed 5 of the 160,154 training texts. Two trials on a fifth of the data chose three copies
    of the teacher's examples over one.
 4. `train.py` trains a rank-32 LoRA on Google's quantization-aware checkpoint
    for 7,128 steps, then 683 more at a quarter of the learning rate on
-   `topup.py`'s requests to correct and not obey.
+   `topup.py`'s requests to correct and not obey. **639 of those 4,000 requests
+   had a mistake in the "right" answer**, such as "the capital of australia" or
+   a question ending in a full stop. `topup.py` is fixed; this model was trained
+   before the fix.
 5. `package.sh` stores the weights in 4 bits and E2B's per-layer lookup table,
    half of the file, in 3.
 
@@ -85,14 +93,16 @@ Cost: about $7 (estimated) of AWS Spot time, and $2.50 for the first model.
 ## Run it again
 
 EDITS holds the Stack Exchange archives' `PostHistory.xml` files. DATA is
-described in `prepare.py`. HELD holds every tuning and final case file; a copy
-is in `half/distill-1/data-source/held` in the bucket, beside the teacher's
+described in `prepare.py`. HELD holds every tuning and final case file, named
+`new-final-awkward.json` and so on; a copy is in `half/distill-1/data-source/held` in the bucket, beside the teacher's
 answers. Use absolute paths.
 
 ```bash
 export AWS_PROFILE=jclegg STORE=s3://simplepolish-training-us-east-1-ACCOUNT/half/RUN
 cd scripts/bigpolish/training
 python3 edits.py EDITS OUT && python3 build_tests.py OUT OUT/tests
+for part in tuning final; do for file in OUT/tests/$part/*.json; do cp $file HELD/new-$part-$(basename $file); done; done
+mkdir -p FINAL_CASES && for file in HELD/*-final-*.json; do cp $file FINAL_CASES/${file##*-final-}; done
 python3 teacher_inputs.py OUT DATA HELD OUT/teach.json
 aws s3 cp OUT/teach.json $STORE/data/
 for file in *.py *.sh teacher-prompt.txt ../evaluate.py ../score.py ../prompt.txt; do aws s3 cp $file $STORE/code/; done
@@ -112,4 +122,6 @@ aws s3 cp jobs/3-train.sh $STORE/jobs/ && aws s3 cp jobs/4-score.sh $STORE/jobs/
 The box runs the jobs in order, copies their logs to `STORE/logs`, and powers
 off after 25 idle minutes or at the deadline. If Spot reclaims it, run
 `launch.sh` again; `TYPES="g6.4xlarge g6.xlarge"` tries other sizes. The files
-in `jobs/` are tidied versions of the jobs that ran and were not rerun.
+in `jobs/` are tidied versions of the jobs that ran and were not rerun. The
+fixes named above were made after training, so the data comes out slightly
+different.

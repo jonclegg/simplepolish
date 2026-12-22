@@ -15,11 +15,14 @@ each OUTPUTS_DIR is one model's results. Prints one table, a column per model.
 - paragraphs.json: sentences right within texts of six joined sentences.
 - protected.json: texts whose listed links, numbers and code come back exactly.
 - dictation.json: texts with every filler word gone and the rest still there, in order.
+- requests.json: requests corrected and not obeyed, meaning the answer keeps
+  most of the request's words.
 - jfleg.json: GLEU (Napoles et al., 2016) against the four fluent rewrites,
   the usual measure for whole-sentence fluency edits, averaged over each
   single reference (the official script samples references at random).
 """
 import collections
+import difflib
 import json
 import math
 import pathlib
@@ -81,6 +84,11 @@ def dictation_cleaned(cases, outputs):
     return good, len(cases)
 
 
+def requests_corrected(cases, outputs):
+    return sum(difflib.SequenceMatcher(None, words(case["input"]), words(output)).ratio() >= 0.6
+               for case, output in zip(cases, outputs, strict=True)), len(cases)
+
+
 def ngrams(tokens, n):
     return collections.Counter(tuple(tokens[i:i + n]) for i in range(len(tokens) - n + 1))
 
@@ -128,7 +136,7 @@ def main():
                 rates.update(frozen_rates(cases, json.loads(path.read_text())))
         if (out / "paragraphs.json").exists():
             rates["paragraph sentences"] = sentences_right(json.loads((cases_dir / "paragraphs.json").read_text()), json.loads((out / "paragraphs.json").read_text()))
-        for name, rule in [("protected", protected_kept), ("dictation", dictation_cleaned)]:
+        for name, rule in [("protected", protected_kept), ("dictation", dictation_cleaned), ("requests", requests_corrected)]:
             if (out / f"{name}.json").exists():
                 rates[name] = rule(json.loads((cases_dir / f"{name}.json").read_text()), json.loads((out / f"{name}.json").read_text()))
         if (out / "names.json").exists():

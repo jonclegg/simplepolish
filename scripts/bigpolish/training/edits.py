@@ -79,6 +79,7 @@ def main():
     archives, output = map(pathlib.Path, sys.argv[1:3])
     with concurrent.futures.ProcessPoolExecutor() as pool:
         found = [pair for site in pool.map(read_site, sorted(archives.glob("*/PostHistory.xml"))) for pair in site]
+    output.mkdir(parents=True, exist_ok=True)
     parts = collections.defaultdict(list)
     for pair in found:
         place = int(hashlib.sha256(f"{pair['site']}/{pair['post']}".encode()).hexdigest(), 16) % 20

@@ -3,8 +3,8 @@
 
 Usage: python3 teacher_filter.py INPUTS.json OUTPUTS.json KEPT.json
 
-Drops an answer that changes a number, a name, a link or how many negative
-words there are, strays far from the text, or still has a filler word.
+Drops an answer that changes a number, a name (beyond a close spelling) or how
+many negative words there are, strays far from the text, or still has a filler word.
 """
 import collections
 import difflib
@@ -23,7 +23,7 @@ COMMON = set("I I'm I've I'll I'd".split())
 
 def names(text):
     """Capitalised words that don't open a sentence, and words with capitals inside."""
-    return [word for before, word in re.findall(r"(^|\S+)\s+([A-Z][\w'-]+)", text) if before and before[-1] not in ".?!:" and word not in COMMON]
+    return [word for before, word in re.findall(r"(?<!\S)(?=(\S+)\s+([A-Z][\w'-]+))", text) if before[-1] not in ".?!:" and word not in COMMON]
 
 
 def with_typed_marks(text, output):

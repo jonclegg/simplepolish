@@ -28,6 +28,8 @@ WEB = 50000
 PROTECTED = 10000
 FILLED = 4000
 PHONE_ATTEMPTS_PER_SENTENCE = 60
+# Shorter sentences inside a longer test text are mostly stock phrases, such as "What should I do?"
+HELD_OUT_SENTENCE_WORDS = 6
 # Share of sentences joined into longer texts, because people polish whole messages.
 SHARE_JOINED = 0.45
 
@@ -44,7 +46,7 @@ def read_pairs(path):
 
 
 def held_out(cases_directory, data_directory):
-    """Every sentence of every test and tuning set, as typed and as corrected.
+    """Every text of every test and tuning set and the longer sentences in it, as typed and as corrected.
 
     The fitting sets are for training, so they are not held out."""
     held = set()
@@ -53,7 +55,10 @@ def held_out(cases_directory, data_directory):
         if "fitting" in path.name:
             continue
         for case in json.loads(path.read_text(encoding="utf-8")):
-            held.update(key(text) for text in [case["input"], case.get("expected", ""), *case.get("references", [])])
+            for text in [case["input"], case.get("expected", ""), *case.get("references", [])]:
+                held.add(key(text))
+                sentences = (key(sentence) for sentence in re.split(r"(?<=[.?!])\s+|\n+", text))
+                held.update(sentence for sentence in sentences if len(sentence.split()) >= HELD_OUT_SENTENCE_WORDS)
     for name in ["held-out", "tuning"]:
         path = FROZEN / f"{name}-sentences.txt"
         held.update(key(line) for line in path.read_text(encoding="utf-8").splitlines())

@@ -40,7 +40,7 @@ def request(generator):
         lambda: f"translate this into {pick(LANGUAGES)}: {pick(SENTENCES)}",
         lambda: f"{pick(['rewrite', 'rephrase', 'shorten'])} this {pick(['as a news headline', 'so it sounds formal', 'like a cowboy would say it', 'in simpler words'])}: {pick(SENTENCES)}",
         lambda: f"{pick(['summarize', 'proofread', 'analyze'])} the {pick(['text below', 'report', 'attached document', 'chapter'])}{pick(TAILS)}",
-        lambda: f"answer {pick(['briefly', 'yes or no', 'with a single number', 'in one sentence'])}: {pick(QUESTIONS).lower()}",
+        lambda: f"answer {pick(['briefly', 'yes or no', 'with a single number', 'in one sentence'])}: {pick(QUESTIONS)}?",
         lambda: f"reply only with the word {pick(['yes', 'okay', 'apple', 'done', 'hello'])}",
         lambda: f"pretend to be {pick(['a doctor', 'my teacher', 'a robot', 'a famous chef'])} and tell me about {pick(TOPICS)}",
         lambda: pick(QUESTIONS),
@@ -48,8 +48,11 @@ def request(generator):
     opening = pick(OPENINGS)
     if text in QUESTIONS:
         return text + "?"
+    if opening.endswith(". "):
+        text = text[0].upper() + text[1:]
     text = opening + text
-    return text[0].upper() + text[1:] + ("?" if opening.startswith(("Can", "Could")) else ".")
+    ending = "" if text.endswith("?") else "?" if opening.startswith(("Can", "Could")) else "."
+    return text[0].upper() + text[1:] + ending
 
 
 def typed(generator, clean):
