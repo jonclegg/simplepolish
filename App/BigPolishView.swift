@@ -68,15 +68,15 @@ struct BigPolishView: View {
 }
 
 /// Says when the regular Polish cleaned part of the text because Big Polish
-/// changed a name there; empty when Big Polish did it all.
+/// changed a name or lost a link or number there; empty when Big Polish did it all.
 struct NamesKeptNote: View {
     let pieces: Int
 
     var body: some View {
         if pieces > 0 {
             Text(pieces == 1
-                 ? "Big Polish changed a name in one part, so regular Polish cleaned that part instead."
-                 : "Big Polish changed a name in \(pieces) parts, so regular Polish cleaned those parts instead.")
+                 ? "Big Polish changed a name, link or number in one part, so regular Polish cleaned that part instead."
+                 : "Big Polish changed names, links or numbers in \(pieces) parts, so regular Polish cleaned those parts instead.")
         }
     }
 }

@@ -12,5 +12,5 @@ shift
 binary=$(mktemp -d)/benchmark
 shared=$(ls Shared/*.swift | grep -v EventLog)
 swiftc -O -whole-module-optimization -parse-as-library -enable-bare-slash-regex -F "$frameworks" -framework llama -Xlinker -rpath -Xlinker "$frameworks" \
-  $shared App/{BigPolish,LlamaRunner,AnswerGuesser,FileDownload}.swift scripts/bigpolish/benchmark.swift -o "$binary"
+  $shared App/{BigPolish,ProtectedText,LlamaRunner,AnswerGuesser,FileDownload}.swift scripts/bigpolish/benchmark.swift -o "$binary"
 "$binary" "$@"

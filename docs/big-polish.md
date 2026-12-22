@@ -62,6 +62,19 @@ many tokens are read together, so a near-tie can fall the other way. On a Mac,
 the old and new code gave the same answer for 1,144 of 1,150 test sentences
 (JFLEG, names and casual text), with the same scores on all three sets.
 
+### The half-size model, not in the app yet
+
+Gemma 4 E2B trained for this ([scripts/bigpolish/training](../scripts/bigpolish/training/README.md),
+2.4 GB), timed in turn with E4B in the app on an iPhone Air on 2026-12-22. GPU
+times are the middle of three runs; CPU times are one run, with the phone
+slightly warm for E4B's.
+
+| Text | GPU, E4B | GPU, half size | CPU, E4B | CPU, half size |
+|---|---:|---:|---:|---:|
+| 21-word message | 0.93 s | **0.30 s** | 3.46 s | **1.43 s** |
+| 58-word paragraph | 1.48 s | **0.72 s** | 6.95 s | **3.17 s** |
+| 135-word note | 4.60 s | **2.13 s** | 18.6 s | **8.3 s** |
+
 ### Smaller models that were not used
 
 Google's quantization-aware versions (Unsloth's GGUFs), scored like the table
@@ -165,6 +178,29 @@ are real name changes ("Sardegna" to "Sardinia", "Kent Graa" to "Kent Grainger")
 `scripts/bigpolish/name_check.py` is the same check in Python, for counting.
 Case is ignored, because lowercasing a word capitalized by mistake ("so many
 People") is a fix; a name merely lowercased ("Opus" to "opus") is not caught.
+
+## Links, code and numbers are put back in code
+
+The model reads a link or a file name as words, so it "corrects" `--no-verfy` to
+`--no-verify`. `ProtectedText` looks for links, email addresses, paths, file
+names, `user_name` and `userName` words, command options, codes with three
+digits or more, and numbers of three digits or more. It lines the answer up with
+the text word by word, and when an item comes back changed, it puts the
+writer's version back in that place. Numbers are compared by value, so 1200 may
+become 1,200 and a phone number may get its brackets. When one is missing and nothing in
+the answer resembles it, the regular Polish cleans that piece instead.
+
+| Links, numbers and code kept (of 20) | Before | With `ProtectedText` |
+|---|---:|---:|
+| Gemma 4 E4B (used now) | 14 | 19 |
+| Half-size model | 18 | 20 |
+
+These 20 texts were known when the rules were written; `ProtectedTextTests`
+has others. On the 7,000 or so ordinary test texts it changes 3 of E4B's
+answers and sends 1 to the regular Polish. It can't tell that `Referer`,
+`lodahs-es`, a class name like `AcommodationServce`, a two-part path like
+`src/compnents` or a file with an ending it doesn't know (`mian.go`) is meant to
+be spelled that way, and it keeps a real typo in a link.
 
 Long text goes to the model in pieces of whole lines up to 1,200 characters; a
 longer line is split after sentence ends.
