@@ -1,30 +1,35 @@
 #!/usr/bin/env python3
-"""Mixes the training pairs and tuning cases for the half-size Big Polish model.
+"""Mixes the training pairs for the half-size Big Polish model.
 
-Usage: python3 prepare.py DATA_DIRECTORY CASES_DIRECTORY OUTPUT_DIRECTORY
+Usage: python3 prepare.py DATA_DIRECTORY CASES_DIRECTORY TEACHER.json OUTPUT.jsonl
+           [--teacher-copies N] [--fraction F]
 
 DATA_DIRECTORY holds pairs.jsonl.gz (scripts/training/generate.py plus
-phone_pairs.py), realword-pairs.jsonl.gz, c4-pairs-30m.jsonl.gz,
-grammar-pairs.jsonl, informal-pairs.jsonl, grammar-tuning.json and
-jfleg-dev.json. CASES_DIRECTORY holds the final test's case files, read only
-to keep their sentences out of training.
-
-Writes OUTPUT_DIRECTORY/train.jsonl and OUTPUT_DIRECTORY/tuning/*.json.
+phone_pairs.py), realword-pairs.jsonl.gz, c4-pairs-30m.jsonl.gz and
+informal-pairs.jsonl. CASES_DIRECTORY holds every tuning and final case file,
+read only to keep their sentences out of training. TEACHER.json is
+teacher_filter.py's output. All sources allow commercial use.
 """
+import argparse
 import collections
 import gzip
 import json
 import pathlib
 import random
 import re
-import sys
+
+from protected import protect
 
 FROZEN = pathlib.Path(__file__).parent.parent.parent / "frozen"
 # Sentences taken from each source, as (with mistakes, already correct).
 SINGLES = {"phone": (70000, 4000), "tatoeba": (22000, 8000), "stackexchange": (32000, 14000)}
 REALWORD = 15000
-WEB = 18000
+WEB = 50000
+PROTECTED = 10000
+FILLED = 4000
 PHONE_ATTEMPTS_PER_SENTENCE = 60
+# Shorter sentences inside a longer test text are mostly stock phrases, such as "What should I do?"
+HELD_OUT_SENTENCE_WORDS = 6
 # Share of sentences joined into longer texts, because people polish whole messages.
 SHARE_JOINED = 0.45
 
@@ -41,7 +46,7 @@ def read_pairs(path):
 
 
 def held_out(cases_directory, data_directory):
-    """Every sentence of every test and tuning set, as typed and as corrected.
+    """Every text of every test and tuning set and the longer sentences in it, as typed and as corrected.
 
     The fitting sets are for training, so they are not held out."""
     held = set()
@@ -50,7 +55,10 @@ def held_out(cases_directory, data_directory):
         if "fitting" in path.name:
             continue
         for case in json.loads(path.read_text(encoding="utf-8")):
-            held.update(key(text) for text in [case["input"], case.get("expected", ""), *case.get("references", [])])
+            for text in [case["input"], case.get("expected", ""), *case.get("references", [])]:
+                held.add(key(text))
+                sentences = (key(sentence) for sentence in re.split(r"(?<=[.?!])\s+|\n+", text))
+                held.update(sentence for sentence in sentences if len(sentence.split()) >= HELD_OUT_SENTENCE_WORDS)
     for name in ["held-out", "tuning"]:
         path = FROZEN / f"{name}-sentences.txt"
         held.update(key(line) for line in path.read_text(encoding="utf-8").splitlines())
@@ -97,15 +105,27 @@ def join(generator, pairs):
     return texts
 
 
-def tuning_paragraphs(generator, cases, count):
-    """Six tuning sentences joined; scored on how many come back exactly right."""
-    picked = generator.sample(cases, count * 6)
-    return [{"group": "paragraph", "input": " ".join(case["input"] for case in picked[start:start + 6]),
-             "sentences": [case["expected"] for case in picked[start:start + 6]]} for start in range(0, len(picked), 6)]
+def with_fillers(generator, clean):
+    """A correct sentence with "um", "uh" and stuttered words in it."""
+    result = []
+    for word in clean.split(" "):
+        if generator.random() < 0.12:
+            result.append(generator.choice(["um", "uh", "er", "um,", "uh,"]))
+        result.append(word)
+        if word.isalpha() and generator.random() < 0.05:
+            result.append(word)
+    noisy = " ".join(result)
+    return noisy if noisy != clean else "um " + noisy
 
 
 def main():
-    data, cases, output = map(pathlib.Path, sys.argv[1:4])
+    parser = argparse.ArgumentParser()
+    for name in ("data", "cases", "teacher", "output"):
+        parser.add_argument(name, type=pathlib.Path)
+    parser.add_argument("--teacher-copies", type=int, default=1, help="times each teacher example is used; 0 leaves them out")
+    parser.add_argument("--fraction", type=float, default=1.0, help="share of the finished mix to keep, for short trial runs")
+    arguments = parser.parse_args()
+    data, cases, output = arguments.data, arguments.cases, arguments.output
     generator = random.Random(20261221)
     held = held_out(cases, data)
     openings = by_opening(held)
@@ -115,7 +135,7 @@ def main():
         if contains_held_out(pair["noisy"], held, openings) or contains_held_out(pair["clean"], held, openings):
             dropped[source] += 1
             return False
-        return 0 < len(pair["clean"]) < 600
+        return 0 < len(pair["clean"]) < 700
 
     mistakes, correct = collections.defaultdict(list), collections.defaultdict(list)
     attempts = collections.Counter()
@@ -152,7 +172,6 @@ def main():
     realword = [(pair["noisy"], pair["clean"]) for pair in read_pairs(data / "realword-pairs.jsonl.gz") if allowed(pair, "realword")]
     web = [(pair["noisy"], pair["clean"]) for index, pair in enumerate(read_pairs(data / "c4-pairs-30m.jsonl.gz"))
            if index % 20 == 0 and allowed(pair, "web") and " :" not in pair["clean"] and ".." not in pair["clean"]]
-    learner = [(pair["noisy"], pair["clean"]) for pair in read_pairs(data / "grammar-pairs.jsonl") if allowed(pair, "learner")]
     casual = [(pair["noisy"], pair["clean"]) for pair in read_pairs(data / "informal-pairs.jsonl") if allowed(pair, "casual")]
 
     def mistype(text):
@@ -164,8 +183,12 @@ def main():
         return " ".join(words)
 
     casual_mistyped = [(mistype(clean), clean) for _, clean in casual]
-    extra = {"realword": sample(generator, realword, REALWORD), "web": sample(generator, web, WEB), "learner": learner,
+    extra = {"realword": sample(generator, realword, REALWORD), "web": sample(generator, web, WEB),
              "casual": casual * 2, "casual mistyped": casual_mistyped}
+    # Mistakes to fix beside a link, number or name to leave alone.
+    typed_wrong = [pair for source in ("phone", "tatoeba", "stackexchange") for pair in mistakes[source][-60000:]]
+    extra["protected"] = [protect(generator, *pair) for pair in sample(generator, typed_wrong, PROTECTED)]
+    extra["fillers"] = [(with_fillers(generator, clean), clean) for _, clean in sample(generator, correct["stackexchange"] + correct["tatoeba"] + casual, FILLED)]
     for name, pairs in extra.items():
         singles += pairs
         counts[name] += len(pairs)
@@ -174,22 +197,17 @@ def main():
     joined_count = int(len(singles) * SHARE_JOINED)
     texts = singles[joined_count:] + join(generator, singles[:joined_count])
     generator.shuffle(texts)
-    (output / "tuning").mkdir(parents=True, exist_ok=True)
-    with open(output / "train.jsonl", "w", encoding="utf-8") as file:
+    teacher = [(row["input"], row["output"]) for row in json.loads(arguments.teacher.read_text(encoding="utf-8"))
+               if allowed({"noisy": row["input"], "clean": row["output"]}, "teacher")]
+    texts += teacher * arguments.teacher_copies
+    counts["teacher"] = len(teacher) * arguments.teacher_copies
+    generator.shuffle(texts)
+    texts = texts[:round(len(texts) * arguments.fraction)]
+    with open(output, "w", encoding="utf-8") as file:
         for noisy, clean in texts:
             file.write(json.dumps({"input": noisy, "output": clean}, ensure_ascii=False) + "\n")
-    print("sentences:", dict(counts), "| dropped as test sentences:", dict(dropped))
+    print("before the fraction:", dict(counts), "| dropped as test sentences:", dict(dropped))
     print(f"{len(texts)} texts, {sum(len(noisy) + len(clean) for noisy, clean in texts) / 1e6:.1f}M characters")
-
-    spelling = json.loads((FROZEN / "spelling-tuning.json").read_text())
-    grammar = json.loads((data / "grammar-tuning.json").read_text())
-    informal = json.loads((FROZEN / "informal-tuning.json").read_text())
-    tuning = {"spelling-frozen": sample(generator, spelling, 1500), "grammar-frozen": sample(generator, grammar, 1000),
-              "informal-frozen": informal, "jfleg": json.loads((data / "jfleg-dev.json").read_text()),
-              "paragraphs": tuning_paragraphs(generator, spelling + grammar + informal, 150)}
-    for name, chosen in tuning.items():
-        # Named like the final test's files, so score.py reads either folder.
-        (output / "tuning" / f"{name}.json").write_text(json.dumps(chosen, ensure_ascii=False), encoding="utf-8")
 
 
 if __name__ == "__main__":

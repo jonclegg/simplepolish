@@ -1,0 +1,40 @@
+the docs moved to https://docs.acme.io/v2/getting-startd so plese update you're bookmarks || https://docs.acme.io/v2/getting-startd
+Can you chekc why http://localhost:8080/admni/users?sort=nmae returns a 404 error || http://localhost:8080/admni/users?sort=nmae
+I sent it to jon.smtih@exmaple.com yesterday but he havent replied || jon.smtih@exmaple.com
+its in /usr/local/lib/pyhton3.11/site-packages, not were you said || /usr/local/lib/pyhton3.11/site-packages
+The varible userAdress is null when the the form loads || userAdress
+Please rename get_recieved_items to somthing clearer before we merge it || get_recieved_items
+my new number is 512-555-0147 pls dont give it to nobody || 512-555-0147
+The invoice INV-20418 for $3,482.17 were payed on 11/02/2025 || INV-20418 ; $3,482.17 ; 11/02/2025
+run git checkout -b fix/teh-login-bug and then push you're changes || git checkout -b fix/teh-login-bug
+The tracking code is 1Z999AA10123456784 and it should of arived by monday || 1Z999AA10123456784
+we need too bump react from 18.2.0 to 19.1.1 befor friday || 18.2.0 ; 19.1.1
+Set MAX_RETRYS=5 in the .env file other wise it will fail || MAX_RETRYS=5 ; .env
+the header is spelt Referer and thats how it have to stay || Referer
+her handle is @kaytlinn_wrtes and she post every day || @kaytlinn_wrtes
+Flight UA2417 leave at 6:05 am from gate C19, dont be late || UA2417 ; 6:05 ; C19
+Join with the code qwx-tprn-abd if the link dont work || qwx-tprn-abd
+i uploded it to s3://acme-bakcups/2025/reprot.csv last nite || s3://acme-bakcups/2025/reprot.csv
+The repo is github.com/dvlpr/tehme-switcher, its realy usefull || github.com/dvlpr/tehme-switcher
+Error 0x80070057 keep comming up when I try too install it || 0x80070057
+the wifi password is Sumer2024!! make shure you type it exactly || Sumer2024!!
+Column cust_nbr has 1,204 null value's in it || cust_nbr ; 1,204
+Theres a typo in handleSumbit() but fixing it brakes the tests || handleSumbit()
+Send 0.0375 BTC too the adress I gived you || 0.0375 BTC
+We was suposed to use port 5433 not 5432 || 5433 ; 5432
+the file is called final_verison_3.docx and its on the shared drive || final_verison_3.docx
+Use --no-verfy if the hook dont pass, its a known issue || --no-verfy
+My licence plate is KJH 4471 and I parked at level 3 yesterday nite || KJH 4471
+curl -X POST https://api.shoply.dev/ordres should returns a 201 || https://api.shoply.dev/ordres
+The recipe need 2 1/2 cups of flower and 350 ml of milk || 2 1/2 ; 350 ml
+see ticket PROJ-1187 for detials, its blocked by PROJ-1190 || PROJ-1187 ; PROJ-1190
+ask in #enginering-hlep if you're build are failing || #enginering-hlep
+The colour is #FA8O72 in the mockup but it look wrong to me || #FA8O72
+Theyre using postgress_fdw_v2 on teh staging server || postgress_fdw_v2
+Our meeting id is 884 2210 9973 and we starts at 9:30 || 884 2210 9973 ; 9:30
+branch relase/2.4.x are frozen untill thursday || relase/2.4.x
+the class is named AcommodationServce, dont ask me why || AcommodationServce
+npm i lodahs-es is what the readme say but that package dont exist || npm i lodahs-es
+He live at 1427 Wilshyre Blvd Apt 6B and the buzzer dont work || 1427 ; 6B
+Its 98.6 percent acurate on 14,220 image's || 98.6 ; 14,220
+the endpoint /api/v1/recomendations need a auth token || /api/v1/recomendations

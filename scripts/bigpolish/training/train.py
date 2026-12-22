@@ -96,6 +96,8 @@ def main():
     parser.add_argument("store")
     parser.add_argument("--steps", type=int, help="stop after this many steps; default is one pass over the data")
     parser.add_argument("--smoke", action="store_true", help="check the model's scores and speed, and save nothing")
+    parser.add_argument("--start-from", help="an earlier run's state.pt: carry on from its weights with a new schedule")
+    parser.add_argument("--learning-rate", type=float, default=LEARNING_RATE)
     arguments = parser.parse_args()
     checkpoint = arguments.output / "checkpoint"
     checkpoint.mkdir(parents=True, exist_ok=True)
@@ -141,9 +143,12 @@ def main():
             parameter.data = parameter.data.float()
     model.print_trainable_parameters()
     trainable = [parameter for parameter in model.parameters() if parameter.requires_grad]
-    optimizer = torch.optim.AdamW(trainable, lr=LEARNING_RATE, weight_decay=0.01, fused=True)
+    optimizer = torch.optim.AdamW(trainable, lr=arguments.learning_rate, weight_decay=0.01, fused=True)
     schedule = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: min(1, (step + 1) / WARMUP_STEPS)
                                                  * 0.5 * (1 + math.cos(math.pi * min(1, step / steps))))
+    if arguments.start_from:
+        for parameter, saved in zip(trainable, torch.load(arguments.start_from, weights_only=True)["weights"], strict=True):
+            parameter.data.copy_(saved)
     first = 0
     if not arguments.smoke:
         subprocess.run(["aws", "s3", "sync", f"{arguments.store}/checkpoint", str(checkpoint), "--only-show-errors"], check=True)

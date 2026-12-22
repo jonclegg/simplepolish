@@ -13,11 +13,16 @@ each OUTPUTS_DIR is one model's results. Prints one table, a column per model.
 - names.json: "kept" means every listed name appears exactly as written,
   case included; typo sentences must also match the expected words.
 - paragraphs.json: sentences right within texts of six joined sentences.
+- protected.json: texts whose listed links, numbers and code come back exactly.
+- dictation.json: texts with every filler word gone and the rest still there, in order.
+- requests.json: requests corrected and not obeyed, meaning the answer keeps
+  most of the request's words.
 - jfleg.json: GLEU (Napoles et al., 2016) against the four fluent rewrites,
   the usual measure for whole-sentence fluency edits, averaged over each
   single reference (the official script samples references at random).
 """
 import collections
+import difflib
 import json
 import math
 import pathlib
@@ -64,6 +69,24 @@ def sentences_right(cases, outputs):
         right += sum(f" {' '.join(words(sentence))} " in answer for sentence in case["sentences"])
         total += len(case["sentences"])
     return right, total
+
+
+def protected_kept(cases, outputs):
+    return sum(all(kept in output for kept in case["keep"]) for case, output in zip(cases, outputs, strict=True)), len(cases)
+
+
+def dictation_cleaned(cases, outputs):
+    good = 0
+    for case, output in zip(cases, outputs, strict=True):
+        said = output.lower().replace("’", "'")
+        remaining = iter(re.findall(r"[a-z0-9']+", said))
+        good += not set(words(output)) & set(case["fillers"]) and all(word.lower() in remaining for word in case["content"])
+    return good, len(cases)
+
+
+def requests_corrected(cases, outputs):
+    return sum(difflib.SequenceMatcher(None, words(case["input"]), words(output)).ratio() >= 0.6
+               for case, output in zip(cases, outputs, strict=True)), len(cases)
 
 
 def ngrams(tokens, n):
@@ -113,6 +136,9 @@ def main():
                 rates.update(frozen_rates(cases, json.loads(path.read_text())))
         if (out / "paragraphs.json").exists():
             rates["paragraph sentences"] = sentences_right(json.loads((cases_dir / "paragraphs.json").read_text()), json.loads((out / "paragraphs.json").read_text()))
+        for name, rule in [("protected", protected_kept), ("dictation", dictation_cleaned), ("requests", requests_corrected)]:
+            if (out / f"{name}.json").exists():
+                rates[name] = rule(json.loads((cases_dir / f"{name}.json").read_text()), json.loads((out / f"{name}.json").read_text()))
         if (out / "names.json").exists():
             names, lost = names_rates(json.loads((cases_dir / "names.json").read_text()), json.loads((out / "names.json").read_text()))
             rates.update(names)
