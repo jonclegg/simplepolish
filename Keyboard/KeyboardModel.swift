@@ -304,7 +304,7 @@ final class KeyboardModel {
         if job.piecesWithNamesKept > 0 { doneOverride = Self.namesKeptNotice }
     }
 
-    private static let namesKeptNotice = "Big Polished, with regular Polish where a name or link changed"
+    private static let namesKeptNotice = "Big Polished, with regular Polish where a name, link or number changed"
 
     /// Puts a finished Big Polish into the text box, if one is waiting and the
     /// text box still holds exactly what was sent. Returns whether it took this check.

@@ -386,7 +386,7 @@ actor BigPolishEngine {
                 // cleans that piece instead, and the result says so.
                 EventLog.write("big polish answer not used, names changed: \(changed.joined(separator: ", ")); protected text kept: \(restored != nil)")
                 let cleaned = try await CleanupModel.clean(core, layout: .keepTheWriters)
-                answer = ProtectedText.restore(from: core, in: cleaned) ?? core
+                answer = ProtectedText.restore(from: core, in: cleaned) ?? cleaned
                 piecesWithNamesKept += 1
             }
             // Keep the whitespace the piece started and ended with.

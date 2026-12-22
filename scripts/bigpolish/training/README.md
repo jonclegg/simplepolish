@@ -48,11 +48,11 @@ swapped, preferred this model on 69 and E4B on 64; 117 were ties or identical.
   `tests/requests.txt`, E4B 5. Some final answers were read before the top-up
   that improved this, so that result, and the links one, are slightly favoured.
 - **It still changes some links and code** (`--no-verfy` to `--no-verify`).
-  Training can't guarantee this; the app should put them back.
+  Training can't guarantee this, so the app puts them back (`ProtectedText`).
 - It changed the name "opus", typed in lower case, to "Oops".
 - The dictation and links tests are small and written by hand.
-- It hasn't been timed on an iPhone. It has the size and design of the first
-  model, which was about 2.3 times as fast as E4B on a Mac.
+- On an iPhone Air it is two to three times as fast as E4B
+  ([docs/big-polish.md](../../../docs/big-polish.md)).
 - **Credit:** the training data includes CC BY-SA 4.0 text (Stack Exchange),
   CC BY 4.0 (phone typing, C4_200M) and CC BY 2.0 FR (Tatoeba), whose terms ask
   for credit. Get advice on share-alike before selling anything built on it.
