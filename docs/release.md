@@ -1,5 +1,18 @@
 # Release log
 
+## 2026-12-22 — A second half-size model for Big Polish that also rewords, not in the app yet
+
+- **For users:** nothing changes yet.
+- **What it is:** the same size as the first (2.4 GB against today's 5.0 GB),
+  taught rewording by Gemma 4 26B. On 250 real awkward posts an independent
+  judge found it level with today's model (69 wins, 64 losses). It fixes more
+  typing mistakes and leaves correct text alone more often, but fixes fewer
+  wrong articles, prepositions and word forms (88% to 92% of today's). It uses
+  no non-commercial training data. Scores, limits and how to repeat it:
+  [scripts/bigpolish/training](../scripts/bigpolish/training/README.md).
+- **Operator:** nothing to do. The model file is in the private training bucket.
+- **Cost:** about $7 (estimated) of AWS Spot GPU time.
+
 ## 2026-12-22 — A half-size model for Big Polish, trained but not in the app yet ([#35](https://github.com/jonclegg/simplepolish/pull/35))
 
 - **For users:** nothing changes yet.

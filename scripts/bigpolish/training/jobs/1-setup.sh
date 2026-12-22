@@ -21,13 +21,6 @@ programs=$(dirname $(find $WORK/llama -name llama-server -type f | head -1))
 cuda=$(dirname $(find $WORK/llama -name "libcudart.so*" | head -1))
 box() { docker run --rm --gpus all --network host -v $WORK:$WORK -w $WORK -e LD_LIBRARY_PATH=$programs:$cuda "$@"; }
 quantize() { box llama $programs/llama-quantize "$@"; }
-serve() {
-  box -d --name server llama $programs/llama-server -m $1 --port 8080 --parallel 24 --ctx-size 49152 --gpu-layers 999 --flash-attn on --no-webui
-  for attempt in $(seq 240); do curl -sf http://127.0.0.1:8080/health > /dev/null && return 0; sleep 1; done
-  docker logs server | tail -20
-  return 1
-}
-stop() { docker kill server; sleep 3; }
 cases() { for file in $1/*.json; do echo --cases $(basename $file .json)=$file; done; }
 X
 curl -sfL -o e4b.gguf https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/bfc15c382204943c3a8fff0c750b94ae2364d7a3/gemma-4-E4B-it-Q4_K_M.gguf
