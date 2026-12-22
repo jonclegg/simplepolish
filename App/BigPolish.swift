@@ -12,7 +12,7 @@ enum BigPolish {
     /// Gemma 4 E4B, chosen on an iPhone Air and AWS test sets: about 3x faster
     /// than Gemma 4 12B with the same scores on awkward sentences and names
     /// (docs/big-polish.md).
-    static let modelName = "Gemma 4 E4B"
+    static var modelName: String { usesHalfSize ? "Half-size model" : "Gemma 4 E4B" }
     static let fileName = "gemma-4-E4B-it-Q4_K_M.gguf"
     static let sizeLabel = "5.0 GB"
     static let byteCount = 4_977_171_584
@@ -45,7 +45,18 @@ enum BigPolish {
         URL.applicationSupportDirectory.appendingPathComponent("BigPolish", isDirectory: true)
     }
 
-    static var modelURL: URL { directoryURL.appendingPathComponent(fileName) }
+    static var modelURL: URL { usesHalfSize ? halfSizeURL : directoryURL.appendingPathComponent(fileName) }
+
+    /// The half-size model (scripts/bigpolish/training). It isn't published, so
+    /// it is copied to the phone from a Mac, and used unless switched off in Settings.
+    static let halfSizeURL = directoryURL.appendingPathComponent("big-polish-half-size.gguf")
+    static let halfSizeSetting = "bigPolishHalfSize"
+    static var hasHalfSize: Bool { FileManager.default.fileExists(atPath: halfSizeURL.path) }
+    static var usesHalfSize: Bool {
+        hasHalfSize && UserDefaults.standard.object(forKey: halfSizeSetting) as? Bool ?? true
+    }
+    /// The one line it was trained with (scripts/bigpolish/training/prompt.txt), and no <text> tags.
+    static let halfSizePrompt = "Correct this text with as few changes as possible."
 
     static var isInstalled: Bool { FileManager.default.fileExists(atPath: modelURL.path) }
 
@@ -100,7 +111,7 @@ enum BigPolish {
     static func removeOtherFiles() throws {
         let fileManager = FileManager.default
         for entry in try fileManager.contentsOfDirectory(at: directoryURL, includingPropertiesForKeys: nil)
-        where entry.lastPathComponent != fileName {
+        where ![fileName, halfSizeURL.lastPathComponent].contains(entry.lastPathComponent) {
             try fileManager.removeItem(at: entry)
         }
     }
@@ -122,12 +133,13 @@ enum BigPolish {
     /// The prompt for one piece of text: the template and system prompt as control
     /// text, the person's words as plain text so they can't change the template.
     static func segments(for text: String) -> [LlamaRunnerSegment] {
-        [
+        let halfSize = usesHalfSize
+        return [
             LlamaRunnerSegment(text: templateBeforeSystem, special: true),
-            LlamaRunnerSegment(text: systemPrompt, special: false),
-            LlamaRunnerSegment(text: templateBetween + "<text>", special: true),
+            LlamaRunnerSegment(text: halfSize ? halfSizePrompt : systemPrompt, special: false),
+            LlamaRunnerSegment(text: templateBetween + (halfSize ? "" : "<text>"), special: true),
             LlamaRunnerSegment(text: text, special: false),
-            LlamaRunnerSegment(text: "</text>" + templateAfterText, special: true),
+            LlamaRunnerSegment(text: (halfSize ? "" : "</text>") + templateAfterText, special: true),
         ]
     }
 
@@ -305,6 +317,7 @@ actor BigPolishEngine {
 
     #if canImport(llama) && !targetEnvironment(simulator)
     private var runner: LlamaRunner?
+    private var runnerModel: URL?
     #endif
 
     /// Prefill and decode timings of the last piece, for tests and the log.
@@ -312,12 +325,14 @@ actor BigPolishEngine {
 
     #if canImport(llama) && !targetEnvironment(simulator)
     private func loadedRunner(for processor: Processor) throws -> LlamaRunner {
-        if let runner, runner.processor == processor { return runner }
+        let modelURL = BigPolish.modelURL
+        if let runner, runner.processor == processor, runnerModel == modelURL { return runner }
         runner = nil
         let started = Date()
-        let loaded = try LlamaRunner(modelPath: BigPolish.modelURL.path, processor: processor)
+        let loaded = try LlamaRunner(modelPath: modelURL.path, processor: processor)
         EventLog.write(String(format: "big polish loaded on \(processor) in %.2fs", Date().timeIntervalSince(started)))
         runner = loaded
+        runnerModel = modelURL
         return loaded
     }
     #endif
@@ -326,7 +341,7 @@ actor BigPolishEngine {
     /// doesn't wait ~5 s for it. A failure here shows on that first request.
     func preload() {
         #if canImport(llama) && !targetEnvironment(simulator)
-        guard BigPolish.isInstalled, runner?.processor != .cpu else { return }
+        guard BigPolish.isInstalled, runner?.processor != .cpu || runnerModel != BigPolish.modelURL else { return }
         do {
             // Every piece of text comes after the same instructions.
             let instructions = BigPolish.segments(for: "").prefix { !$0.text.isEmpty }

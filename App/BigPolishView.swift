@@ -85,6 +85,7 @@ struct NamesKeptNote: View {
 struct BigPolishSettings: View {
     let model: AppModel
     @AppStorage("bigPolishTryText") private var tryText = ""
+    @AppStorage(BigPolish.halfSizeSetting) private var usesHalfSize = true
 
     var body: some View {
         Section {
@@ -106,6 +107,10 @@ struct BigPolishSettings: View {
         switch model.bigPolishModel {
         case .ready:
             StatusLine(title: BigPolish.modelName, status: "Ready", systemImage: "checkmark.circle.fill", tint: .green)
+            if BigPolish.hasHalfSize {
+                Toggle("Use the half-size model", isOn: $usesHalfSize)
+                    .accessibilityIdentifier("bigPolishHalfSize")
+            }
             TextEditor(text: $tryText)
                 .frame(minHeight: 100)
                 .accessibilityIdentifier("bigPolishTryField")
