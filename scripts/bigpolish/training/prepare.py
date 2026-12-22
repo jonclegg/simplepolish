@@ -25,7 +25,7 @@ FROZEN = pathlib.Path(__file__).parent.parent.parent / "frozen"
 SINGLES = {"phone": (70000, 4000), "tatoeba": (22000, 8000), "stackexchange": (32000, 14000)}
 REALWORD = 15000
 WEB = 50000
-PROTECTED = 5000
+PROTECTED = 10000
 FILLED = 4000
 PHONE_ATTEMPTS_PER_SENTENCE = 60
 # Share of sentences joined into longer texts, because people polish whole messages.
