@@ -58,6 +58,25 @@ def held_out(cases_directory, data_directory):
     return held
 
 
+def by_opening(held):
+    """The held-out sentences of four words or more, listed under their first four words."""
+    openings = collections.defaultdict(list)
+    for sentence in held:
+        words = sentence.split()
+        if len(words) >= 4:
+            openings[tuple(words[:4])].append(sentence)
+    return openings
+
+
+def contains_held_out(text, held, openings):
+    """Whether a text is a held-out sentence, or has one of four words or more anywhere inside it."""
+    words = key(text).split()
+    if " ".join(words) in held:
+        return True
+    return any((" ".join(words[start:]) + " ").startswith(sentence + " ")
+               for start in range(len(words) - 3) for sentence in openings.get(tuple(words[start:start + 4]), ()))
+
+
 def sample(generator, items, count):
     return generator.sample(items, min(count, len(items)))
 
@@ -89,10 +108,11 @@ def main():
     data, cases, output = map(pathlib.Path, sys.argv[1:4])
     generator = random.Random(20261221)
     held = held_out(cases, data)
+    openings = by_opening(held)
     dropped = collections.Counter()
 
     def allowed(pair, source):
-        if key(pair["noisy"]) in held or key(pair["clean"]) in held:
+        if contains_held_out(pair["noisy"], held, openings) or contains_held_out(pair["clean"], held, openings):
             dropped[source] += 1
             return False
         return 0 < len(pair["clean"]) < 600

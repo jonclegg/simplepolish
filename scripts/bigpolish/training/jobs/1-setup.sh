@@ -1,6 +1,6 @@
 # Job 1: the training packages, llama.cpp, and today's model to compare with.
 aws s3 sync $STORE/data data --only-show-errors
-pip install -q 'transformers>=5.10.1' 'peft>=0.19.0' gguf huggingface_hub accelerate sentencepiece
+pip install -q transformers==5.27.1 peft==0.22.0 gguf huggingface_hub accelerate sentencepiece
 # The machine image's transformer_engine is broken, and peft fails if it is there.
 pip uninstall -q -y transformer_engine transformer-engine-torch transformer-engine-cu12 || true
 python3 -c "import torch, transformers, peft; print(torch.__version__, transformers.__version__, peft.__version__)"

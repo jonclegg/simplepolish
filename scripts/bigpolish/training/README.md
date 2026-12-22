@@ -15,21 +15,33 @@ chosen on the tuning sets.
 
 | Test | E4B now | Half size | Share of E4B |
 |---|---:|---:|---:|
-| Awkward sentences (JFLEG GLEU; unchanged text scores 40.6) | 64.5 | 63.3 | 98% |
+| Awkward sentences (JFLEG GLEU; unchanged text scores 40.5) | 64.4 | 63.3 | 98% |
 | Names kept exactly (of 103) | 102 | 103 | 101% |
 | Sentences with names and typos fully fixed (of 42) | 42 | 41 | 98% |
-| Phone typing fixed (of 1,168) | 806 | 876 | 109% |
-| Badly wrong words fixed (of 362) | 97 | 126 | 130% |
-| Wikipedia misspellings fixed (of 352) | 331 | 337 | 102% |
-| TOEFL misspellings fixed (of 410) | 368 | 388 | 105% |
-| Clean text left alone (of 500) | 459 | 486 | 106% |
-| Casual Reddit text left alone (of 300) | 191 | 285 | 149% |
-| Learner grammar mistakes fixed (of 1,668) | 680 | 850 | 125% |
-| Clean learner sentences left alone (of 600) | 401 | 541 | 135% |
-| Sentences right inside six-sentence texts (of 1,200) | 786 | 873 | 111% |
+| Phone typing fixed (of 1,136) | 775 | 846 | 109% |
+| Badly wrong words fixed (of 359) | 97 | 124 | 128% |
+| Wikipedia misspellings fixed (of 351) | 330 | 336 | 102% |
+| TOEFL misspellings fixed (of 409) | 367 | 387 | 105% |
+| Clean text left alone (of 499) | 458 | 485 | 106% |
+| Casual Reddit text left alone (of 260) | 164 | 245 | 149% |
+| Learner grammar mistakes fixed (of 1,662) | 676 | 846 | 125% |
+| Clean learner sentences left alone (of 593) | 395 | 534 | 135% |
+| Sentences right inside six-sentence texts (of 1,110) | 719 | 800 | 111% |
 
-With punctuation and capitals counted too, exactly right answers on the
-spelling, grammar and casual sets went from 2,974 to 4,019 of 5,653.
+**Some test sentences were in the training data.** `prepare.py` compared whole
+texts, so it missed test sentences inside longer training texts: 40 of the 300
+casual ones, 46 of 3,085 spelling, 13 of 2,268 grammar and 7 of 747 awkward
+ones. Most, outside the casual set, are stock phrases such as "We can use it."
+The table leaves those cases out; with them, every share is within two points
+of the one shown. The tuning sets had the same leak (39 of 300 casual).
+`prepare.py` now looks inside texts too, but the model was not trained again.
+
+The six-sentence texts reuse sentences from the other sets, so they are not
+independent evidence.
+
+With punctuation and capitals counted too (plain string equality, on the full
+spelling, grammar and casual sets), exactly right answers went from 2,972 to
+4,018 of 5,653.
 
 On a Mac GPU, through the app's own runner, it took 3.5 s where E4B took 8.4 s
 (20 sentences) and 10.7 s where E4B took 24.6 s (12 paragraphs). It has not
@@ -55,8 +67,8 @@ been timed on an iPhone.
 `prepare.py` mixes 227,000 sentences: phone typing (58,000), Stack Exchange
 (46,000), learner essays (41,000), Tatoeba (30,000), casual Reddit text
 (19,000), web corrections (18,000) and autocorrect slips (15,000). Nearly half
-are joined into texts of two to eight sentences. Every sentence of the tuning
-and final sets is kept out. The model is told one line, `prompt.txt`, instead
+are joined into texts of two to eight sentences. Tuning and
+final sentences are kept out, apart from the leak described above. The model is told one line, `prompt.txt`, instead
 of the app's 230-token instructions, and gets the text without `<text>` tags.
 
 `train.py` trains a rank-32 LoRA on Google's quantization-aware checkpoint for
@@ -68,15 +80,19 @@ Cost: about $2.50 (estimated) of AWS Spot time.
 ## Run it again
 
 ```bash
-python3 scripts/bigpolish/training/prepare.py DATA CASES OUT
+export AWS_PROFILE=jclegg OUT=/absolute/path
+python3 scripts/bigpolish/training/prepare.py DATA CASES $OUT
 STORE=s3://simplepolish-training-us-east-1-ACCOUNT/half/RUN
 cd scripts/bigpolish
-aws s3 cp OUT/train.jsonl $STORE/data/ && aws s3 sync OUT/tuning $STORE/data/tuning
+aws s3 cp $OUT/train.jsonl $STORE/data/ && aws s3 sync $OUT/tuning $STORE/data/tuning
 for file in training/train.py training/package.sh evaluate.py score.py prompt.txt; do aws s3 cp $file $STORE/code/; done
 aws s3 cp training/prompt.txt $STORE/code/training-prompt.txt
 aws s3 sync training/jobs $STORE/jobs
 training/launch.sh RUN 5
 ```
+
+The final cases, including the six-sentence texts, are in `half/half-1/data/final`
+in the same bucket. Copy them to `$STORE/data/final` only for the final test.
 
 The box runs the jobs in order, copies their logs to `STORE/logs`, and powers
 off after 25 idle minutes or at the deadline. If Spot reclaims it, run

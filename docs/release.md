@@ -1,10 +1,10 @@
 # Release log
 
-## 2026-12-22 — A half-size model for Big Polish, trained but not in the app yet
+## 2026-12-22 — A half-size model for Big Polish, trained but not in the app yet ([#35](https://github.com/jonclegg/simplepolish/pull/35))
 
 - **For users:** nothing changes yet.
 - **What it is:** Gemma 4 E2B fine-tuned to correct text, 2.4 GB against
-  today's 5.0 GB. On the final test sets it reaches at least 98% of today's model on
+  today's 5.0 GB. On the final test sets it reaches at least 97% of today's model on
   every task and beats it on most, but it rewords awkward sentences less often.
   Scores, limits and how to repeat it:
   [scripts/bigpolish/training](../scripts/bigpolish/training/README.md).
