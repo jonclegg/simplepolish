@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-21 — Big Polish is 2.4 to 3 times as fast in the app
+## 2026-12-21 — Big Polish is 2.4 to 3 times as fast in the app ([#34](https://github.com/jonclegg/simplepolish/pull/34))
 
 - **For users:** the same model and the same quality, with less waiting. On an
   iPhone Air with SimplePolish in front, a 21-word message takes 0.9 s (was
