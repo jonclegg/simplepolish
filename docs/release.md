@@ -1,5 +1,17 @@
 # Release log
 
+## 2026-12-22 — A half-size model for Big Polish, trained but not in the app yet ([#35](https://github.com/jonclegg/simplepolish/pull/35))
+
+- **For users:** nothing changes yet.
+- **What it is:** Gemma 4 E2B fine-tuned to correct text, 2.4 GB against
+  today's 5.0 GB. On the final test sets it reaches at least 97% of today's model on
+  those tasks. A later test on real awkward posts found it clearly worse than
+  today's model at rewording, so it should not replace it.
+  Scores, limits and how to repeat it:
+  [scripts/bigpolish/training](../scripts/bigpolish/training/README.md).
+- **Operator:** nothing to do. The model file is in the private training bucket.
+- **Cost:** about $2.50 (estimated) of AWS Spot GPU time.
+
 ## 2026-12-21 — Big Polish is 2.4 to 3 times as fast in the app ([#34](https://github.com/jonclegg/simplepolish/pull/34))
 
 - **For users:** the same model and the same quality, with less waiting. On an

@@ -17,14 +17,12 @@ import pathlib
 import time
 import urllib.request
 
-PROMPT = (pathlib.Path(__file__).parent / "prompt.txt").read_text(encoding="utf-8").strip()
 
-
-def polish(server, text):
+def polish(server, prompt, plain, text):
     body = json.dumps({
         "messages": [
-            {"role": "system", "content": PROMPT},
-            {"role": "user", "content": f"<text>{text}</text>"},
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": text if plain else f"<text>{text}</text>"},
         ],
         "temperature": 0,
         "max_tokens": max(64, len(text) // 2 + 64),
@@ -42,8 +40,11 @@ def main():
     parser.add_argument("--server", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--cases", action="append", required=True)
+    parser.add_argument("--prompt", type=pathlib.Path, default=pathlib.Path(__file__).parent / "prompt.txt")
+    parser.add_argument("--plain", action="store_true", help="send the text without <text> tags, as the half-size model was trained")
     parser.add_argument("--parallel", type=int, default=16)
     arguments = parser.parse_args()
+    prompt = arguments.prompt.read_text(encoding="utf-8").strip()
     out = pathlib.Path(arguments.out)
     out.mkdir(parents=True, exist_ok=True)
     for spec in arguments.cases:
@@ -61,7 +62,7 @@ def main():
         with concurrent.futures.ThreadPoolExecutor(arguments.parallel) as pool:
             for start in range(len(outputs), len(cases), 500):
                 chunk = cases[start:start + 500]
-                outputs += pool.map(lambda case: polish(arguments.server, case["input"]), chunk)
+                outputs += pool.map(lambda case: polish(arguments.server, prompt, arguments.plain, case["input"]), chunk)
                 partial.write_text(json.dumps(outputs, ensure_ascii=False), encoding="utf-8")
                 print(f"{name}: {len(outputs)}/{len(cases)} after {time.time() - started:.0f}s", flush=True)
         target.write_text(json.dumps(outputs, indent=1, ensure_ascii=False), encoding="utf-8")
