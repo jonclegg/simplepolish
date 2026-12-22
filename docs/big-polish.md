@@ -25,12 +25,60 @@ about 6.1 GB, so models larger than that can only run memory-mapped.
 | **Gemma 4 E4B** | 5.0 GB | **2.4 s** | **4.0 s** | **12.2 s** | 5 s |
 | Qwen3.5 4B | 2.7 GB | 2.6 s | 5.4 s | 19.6 s | 3 s |
 
-Almost all the time is writing the answer: reading a 350-token prompt takes about
-0.5 s. Answers mostly repeat the text, so the runner checks up to 12 tokens copied
-from the prompt in one step ("prompt lookup"); for E4B that wrote 159 tokens in
-90 steps. Qwen3.5 has recurrent layers that can't be rolled back, so it can't use
-this. Copying the weights into the app's memory instead of memory-mapping them
-was not faster.
+This table is from when the model was chosen. The next section made E4B faster.
+
+## Making it faster
+
+Same model, same prompt, same phone (iPhone Air, 2026-12-21), one run of
+`BigPolishDeviceTests` each, with the model already loaded:
+
+| Text | GPU before | GPU now | CPU before | CPU now |
+|---|---:|---:|---:|---:|
+| 21-word message | 2.80 s | **0.92 s** | 10.5 s | **6.5 s** |
+| 58-word paragraph | 4.25 s | **1.61 s** | 18.7 s | **10.9 s** |
+| 135-word note | 13.96 s | **5.70 s** | 44.2 s | **31.8 s** |
+
+The GPU is used when the app is in front, the CPU behind another app. A hot
+phone is much slower: with iOS reporting serious heat, the note took up to 21 s
+on the GPU with the new code. Leave a few minutes between timing runs.
+
+- **Guessing the next tokens from the text being corrected** (`AnswerGuesser`).
+  The runner used to look for the answer's last three tokens in the prompt and
+  copy what followed, so each edit cost it three single-token steps. It now
+  keeps an edit-distance alignment between the answer and the text, so it
+  finds its place again right after an edit. Replaying E4B's saved answers
+  for 1,200 test sentences took about half the steps.
+- **Seven guesses a step.** On a Mac GPU a step of 2 to 8 tokens takes 28 to
+  34 ms and a step of 9 takes 55 ms. The phone was also fastest with 7 of 0, 3, 7 and 12.
+- **No guesses on the CPU.** There every token costs about the same, so wrong
+  guesses only add work: the paragraph took 11.8 s with none, 13.3 s with 3 and
+  16.7 s with 7. Using 2, 3 or 6 threads instead of 4 gave no clear gain.
+- **Reading the instructions once.** They are about 230 of a message's 266
+  prompt tokens. The context now stays between requests and only the new text
+  is read; the keyboard's warm-up reads the instructions ahead.
+
+The answers are the model's own either way, but GPU rounding depends on how
+many tokens are read together, so a near-tie can fall the other way. On a Mac,
+the old and new code gave the same answer for 1,144 of 1,150 test sentences
+(JFLEG, names and casual text), with the same scores on all three sets.
+
+### Smaller models that were not used
+
+Google's quantization-aware versions (Unsloth's GGUFs), scored like the table
+under Quality:
+
+| Test | E4B now (5.0 GB) | E4B QAT Q4 (4.2 GB) | E4B QAT Q2 (3.2 GB) | E2B QAT Q4 (2.6 GB) |
+|---|---:|---:|---:|---:|
+| Awkward sentences (JFLEG GLEU) | 64.5 | 65.3 | 62.7 | 63.9 |
+| Names kept exactly (of 103) | 102 | 101 | 102 | 102 |
+| Phone typing fixed | 69.0% | 68.5% | 59.9% | 61.4% |
+| Clean text left alone | 91.8% | 92.6% | 93.2% | 95.0% |
+| Casual Reddit text left alone | 63.7% | 58.0% | 57.3% | 52.0% |
+
+E4B QAT Q4 is the one to revisit: 0.77 s, 1.25 s and 4.69 s on the phone's GPU,
+and 99.6% as many exactly right answers on the frozen sets. It writes out slang
+more ("gonna" to "going to"), it was no faster on the CPU, and everyone would
+have to download it again.
 
 ## Running in place
 
@@ -133,4 +181,5 @@ python3 scripts/bigpolish/score.py CASES OUT/gemma4-e4b
 ```
 
 The box is a Spot GPU that powers itself off when done or at its deadline.
-Phone timings: run `BigPolishDeviceTests` on an iPhone.
+Phone timings: run `BigPolishDeviceTests` on an iPhone. `scripts/bigpolish/benchmark.sh`
+times the app's own code on a Mac and saves its answers for `score.py`.

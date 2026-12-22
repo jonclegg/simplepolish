@@ -25,6 +25,8 @@ enum BigPolish {
     static let templateBeforeSystem = "<|turn>system\n"
     static let templateBetween = "<turn|>\n<|turn>user\n"
     static let templateAfterText = "<turn|>\n<|turn>model\n"
+    /// What the model writes when its answer is finished.
+    static let templateEndOfAnswer = "<turn|>"
 
     /// Kept word for word in `scripts/bigpolish/prompt.txt`, which the model comparison used.
     static let systemPrompt = """
@@ -326,7 +328,9 @@ actor BigPolishEngine {
         #if canImport(llama) && !targetEnvironment(simulator)
         guard BigPolish.isInstalled, runner?.processor != .cpu else { return }
         do {
-            _ = try loadedRunner(for: .cpu)
+            // Every piece of text comes after the same instructions.
+            let instructions = BigPolish.segments(for: "").prefix { !$0.text.isEmpty }
+            try loadedRunner(for: .cpu).readAhead(instructions.map { LlamaRunner.Segment(text: $0.text, special: $0.special) })
         } catch {
             EventLog.write("big polish preload failed: \(error.localizedDescription)")
         }
@@ -364,7 +368,7 @@ actor BigPolishEngine {
             }
             let segments = BigPolish.segments(for: core).map { LlamaRunner.Segment(text: $0.text, special: $0.special) }
             let answerTokens = try runner.tokenCount(core) * 2 + 64
-            var answer = try runner.complete(segments, answerTokens: answerTokens)
+            var answer = try runner.complete(segments, correcting: core, answerTokens: answerTokens)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             lastTimings = runner.lastTimings
             if answer.hasPrefix("<text>") { answer.removeFirst("<text>".count) }

@@ -1,5 +1,18 @@
 # Release log
 
+## 2026-12-21 — Big Polish is 2.4 to 3 times as fast in the app
+
+- **For users:** the same model and the same quality, with less waiting. On an
+  iPhone Air with SimplePolish in front, a 21-word message takes 0.9 s (was
+  2.8 s), a 58-word paragraph 1.6 s (was 4.3 s) and a 135-word note 5.7 s (was
+  14.0 s). From the keyboard in another app, where iOS leaves only the CPU, the
+  same texts take 6.5 s, 10.9 s and 31.8 s (were 10.5 s, 18.7 s and 44.2 s).
+  A hot phone is slower. How it works, and the smaller models that were tried:
+  [docs/big-polish.md](big-polish.md).
+- **Operator:** run `xcodegen generate` and rebuild the app. No model download.
+- **Cost:** under $1 (estimated) of AWS Spot GPU time to score three smaller
+  models, none of which is used. Both boxes shut themselves off. No training.
+
 ## 2026-12-19 — Background Big Polish and editable history ([#33](https://github.com/jonclegg/simplepolish/pull/33))
 
 - **For users** — Repeat Big Polish requests from the keyboard use the CPU

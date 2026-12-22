@@ -82,12 +82,16 @@ final class BigPolishDeviceTests: XCTestCase {
             _ = try await BigPolishEngine.shared.polish("Thanks, see you tomorow.")
             print("BIGPOLISH \(BigPolish.modelName) memory left after loading: \(os_proc_available_memory() / 1_048_576) MiB")
             print("BIGPOLISH \(BigPolish.modelName) first run (load) \(String(format: "%.2f", Date().timeIntervalSince(warmStart)))s")
-            for sample in Self.samples {
+            // The CPU is what keyboard requests behind another app use.
+            for (processor, sample) in [BigPolishEngine.Processor.gpu, .cpu].flatMap({ processor in Self.samples.map { (processor, $0) } }) {
+                if sample.name == Self.samples[0].name {
+                    _ = try await BigPolishEngine.shared.polish("Thanks, see you tomorow.", processor: processor)
+                }
                 let started = Date()
-                let polished = try await BigPolishEngine.shared.polish(sample.text).text
+                let polished = try await BigPolishEngine.shared.polish(sample.text, processor: processor).text
                 let seconds = Date().timeIntervalSince(started)
                 let timings = await BigPolishEngine.shared.lastTimings
-                print("BIGPOLISH \(BigPolish.modelName) \(sample.name) words=\(sample.text.split(separator: " ").count) \(String(format: "%.2f", seconds))s (\(timings))\nOUT: \(polished)")
+                print("BIGPOLISH \(BigPolish.modelName) \(processor) \(sample.name) words=\(sample.text.split(separator: " ").count) \(String(format: "%.2f", seconds))s (\(timings))\nOUT: \(polished)")
                 for name in sample.mustKeep {
                     XCTAssertTrue(polished.contains(name), "\(BigPolish.modelName) changed \(name): \(polished)")
                 }
