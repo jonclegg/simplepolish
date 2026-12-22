@@ -19,8 +19,8 @@ while true; do
   for job in $(ls jobs/*.sh 2>/dev/null | sort); do
     name=$(basename $job .sh)
     [ -e logs/$name.log ] && continue
-    # A replacement box skips the jobs the lost one finished.
-    aws s3 ls $STORE/finished/$name && { touch logs/$name.log; continue; }
+    # A replacement box skips the jobs the lost one finished, but always needs its own setup.
+    [ $name != 1-setup ] && aws s3 ls $STORE/finished/$name && { touch logs/$name.log; continue; }
     bash -eux $job > logs/$name.log 2>&1 &
     process=$!
     while kill -0 $process 2>/dev/null; do sleep 15; aws s3 cp logs/$name.log $STORE/logs/$name.log --only-show-errors; done
