@@ -5,7 +5,8 @@
 /// what comes next. The position is the cheapest alignment (edit distance) of
 /// the answer so far with the start of the source, so it is right again
 /// straight after a word is changed, added or dropped. `LlamaRunner` checks the
-/// guesses with the model, so a bad guess costs time and never changes the answer.
+/// guesses with the model and keeps only the ones it agrees with, so a bad guess
+/// costs time.
 ///
 /// The costs were chosen by replaying Gemma 4 E4B's answers to the test sets (docs/big-polish.md).
 struct AnswerGuesser {

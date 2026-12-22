@@ -15,10 +15,13 @@ import llama
 /// Answers mostly repeat the text they correct, so each step also checks the
 /// tokens `AnswerGuesser` expects next from that text, and keeps every one the
 /// model agrees with at the cost of a single step. Every token is the
-/// model's own first choice, as in plain greedy decoding.
+/// model's own first choice, though GPU rounding depends on how many tokens are
+/// read together, so a near-tie can fall differently than one token at a time.
 ///
 /// The context outlives a request, so the instructions, which are most of the
-/// prompt and the same every time, are read only once.
+/// prompt and the same every time, are read only once. Unlike the weights it
+/// counts as the app's memory, about 150 MB on an iPhone Air, so only one of
+/// the usual size is kept.
 final class LlamaRunner {
     enum Failure: LocalizedError {
         case load, context, tooLong, answerRanOn, decode(Int32)
@@ -94,7 +97,7 @@ final class LlamaRunner {
     }
 
     deinit {
-        if let context { llama_free(context) }
+        dropContext()
         llama_model_free(model)
     }
 
@@ -117,6 +120,7 @@ final class LlamaRunner {
     func complete(_ segments: [Segment], correcting source: String, answerTokens: Int) throws -> String {
         let prompt = try promptTokens(segments)
         let context = try context(holding: prompt.count + answerTokens + guessTokens + 8)
+        defer { if contextTokens > Self.usualContextTokens { dropContext() } }
         var batch = llama_batch_init(Int32(Self.batchTokens), 0, 1)
         defer { llama_batch_free(batch) }
 
@@ -142,8 +146,7 @@ final class LlamaRunner {
             let position = prompt.count + written.count - 1
             let guess = guesser.guess(guessTokens)
             fill(&batch, tokens: ([next] + guess)[...], firstPosition: position, scoreLastOnly: false)
-            let status = llama_decode(context, batch)
-            guard status == 0 else { throw Failure.decode(status) }
+            try decode(batch, in: context)
             steps += 1
             // Keep each guessed token the model would have written itself.
             var accepted = 0
@@ -155,7 +158,7 @@ final class LlamaRunner {
                 next = argmax(context, outputIndex: Int32(accepted))
             }
             // Forget the rejected guesses, so the next step writes over them.
-            _ = llama_memory_seq_rm(llama_get_memory(context), 0, llama_pos(position + 1 + accepted), -1)
+            forget(from: position + 1 + accepted, in: context)
         }
         lastTimings = String(format: "read %d of %d tokens %.2fs, wrote %d tokens in %d steps %.2fs",
                              prompt.count - reused, prompt.count, decodeStarted.timeIntervalSince(started),
@@ -177,15 +180,13 @@ final class LlamaRunner {
     private func context(holding tokens: Int) throws -> OpaquePointer {
         guard tokens <= Self.maximumContextTokens else { throw Failure.tooLong }
         if let context, tokens <= contextTokens { return context }
-        if let context { llama_free(context) }
-        context = nil
-        tokensRead = []
-        contextTokens = tokens <= Self.usualContextTokens ? Self.usualContextTokens : Self.maximumContextTokens
+        dropContext()
+        let size = tokens <= Self.usualContextTokens ? Self.usualContextTokens : Self.maximumContextTokens
 
         var params = llama_context_default_params()
         params.offload_kqv = processor == .gpu
         params.op_offload = processor == .gpu
-        params.n_ctx = UInt32(contextTokens)
+        params.n_ctx = UInt32(size)
         params.n_batch = UInt32(Self.batchTokens)
         params.n_ubatch = UInt32(Self.batchTokens)
         params.n_seq_max = 1
@@ -198,7 +199,32 @@ final class LlamaRunner {
         params.no_perf = true
         guard let made = llama_init_from_model(model, params) else { throw Failure.context }
         context = made
+        contextTokens = size
         return made
+    }
+
+    private func dropContext() {
+        if let context { llama_free(context) }
+        context = nil
+        contextTokens = 0
+        tokensRead = []
+    }
+
+    /// Runs the model over a batch. After a failure, such as iOS refusing the
+    /// GPU to an app that just left the front, the context keeps failing, so it
+    /// is dropped and the next request starts with a new one.
+    private func decode(_ batch: llama_batch, in context: OpaquePointer) throws {
+        let status = llama_decode(context, batch)
+        guard status == 0 else {
+            dropContext()
+            throw Failure.decode(status)
+        }
+    }
+
+    /// Drops everything the context has read from `position` on.
+    private func forget(from position: Int, in context: OpaquePointer) {
+        let forgotten = llama_memory_seq_rm(llama_get_memory(context), 0, llama_pos(position), -1)
+        precondition(forgotten, "llama.cpp can always drop the end of a full-size cache")
     }
 
     /// Reads the prompt, leaving the scores after its last token, and returns
@@ -210,14 +236,13 @@ final class LlamaRunner {
         // Noted before anything can fail: past here the context may hold a
         // cancelled or failed request, which the next one clears.
         tokensRead = Array(prompt[..<reused])
-        _ = llama_memory_seq_rm(llama_get_memory(context), 0, llama_pos(reused), -1)
+        forget(from: reused, in: context)
         var start = reused
         while start < prompt.count {
             try Task.checkCancellation()
             let end = min(start + Self.batchTokens, prompt.count)
             fill(&batch, tokens: prompt[start..<end], firstPosition: start, scoreLastOnly: true)
-            let status = llama_decode(context, batch)
-            guard status == 0 else { throw Failure.decode(status) }
+            try decode(batch, in: context)
             tokensRead += prompt[start..<end]
             start = end
         }
