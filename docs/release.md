@@ -1,6 +1,6 @@
 # Release log
 
-## 2026-12-22 — A second half-size model for Big Polish that also rewords, not in the app yet
+## 2026-12-22 — A second half-size model for Big Polish that also rewords, not in the app yet ([#36](https://github.com/jonclegg/simplepolish/pull/36))
 
 - **For users:** nothing changes yet.
 - **What it is:** the same size as the first (2.4 GB against today's 5.0 GB),
