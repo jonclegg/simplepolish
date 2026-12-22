@@ -12,6 +12,7 @@ each OUTPUTS_DIR is one model's results. Prints one table, a column per model.
   Case and punctuation are ignored (scripts/frozen/score.py's rule).
 - names.json: "kept" means every listed name appears exactly as written,
   case included; typo sentences must also match the expected words.
+- paragraphs.json: sentences right within texts of six joined sentences.
 - jfleg.json: GLEU (Napoles et al., 2016) against the four fluent rewrites,
   the usual measure for whole-sentence fluency edits, averaged over each
   single reference (the official script samples references at random).
@@ -53,6 +54,16 @@ def names_rates(cases, outputs):
     rates = {"names kept exactly": tuple(kept)}
     rates.update({group: tuple(value) for group, value in tally.items()})
     return rates, lost
+
+
+def sentences_right(cases, outputs):
+    """How many sentences of joined texts come back with exactly the expected words, side by side."""
+    right = total = 0
+    for case, output in zip(cases, outputs, strict=True):
+        answer = f" {' '.join(words(output))} "
+        right += sum(f" {' '.join(words(sentence))} " in answer for sentence in case["sentences"])
+        total += len(case["sentences"])
+    return right, total
 
 
 def ngrams(tokens, n):
@@ -100,6 +111,8 @@ def main():
             if path.exists():
                 cases = json.loads((cases_dir / f"{name}.json").read_text())
                 rates.update(frozen_rates(cases, json.loads(path.read_text())))
+        if (out / "paragraphs.json").exists():
+            rates["paragraph sentences"] = sentences_right(json.loads((cases_dir / "paragraphs.json").read_text()), json.loads((out / "paragraphs.json").read_text()))
         if (out / "names.json").exists():
             names, lost = names_rates(json.loads((cases_dir / "names.json").read_text()), json.loads((out / "names.json").read_text()))
             rates.update(names)
