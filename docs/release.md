@@ -5,7 +5,8 @@
 - **For users:** nothing changes yet.
 - **What it is:** Gemma 4 E2B fine-tuned to correct text, 2.4 GB against
   today's 5.0 GB. On the final test sets it reaches at least 97% of today's model on
-  every task and beats it on most, but it rewords awkward sentences less often.
+  those tasks. A later test on real awkward posts found it clearly worse than
+  today's model at rewording, so it should not replace it.
   Scores, limits and how to repeat it:
   [scripts/bigpolish/training](../scripts/bigpolish/training/README.md).
 - **Operator:** nothing to do. The model file is in the private training bucket.
