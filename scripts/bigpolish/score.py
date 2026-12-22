@@ -13,6 +13,8 @@ each OUTPUTS_DIR is one model's results. Prints one table, a column per model.
 - names.json: "kept" means every listed name appears exactly as written,
   case included; typo sentences must also match the expected words.
 - paragraphs.json: sentences right within texts of six joined sentences.
+- protected.json: texts whose listed links, numbers and code come back exactly.
+- dictation.json: texts with every filler word gone and the rest still there, in order.
 - jfleg.json: GLEU (Napoles et al., 2016) against the four fluent rewrites,
   the usual measure for whole-sentence fluency edits, averaged over each
   single reference (the official script samples references at random).
@@ -66,6 +68,19 @@ def sentences_right(cases, outputs):
     return right, total
 
 
+def protected_kept(cases, outputs):
+    return sum(all(kept in output for kept in case["keep"]) for case, output in zip(cases, outputs, strict=True)), len(cases)
+
+
+def dictation_cleaned(cases, outputs):
+    good = 0
+    for case, output in zip(cases, outputs, strict=True):
+        said = output.lower().replace("’", "'")
+        remaining = iter(re.findall(r"[a-z0-9']+", said))
+        good += not set(words(output)) & set(case["fillers"]) and all(word.lower() in remaining for word in case["content"])
+    return good, len(cases)
+
+
 def ngrams(tokens, n):
     return collections.Counter(tuple(tokens[i:i + n]) for i in range(len(tokens) - n + 1))
 
@@ -113,6 +128,9 @@ def main():
                 rates.update(frozen_rates(cases, json.loads(path.read_text())))
         if (out / "paragraphs.json").exists():
             rates["paragraph sentences"] = sentences_right(json.loads((cases_dir / "paragraphs.json").read_text()), json.loads((out / "paragraphs.json").read_text()))
+        for name, rule in [("protected", protected_kept), ("dictation", dictation_cleaned)]:
+            if (out / f"{name}.json").exists():
+                rates[name] = rule(json.loads((cases_dir / f"{name}.json").read_text()), json.loads((out / f"{name}.json").read_text()))
         if (out / "names.json").exists():
             names, lost = names_rates(json.loads((cases_dir / "names.json").read_text()), json.loads((out / "names.json").read_text()))
             rates.update(names)
