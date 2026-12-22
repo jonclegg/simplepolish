@@ -166,6 +166,26 @@ are real name changes ("Sardegna" to "Sardinia", "Kent Graa" to "Kent Grainger")
 Case is ignored, because lowercasing a word capitalized by mistake ("so many
 People") is a fix; a name merely lowercased ("Opus" to "opus") is not caught.
 
+## Links, code and numbers are put back in code
+
+The model reads a link or a file name as words, so it "corrects" `--no-verfy` to
+`--no-verify`. `ProtectedText` looks for links, email addresses, paths, file
+names, `user_name` and `userName` words, command options, codes with three
+digits or more, and numbers of three digits or more. When one comes back
+changed, it puts the writer's version back. When one is missing and nothing in
+the answer resembles it, the regular Polish cleans that piece instead.
+
+| Links, numbers and code kept (of 20) | Before | With `ProtectedText` |
+|---|---:|---:|
+| Gemma 4 E4B (used now) | 14 | 19 |
+| Half-size model | 18 | 20 |
+
+These 20 texts were known when the rules were written; `ProtectedTextTests`
+has others. On the 7,000 or so ordinary test texts it changes 3 of E4B's
+answers and sends 1 to the regular Polish. It can't tell that `Referer`,
+`lodahs-es` or a class name like `AcommodationServce` is meant to be spelled
+that way, and it keeps a real typo in a link.
+
 Long text goes to the model in pieces of whole lines up to 1,200 characters; a
 longer line is split after sentence ends.
 

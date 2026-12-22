@@ -111,7 +111,7 @@ enum AppGroup {
             /// When the app took the job, so it runs once and the keyboard knows the app is on it.
             var acceptedAt: Date?
             var after: String?
-            /// How many pieces the regular Polish cleaned because Big Polish changed a name.
+            /// How many pieces the regular Polish cleaned because Big Polish changed a name or lost a link or number.
             var piecesWithNamesKept = 0
             var failure: String?
         }

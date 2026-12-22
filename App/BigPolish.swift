@@ -271,7 +271,7 @@ extension BigPolish {
         return words.contains { $0 == name || (name.count > 3 && editDistance(name, $0) <= allowed) }
     }
 
-    private static func editDistance(_ first: String, _ second: String) -> Int {
+    static func editDistance(_ first: String, _ second: String) -> Int {
         let first = Array(first), second = Array(second)
         guard !first.isEmpty else { return second.count }
         guard !second.isEmpty else { return first.count }
@@ -345,7 +345,7 @@ actor BigPolishEngine {
     }
 
     /// The polished text, and how many pieces the regular Polish cleaned
-    /// instead because Big Polish's rewrite changed a name.
+    /// instead because Big Polish's rewrite changed a name or lost a link or number.
     struct Result: Equatable {
         let text: String
         let piecesWithNamesKept: Int
@@ -374,13 +374,19 @@ actor BigPolishEngine {
             if answer.hasPrefix("<text>") { answer.removeFirst("<text>".count) }
             if answer.hasSuffix("</text>") { answer.removeLast("</text>".count) }
             answer = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            let restored = ProtectedText.restore(from: core, in: answer)
+            if let restored, restored != answer {
+                EventLog.write("big polish put back a changed link, code or number")
+                answer = restored
+            }
             let changed = BigPolish.changedNames(from: core, to: answer)
-            if answer.isEmpty || !changed.isEmpty {
+            if answer.isEmpty || restored == nil || !changed.isEmpty {
                 // A rewrite that drops or invents a name (Opus becoming something
-                // else, or a "fact" filled in) is not used; the regular Polish
+                // else, or a "fact" filled in) or loses a link or number is not used; the regular Polish
                 // cleans that piece instead, and the result says so.
-                EventLog.write("big polish answer not used, names changed: \(changed.joined(separator: ", "))")
-                answer = try await CleanupModel.clean(core, layout: .keepTheWriters)
+                EventLog.write("big polish answer not used, names changed: \(changed.joined(separator: ", ")); protected text kept: \(restored != nil)")
+                let cleaned = try await CleanupModel.clean(core, layout: .keepTheWriters)
+                answer = ProtectedText.restore(from: core, in: cleaned) ?? core
                 piecesWithNamesKept += 1
             }
             // Keep the whitespace the piece started and ended with.

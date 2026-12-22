@@ -1,5 +1,15 @@
 # Release log
 
+## 2026-12-22 — Big Polish no longer changes links, code or numbers
+
+- **For users:** links, email addresses, file names, code and longer numbers
+  come back exactly as typed, even when they contain what looks like a typo.
+  In 20 test texts today's model kept 14 intact before and 19 now. How it works
+  and what it can't catch: [docs/big-polish.md](big-polish.md).
+- **Operator:** run `xcodegen generate` and rebuild the app and keyboard
+  together. No model download.
+- **Cost:** none.
+
 ## 2026-12-22 — A second half-size model for Big Polish that also rewords, not in the app yet ([#36](https://github.com/jonclegg/simplepolish/pull/36))
 
 - **For users:** nothing changes yet.
